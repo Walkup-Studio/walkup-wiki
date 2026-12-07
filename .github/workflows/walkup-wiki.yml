@@ -1,0 +1,56 @@
+name: Walkup Wiki pilot
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/walkup-wiki.yml
+      - deploy/wiki/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Check out compatible AppFlowy Web source
+        run: |
+          web_source="$RUNNER_TEMP/appflowy-web"
+          git init "$web_source"
+          git -C "$web_source" fetch --depth=1 https://github.com/AppFlowy-IO/AppFlowy-Web.git 5ac3ac00efc8576c66d737d0ae10acb4a25f65d9
+          git -C "$web_source" checkout --detach FETCH_HEAD
+          echo "APPFLOWY_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
+
+      - name: Set disposable pilot credentials
+        run: |
+          for name in WIKI_POSTGRES_PASSWORD WIKI_STORAGE_PASSWORD WIKI_ADMIN_PASSWORD WIKI_JWT_SECRET; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Validate and build the pilot stack
+        run: |
+          compose=(docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml)
+          "${compose[@]}" config --quiet
+          for service in appflowy_cloud appflowy_worker gotrue appflowy_web; do
+            df -h /
+            "${compose[@]}" build "$service"
+            docker builder prune --force
+          done
+
+      - name: Test a public Notion export
+        run: |
+          compose=(docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml)
+          "${compose[@]}" up --detach --no-build --wait --wait-timeout 180
+          node deploy/wiki/smoke.mjs
+
+      - name: Stop the disposable stack
+        if: ${{ always() && env.APPFLOWY_WEB_SOURCE != '' }}
+        run: docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml down --volumes
