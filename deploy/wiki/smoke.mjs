@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -92,6 +92,24 @@ async function folder(token, workspaceId) {
   return appData(`/api/workspace/${workspaceId}/folder?depth=4`, json('GET', undefined, token));
 }
 
+async function inviteMember(owner, member, email, workspaceId) {
+  await appData(`/api/workspace/${workspaceId}/invite`, json('POST', [
+    { email, role: 'Member', skip_email_send: true },
+  ], owner));
+  const invitations = await appData('/api/workspace/invite', json('GET', undefined, member));
+  const invitation = invitations.find((entry) => entry.workspace_id === workspaceId);
+  assert.ok(invitation, 'The named test invitation was not issued');
+  await appData(`/api/workspace/accept-invite/${invitation.invite_id}`, json('POST', undefined, member));
+}
+
+function rowDocumentId(rowId) {
+  const uuid = createHash('sha1')
+    .update(Buffer.from(rowId.replaceAll('-', ''), 'hex')).update('document_id').digest();
+  uuid[6] = (uuid[6] & 0x0f) | 0x50;
+  uuid[8] = (uuid[8] & 0x3f) | 0x80;
+  return uuid.subarray(0, 16).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+}
+
 const shell = await fetch(origin, { signal: AbortSignal.timeout(10_000) });
 assert.ok(shell.ok, 'The web entry point is unavailable');
 assert.equal(new URL(shell.url).origin, origin.origin, 'The web entry point must stay on the wiki origin');
@@ -114,6 +132,42 @@ const denialBody = denial.ok ? await denial.json() : undefined;
 const denied = denial.status === 401 || denial.status === 403
   || [1011, 1012].includes(denialBody?.code);
 assert.ok(denied, 'Uninvited account could read the imported workspace');
+
+const databasePath = `/api/workspace/${projectId}/database`;
+const projectDatabases = await appData(databasePath, json('GET', undefined, owner));
+const projects = projectDatabases.find((database) => database.views.some((view) => view.name === 'Projects'));
+assert.ok(projects, 'The imported projects database was not found');
+const projectStorage = `/api/file_storage/${projectId}`;
+const projectFiles = await appData(`${projectStorage}/blobs`, json('GET', undefined, owner));
+const cellFile = 'c9Ju1jv95fPw6irxJACDKPDox_-hfd-3_blIEapMaZc=.png';
+assert.ok(projectFiles.some((file) => file.file_id === `${projects.id}_${cellFile}`),
+  'The imported database media cell attachment was not found');
+const cellAsset = `${projectStorage}/v1/blob/${projects.id}/${encodeURIComponent(cellFile)}`;
+const rowPath = `${databasePath}/${projects.id}/row`;
+const projectRows = await appData(rowPath, json('GET', undefined, owner));
+assert.ok(projectRows.length > 0, 'The imported projects database had no rows');
+const rowIds = new URLSearchParams({ ids: projectRows.map((row) => row.id).join(',') });
+const rowDetails = await appData(`${rowPath}/detail?${rowIds}`, json('GET', undefined, owner));
+const projectRow = rowDetails.find((row) => row.has_doc);
+assert.ok(projectRow, 'The imported database had no row page');
+const rowFolder = `${projectStorage}/v1/blob/${rowDocumentId(projectRow.id)}`;
+const rowText = 'Attachment inside a database row page';
+const rowFile = await appData(rowFolder, {
+  method: 'PUT',
+  headers: { authorization: `Bearer ${owner}`, 'content-type': 'text/plain' },
+  body: rowText,
+});
+const rowAsset = `${rowFolder}/${encodeURIComponent(rowFile.file_id)}`;
+assert.equal(await (await ok(rowAsset, json('GET', undefined, owner))).text(), rowText);
+for (const path of [cellAsset, rowAsset]) {
+  assert.equal((await request(path, json('GET', undefined, other))).status, 403);
+}
+await inviteMember(owner, other, otherEmail, projectId);
+for (const path of [cellAsset, rowAsset]) {
+  assert.ok((await (await ok(path, json('GET', undefined, other))).arrayBuffer()).byteLength > 0);
+}
+await appData(`/api/workspace/${projectId}/leave`, json('POST', undefined, other));
+assert.equal((await request(rowAsset, json('GET', undefined, other))).status, 403);
 
 const blogId = await importWorkspace(owner, 'blog_post.zip', 'Wiki attachment fixture');
 const blogFolder = await folder(owner, blogId);
@@ -150,13 +204,7 @@ assert.equal(download.headers.get('content-disposition'), 'attachment');
 assert.equal(download.headers.get('x-content-type-options'), 'nosniff');
 assert.equal(await download.text(), htmlFixture);
 
-await appData(`/api/workspace/${blogId}/invite`, json('POST', [
-  { email: otherEmail, role: 'Member', skip_email_send: true },
-], owner));
-const invitations = await appData('/api/workspace/invite', json('GET', undefined, other));
-const invitation = invitations.find((entry) => entry.workspace_id === blogId);
-assert.ok(invitation, 'The named test invitation was not issued');
-await appData(`/api/workspace/accept-invite/${invitation.invite_id}`, json('POST', undefined, other));
+await inviteMember(owner, other, otherEmail, blogId);
 await ok(asset, json('GET', undefined, other));
 
 const privateSpace = await appData(`/api/workspace/${blogId}/space`, json('POST', {
@@ -192,4 +240,4 @@ assert.equal((await ok(asset, { headers })).headers.get('content-type'), 'image/
 assert.equal((await request(asset, { headers: { ...headers, 'sec-fetch-site': 'same-site' } })).status, 403);
 assert.equal((await ok(attachmentSession, { method: 'DELETE', headers })).status, 204);
 assert.equal((await request(asset, { headers })).status, 401, 'The attachment session survived logout');
-console.log('Wiki sign-in, Notion import, attachment privacy, browser session and revocation verified');
+console.log('Wiki sign-in, Notion import, page and database attachments, browser sessions and revocation verified');

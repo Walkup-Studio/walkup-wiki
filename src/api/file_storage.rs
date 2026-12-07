@@ -25,27 +25,27 @@ use database_entity::file_dto::{
 };
 
 use crate::biz::authentication::jwt::UserUuid;
-use crate::biz::collab::folder_view::get_self_and_ancestor_views;
 use crate::biz::data_import::LimitedPayload;
 use crate::state::AppState;
 use anyhow::anyhow;
 use appflowy_ai_client::client::AppFlowyAIClient;
 use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
 use aws_sdk_s3::primitives::ByteStream;
-use collab_folder::Folder;
 use collab_importer::util::FileId;
 use database::pg_row::{AFBlobSource, AFBlobStatus};
+use database_parent::AttachmentParents;
 use serde::Deserialize;
 use shared_entity::dto::file_dto::PutFileResponse;
 use shared_entity::dto::workspace_dto::{BlobMetadata, RepeatedBlobMetaData, WorkspaceSpaceUsage};
 use shared_entity::response::{AppResponse, AppResponseError, JsonAppResponse};
 use sqlx::types::Uuid;
-use std::{collections::HashSet, pin::Pin};
+use std::pin::Pin;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_stream::StreamExt;
 use tokio_util::io::StreamReader;
 use tracing::{error, event, info, instrument, trace};
 
+mod database_parent;
 mod session;
 
 pub fn file_storage_scope() -> impl HttpServiceFactory {
@@ -116,62 +116,6 @@ async fn attachment_member(
   Ok((uid, member.role))
 }
 
-fn parent_is_visible(
-  folder: &Folder,
-  restricted_views: &HashSet<String>,
-  uid: i64,
-  role: &AFRole,
-  workspace_id: &Uuid,
-  parent_dir: &str,
-) -> Result<bool> {
-  let parent_id = match Uuid::parse_str(parent_dir) {
-    Ok(parent_id) => parent_id,
-    // Old client-created directories may not identify a page.
-    Err(_) => return Ok(*role == AFRole::Owner),
-  };
-  if parent_id == *workspace_id {
-    return Ok(true);
-  }
-  let views = get_self_and_ancestor_views(folder, &parent_id.to_string(), uid)?;
-  if views.is_empty() {
-    return Ok(*role == AFRole::Owner);
-  }
-  if !views
-    .last()
-    .is_some_and(|view| view.id == workspace_id.to_string())
-  {
-    return Ok(false);
-  }
-  if !views.windows(2).all(|pair| {
-    let [child, parent] = pair else {
-      return false;
-    };
-    parent.children.iter().any(|link| link.id == child.id)
-  }) {
-    return Ok(false);
-  }
-  Ok(
-    views
-      .iter()
-      .all(|view| !restricted_views.contains(&view.id)),
-  )
-}
-
-fn restricted_attachment_views(folder: &Folder, uid: i64) -> HashSet<String> {
-  let my_private: HashSet<_> = folder
-    .get_my_private_sections(uid)
-    .iter()
-    .map(|section| section.id.clone())
-    .collect();
-  folder
-    .get_all_private_sections(uid)
-    .iter()
-    .filter(|section| !my_private.contains(&section.id))
-    .chain(folder.get_all_trash_sections(uid).iter())
-    .map(|section| section.id.clone())
-    .collect()
-}
-
 async fn authorize_attachment(
   state: &AppState,
   uuid: &Uuid,
@@ -182,8 +126,9 @@ async fn authorize_attachment(
   let visible = match parent_dir {
     Some(parent_dir) => {
       let folder = state.ws_server.get_folder(*workspace_id).await?;
-      let restrictions = restricted_attachment_views(&folder, uid);
-      parent_is_visible(&folder, &restrictions, uid, &role, workspace_id, parent_dir)?
+      AttachmentParents::new(state, &folder, *workspace_id, uid, &role)
+        .allows(parent_dir)
+        .await?
     },
     // V0 has no parent attribution. Keep those legacy files owner-only.
     None => role == AFRole::Owner,
@@ -685,16 +630,23 @@ async fn get_all_workspace_blob_metadata_handler(
   let uuid = session::read_identity(&req, &state).await?;
   let (uid, role) = attachment_member(&state, &uuid, &workspace_id).await?;
   let folder = state.ws_server.get_folder(*workspace_id).await?;
-  let restrictions = restricted_attachment_views(&folder, uid);
+  let mut parents = AttachmentParents::new(&state, &folder, *workspace_id, uid, &role);
   let metas = get_all_workspace_blob_metadata(&state.pg_pool, &workspace_id)
     .await
     .map_err(AppResponseError::from)?;
+  parents
+    .load_row_documents(
+      metas
+        .iter()
+        .filter_map(|meta| metadata_parent_dir(&meta.file_id)),
+    )
+    .await?;
   let mut visible = Vec::new();
   for meta in metas {
     // V1 stores a UUID parent before the first underscore. Keep old keys owner-only.
     let parent = metadata_parent_dir(&meta.file_id);
     let allowed = match parent {
-      Some(parent) => parent_is_visible(&folder, &restrictions, uid, &role, &workspace_id, parent)?,
+      Some(parent) => parents.allows(parent).await?,
       None => role == AFRole::Owner,
     };
     if !allowed {
