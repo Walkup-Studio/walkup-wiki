@@ -41,9 +41,9 @@ async function appData(path, options) {
   return payload.data;
 }
 
-async function newUser() {
+async function newUser(email = `wiki-${randomUUID()}@example.com`) {
   const credentials = {
-    email: `wiki-${randomUUID()}@example.com`,
+    email,
     password: `Pilot-${randomUUID()}`,
   };
   await ok('/gotrue/signup', json('POST', credentials));
@@ -98,7 +98,8 @@ assert.equal(new URL(shell.url).origin, origin.origin, 'The web entry point must
 assert.match(shell.headers.get('content-type') ?? '', /text\/html/);
 
 const owner = await newUser();
-const other = await newUser();
+const otherEmail = `wiki-${randomUUID()}@example.com`;
+const other = await newUser(otherEmail);
 const projectId = await importWorkspace(owner, 'project&task.zip', 'Wiki project fixture');
 const projectFolder = await folder(owner, projectId);
 const projectPage = projectFolder.children.find((space) => space.name === 'Imported Space')
@@ -119,9 +120,76 @@ const blogFolder = await folder(owner, blogId);
 const blogPage = blogFolder.children.find((space) => space.name === 'Imported Space')?.children[0];
 assert.ok(blogPage, 'The imported attachment fixture has no page');
 const file = 'PGTRCFsf2duc7iP3KjE62Xs8LE7B96a0aQtLtGtfIcw=.jpg';
-const image = await ok(
-  `/api/file_storage/${blogId}/v1/blob/${blogPage.view_id}/${encodeURIComponent(file)}`,
+const asset = `/api/file_storage/${blogId}/v1/blob/${blogPage.view_id}/${encodeURIComponent(file)}`;
+const metadata = `/api/file_storage/${blogId}/v1/metadata/${blogPage.view_id}/${encodeURIComponent(file)}`;
+for (const path of [asset, metadata, `/api/file_storage/${blogId}/blobs`]) {
+  assert.equal((await request(path)).status, 401, 'A signed-out reader could access attachment data');
+  assert.equal((await request(path, json('GET', undefined, other))).status, 403,
+    'An unrelated user could access attachment data');
+}
+
+const image = await ok(asset, json('GET', undefined, owner));
+assert.ok((await image.arrayBuffer()).byteLength > 0, 'The imported image is empty');
+assert.equal(image.headers.get('content-type'), 'image/jpeg');
+assert.equal(image.headers.get('cache-control'), 'private, no-store');
+await appData(metadata, json('GET', undefined, owner));
+
+const attachmentFolder = `/api/file_storage/${blogId}/v1/blob/${blogPage.view_id}`;
+const htmlFixture = '<p>Wiki attachment fixture</p>';
+const htmlFile = await appData(attachmentFolder, {
+  method: 'PUT',
+  headers: { authorization: `Bearer ${owner}`, 'content-type': 'text/html' },
+  body: htmlFixture,
+});
+const download = await ok(
+  `${attachmentFolder}/${encodeURIComponent(htmlFile.file_id)}`,
   json('GET', undefined, owner),
 );
-assert.ok((await image.arrayBuffer()).byteLength > 0, 'The imported image is empty');
-console.log('Wiki web entry, two users, private workspace, Notion hierarchy and attachment verified');
+assert.equal(download.headers.get('content-type'), 'application/octet-stream');
+assert.equal(download.headers.get('content-disposition'), 'attachment');
+assert.equal(download.headers.get('x-content-type-options'), 'nosniff');
+assert.equal(await download.text(), htmlFixture);
+
+await appData(`/api/workspace/${blogId}/invite`, json('POST', [
+  { email: otherEmail, role: 'Member', skip_email_send: true },
+], owner));
+const invitations = await appData('/api/workspace/invite', json('GET', undefined, other));
+const invitation = invitations.find((entry) => entry.workspace_id === blogId);
+assert.ok(invitation, 'The named test invitation was not issued');
+await appData(`/api/workspace/accept-invite/${invitation.invite_id}`, json('POST', undefined, other));
+await ok(asset, json('GET', undefined, other));
+
+const privateSpace = await appData(`/api/workspace/${blogId}/space`, json('POST', {
+  name: 'Private attachment fixture',
+  space_permission: 1,
+  space_icon: 'space_icon_1',
+  space_icon_color: '0xFFA34AFD',
+}, owner));
+const privateFolder = `/api/file_storage/${blogId}/v1/blob/${privateSpace.view_id}`;
+const { file_id: privateFile } = await appData(privateFolder, {
+  method: 'PUT',
+  headers: { authorization: `Bearer ${owner}`, 'content-type': 'text/plain' },
+  body: 'Private attachment fixture',
+});
+const privateAsset = `${privateFolder}/${encodeURIComponent(privateFile)}`;
+await ok(privateAsset, json('GET', undefined, owner));
+assert.equal((await request(privateAsset, json('GET', undefined, other))).status, 403);
+assert.equal((await request(privateAsset, json('DELETE', undefined, other))).status, 403);
+await appData(`/api/workspace/${blogId}/leave`, json('POST', undefined, other));
+assert.equal((await request(asset, json('GET', undefined, other))).status, 403);
+
+const attachmentSession = '/api/file_storage/session';
+assert.equal((await request(attachmentSession, { method: 'POST' })).status, 401);
+const issued = await ok(attachmentSession, json('POST', undefined, owner));
+assert.equal(issued.status, 204);
+const setting = issued.headers.get('set-cookie');
+assert.ok(setting, 'The browser attachment session was not issued');
+assert.match(setting, /; HttpOnly/i);
+assert.match(setting, /; SameSite=Strict/i);
+assert.match(setting, /; Path=\/api\/file_storage/i);
+const headers = { cookie: setting.split(';', 1)[0] };
+assert.equal((await ok(asset, { headers })).headers.get('content-type'), 'image/jpeg');
+assert.equal((await request(asset, { headers: { ...headers, 'sec-fetch-site': 'same-site' } })).status, 403);
+assert.equal((await ok(attachmentSession, { method: 'DELETE', headers })).status, 204);
+assert.equal((await request(asset, { headers })).status, 401, 'The attachment session survived logout');
+console.log('Wiki sign-in, Notion import, attachment privacy, browser session and revocation verified');

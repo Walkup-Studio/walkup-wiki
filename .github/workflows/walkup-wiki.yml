@@ -5,6 +5,8 @@ on:
     paths:
       - .github/workflows/walkup-wiki.yml
       - deploy/wiki/**
+      - src/api/file_storage.rs
+      - src/api/file_storage/**
   workflow_dispatch:
 
 permissions:
@@ -25,6 +27,8 @@ jobs:
           git init "$web_source"
           git -C "$web_source" fetch --depth=1 https://github.com/AppFlowy-IO/AppFlowy-Web.git 5ac3ac00efc8576c66d737d0ae10acb4a25f65d9
           git -C "$web_source" checkout --detach FETCH_HEAD
+          git -C "$web_source" apply --check "$GITHUB_WORKSPACE/deploy/wiki/web-attachment-session.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-attachment-session.patch"
           echo "APPFLOWY_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
