@@ -63,7 +63,16 @@ async function importWorkspace(token, fixture, name) {
   const upload = new URL(presignedUrl);
   assert.equal(upload.origin, origin.origin, 'The presigned endpoint must use the wiki origin');
   assert.ok(upload.pathname.startsWith('/minio-api/'), 'The import must use the wiki storage proxy');
-  await ok(upload, { method: 'PUT', body: archive, signal: AbortSignal.timeout(30_000) });
+  const uploaded = await request(upload, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/zip', 'content-length': String(archive.length) },
+    body: archive,
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!uploaded.ok) {
+    const storageCode = (await uploaded.text()).match(/<Code>([A-Za-z0-9]+)<\/Code>/)?.[1];
+    assert.fail(`Signed Notion upload returned HTTP ${uploaded.status}${storageCode ? ` (${storageCode})` : ''}`);
+  }
 
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const { tasks } = await appData('/api/import', json('GET', undefined, token));
