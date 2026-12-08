@@ -205,6 +205,8 @@ export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, do
     const title = await find('[role="dialog"] textarea[placeholder="Untitled"]:not([readonly])');
     const rowTitle = 'Wiki browser row title';
     await session('POST', `${title}/value`, { text: rowTitle });
+    assert.equal(await session('GET', `${title}/property/value`), rowTitle,
+      'The browser row title field did not accept keyboard input');
     const documentId = documentIdForRow(rowId);
     const rowEditor = await find(`#editor-${documentId}[contenteditable="true"]`);
     const rowDocumentText = 'The named member saved this row document.';

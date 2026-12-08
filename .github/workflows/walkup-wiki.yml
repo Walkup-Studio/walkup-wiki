@@ -82,13 +82,15 @@ jobs:
             docker builder prune --force
           done
 
+      - name: Start the disposable stack
+        id: start_stack
+        run: bash deploy/wiki/ci-start-stack.sh docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml
+
       - name: Test a public Notion export
-        run: |
-          compose=(docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml)
-          bash deploy/wiki/ci-start-stack.sh "${compose[@]}"
-          WIKI_BROWSER_SMOKE=1 node deploy/wiki/smoke.mjs
+        run: WIKI_BROWSER_SMOKE=1 node deploy/wiki/smoke.mjs
 
       - name: Verify the Kit Google-only gateway
+        if: ${{ !cancelled() && steps.start_stack.outcome == 'success' }}
         env:
           WIKI_GOOGLE_CLIENT_ID: test.apps.googleusercontent.com
           WIKI_GOOGLE_CLIENT_SECRET: disposable-fixture

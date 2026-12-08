@@ -9,6 +9,18 @@ const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080')
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
 assert.ok(['localhost', '127.0.0.1'].includes(origin.hostname), 'Use a loopback stack');
 
+const browserFailures = [];
+
+async function recordBrowserCheck(result, successMessage) {
+  try {
+    await result;
+    console.log(successMessage);
+  } catch (error) {
+    console.error(error.message);
+    browserFailures.push(error);
+  }
+}
+
 function request(path, options = {}) {
   return fetch(new URL(path, origin), {
     redirect: 'error',
@@ -244,7 +256,7 @@ if (process.env.WIKI_BROWSER_SMOKE === '1') {
   const primary = fields.find((field) => field.is_primary);
   assert.ok(primary, 'The Projects fixture has no primary field');
   let priorRows = projectRows.map((row) => row.id);
-  await verifyDatabaseRowsInBrowser({
+  await recordBrowserCheck(verifyDatabaseRowsInBrowser({
     origin,
     workspaceId: projectId,
     viewId: projectView.view_id,
@@ -269,20 +281,26 @@ if (process.env.WIKI_BROWSER_SMOKE === '1') {
     verifyRow: async (rowId, title, documentText) => {
       const query = new URLSearchParams({ ids: rowId });
       const docPath = `/api/workspace/v1/${projectId}/collab/${rowDocumentId(rowId)}/json?collab_type=0`;
+      let titleSaved = false;
+      let documentSaved = !documentText;
+      let documentStatus;
       for (let attempt = 0; attempt < 30; attempt += 1) {
         const [row] = await appData(`${rowPath}/detail?${query}`, json('GET', undefined, owner));
-        if (row?.cells?.[primary.id] === title) {
-          if (!documentText) return;
+        // The row-details API exposes cells by field name.
+        titleSaved = row?.cells?.[primary.name] === title;
+        if (documentText) {
           const response = await request(docPath, json('GET', undefined, owner));
+          documentStatus = response.status;
           const document = response.ok ? await response.json() : undefined;
-          if (document?.code === 0 && JSON.stringify(document.data.collab).includes(documentText)) return;
+          documentSaved = document?.code === 0 && JSON.stringify(document.data.collab).includes(documentText);
         }
+        if (titleSaved && documentSaved) return;
         await wait(500);
       }
-      assert.fail('The browser database row changes were not saved');
+      assert.ok(titleSaved, 'The owner did not read back the browser row title from the row-details API');
+      assert.ok(documentSaved, `The owner did not read back the browser row body (document API HTTP ${documentStatus})`);
     },
-  });
-  console.log('Named member created, opened, edited, and duplicated a database row in Chrome');
+  }), 'Named member created, opened, edited, and duplicated a database row in Chrome');
 }
 
 await appData(`/api/workspace/${projectId}/leave`, json('POST', undefined, other));
@@ -341,7 +359,7 @@ const editorContentPath = `/api/workspace/v1/${blogId}/collab/${editorPage.view_
 const savedContent = await appData(editorContentPath, json('GET', undefined, owner));
 assert.ok(JSON.stringify(savedContent.collab).includes(editorText), 'The saved paragraph did not read back');
 if (process.env.WIKI_BROWSER_SMOKE === '1') {
-  await verifyEditorInBrowser({
+  await recordBrowserCheck(verifyEditorInBrowser({
     origin,
     asset,
     workspaceId: blogId,
@@ -356,8 +374,7 @@ if (process.env.WIKI_BROWSER_SMOKE === '1') {
       }
       return false;
     },
-  });
-  console.log('Browser password sign-in, saved editing, logout, and OAuth callback return verified');
+  }), 'Browser password sign-in, saved editing, logout, and OAuth callback return verified');
 }
 
 const privateSpace = await appData(`/api/workspace/${blogId}/space`, json('POST', {
@@ -423,4 +440,7 @@ assert.equal((await ok(asset, { headers })).headers.get('content-type'), 'image/
 assert.equal((await request(asset, { headers: { ...headers, 'sec-fetch-site': 'same-site' } })).status, 403);
 assert.equal((await ok(attachmentSession, { method: 'DELETE', headers })).status, 204);
 assert.equal((await request(asset, { headers })).status, 401, 'The attachment session survived logout');
+if (browserFailures.length) {
+  throw new AggregateError(browserFailures, 'Wiki browser verification failed');
+}
 console.log('Wiki sign-in, named access, editing, private pages, Notion import, and attachment permissions verified');
