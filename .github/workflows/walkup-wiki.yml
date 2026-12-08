@@ -76,7 +76,7 @@ jobs:
         run: |
           compose=(docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml)
           "${compose[@]}" config --quiet
-          for service in appflowy_cloud appflowy_worker gotrue appflowy_web; do
+          for service in appflowy_web gotrue appflowy_cloud appflowy_worker; do
             df -h /
             "${compose[@]}" build "$service"
             docker builder prune --force

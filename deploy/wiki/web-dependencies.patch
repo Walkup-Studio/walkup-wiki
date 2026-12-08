@@ -1,3 +1,16 @@
+diff --git a/.dockerignore b/.dockerignore
+index 65b0377..2675c4c 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -17,4 +17,6 @@ build
+ # Testing
+-cypress
+-__mocks__
++cypress/*
++!cypress/fixtures/
++cypress/fixtures/*
++!cypress/fixtures/simple_doc.json
+ coverage
 diff --git a/package.json b/package.json
 index 5b52ae1..c2fc3b1 100644
 --- a/package.json
