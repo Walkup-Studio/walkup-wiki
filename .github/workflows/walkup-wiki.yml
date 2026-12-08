@@ -11,6 +11,11 @@ on:
       - migrations/**
       - Cargo.toml
       - Cargo.lock
+      - deny.toml
+      - rust-toolchain.toml
+      - Dockerfile
+      - docker/gotrue/**
+      - vendor/**
   workflow_dispatch:
 
 permissions:
@@ -95,7 +100,7 @@ jobs:
 
       - name: Check the release lockfile against RustSec advisories
         run: |
-          cargo deny check advisories
+          cargo deny --locked --workspace --all-features check advisories
           git diff --exit-code -- Cargo.lock
 
       - name: Package the verified Kit images
@@ -123,6 +128,22 @@ jobs:
           cd "$RUNNER_TEMP/wiki-kit"
           echo "$WIKI_IMAGE_TAG" > REVISION
           sha256sum REVISION *.yml *.inc *.conf images.tar.gz > SHA256SUMS
+
+      - name: Boot the packaged Kit release with fresh volumes
+        env:
+          WIKI_GOOGLE_CLIENT_ID: test.apps.googleusercontent.com
+          WIKI_GOOGLE_CLIENT_SECRET: disposable-fixture
+        run: |
+          docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml down --volumes
+          cd "$RUNNER_TEMP/wiki-kit"
+          sha256sum --check SHA256SUMS
+          [[ "$(cat REVISION)" == "$WIKI_IMAGE_TAG" ]]
+          kit=(docker compose --project-name wiki-kit-verify -f compose.yml -f compose.kit.yml -f compose.runtime.yml)
+          trap '"${kit[@]}" down --volumes' EXIT
+          "${kit[@]}" config --quiet
+          docker load --input images.tar.gz
+          "${kit[@]}" up --detach --no-build --wait --wait-timeout 180
+          node "$GITHUB_WORKSPACE/deploy/wiki/smoke-google.mjs"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

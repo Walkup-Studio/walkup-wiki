@@ -82,7 +82,7 @@ async-trait.workspace = true
 prometheus-client.workspace = true
 itertools = "0.11"
 uuid.workspace = true
-tokio-tungstenite = { version = "0.26.1", features = ["native-tls"] }
+tokio-tungstenite = { workspace = true, features = ["native-tls"] }
 dotenvy.workspace = true
 brotli.workspace = true
 dashmap.workspace = true
@@ -283,7 +283,7 @@ chrono = { version = "0.4.39", features = [
   "clock",
 ], default-features = false }
 http = "0.2.12"
-tokio-tungstenite = "0.20"
+tokio-tungstenite = "0.26.2"
 secrecy = { version = "0.8.0", features = ["serde"] }
 thiserror = "2.0"
 # collaboration
@@ -294,7 +294,7 @@ collab-folder = { version = "0.2.0" }
 collab-document = { version = "0.2.0" }
 collab-database = { version = "0.2.0" }
 collab-user = { version = "0.2.0" }
-collab-importer = { version = "0.1.0" }
+collab-importer = { path = "vendor/collab-importer" }
 async-openai = "0.28.0"
 collab-plugins = { version = "0.2.0" }
 smallvec = "1.15.0"
@@ -315,6 +315,8 @@ lto = false
 
 
 [patch.crates-io]
+# The 0.16 middleware API needs the upstream private-cookie nonce backport.
+cookie = { path = "vendor/cookie-0.16.2" }
 # It's diffcult to resovle different version with the same crate used in AppFlowy Frontend and the Client-API crate.
 # So using patch to workaround this issue.
 collab = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
@@ -323,7 +325,6 @@ collab-folder = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = 
 collab-document = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
 collab-user = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
 collab-database = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-importer = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
 collab-plugins = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
 
 [features]

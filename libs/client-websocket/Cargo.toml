@@ -9,13 +9,15 @@ native-tls = ["tokio-tungstenite/native-tls"]
 native-tls-vendored = ["native-tls", "tokio-tungstenite/native-tls-vendored"]
 rustls-tls-native-roots = [
   "__rustls-tls",
+  "dep:rustls-native-certs",
   "tokio-tungstenite/rustls-tls-native-roots",
 ]
 rustls-tls-webpki-roots = [
   "__rustls-tls",
+  "dep:webpki-roots",
   "tokio-tungstenite/rustls-tls-webpki-roots",
 ]
-__rustls-tls = []
+__rustls-tls = ["dep:rustls"]
 
 [dependencies]
 thiserror = "1"
@@ -28,6 +30,9 @@ futures-util = { version = "0.3", default-features = false, features = [
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio-tungstenite.workspace = true
 tokio = { workspace = true, features = ["net"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls-native-certs = { version = "0.8", optional = true }
+webpki-roots = { version = "1.0.10", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

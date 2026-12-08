@@ -13,17 +13,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v3
-      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            AppFlowy-Cloud
-
-      - name: Install cargo-tree
-        run: cargo install cargo-tree
-
-      - name: Install wasm-pack
-        run: cargo install wasm-pack
 
       - name: install prerequisites
         run: |
@@ -32,7 +22,7 @@ jobs:
 
       - name: Build ClientAPI
         working-directory: ./libs/client-api
-        run: cargo build --features "enable_brotli"
+        run: cargo build --locked --features "enable_brotli"
 
       - name: Check ClientAPI Dependencies
         working-directory: ./libs/client-api

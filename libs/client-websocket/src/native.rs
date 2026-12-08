@@ -2,6 +2,7 @@ use futures_util::{Sink, Stream, StreamExt};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
 use tokio_tungstenite::tungstenite::http::HeaderMap;
 use tokio_tungstenite::{
   tungstenite::{
@@ -16,9 +17,50 @@ pub async fn connect_async(url: &str, header_map: HeaderMap) -> crate::Result<We
   let mut request = url.into_client_request()?;
   request.headers_mut().extend(header_map);
 
-  let (inner, _response) = tokio_tungstenite::connect_async(request).await?;
+  #[cfg(all(feature = "__rustls-tls", not(feature = "native-tls")))]
+  let connection = if request.uri().scheme_str() == Some("wss") {
+    tokio_tungstenite::connect_async_tls_with_config(
+      request,
+      None,
+      false,
+      Some(rustls_connector()?),
+    )
+    .await
+  } else {
+    tokio_tungstenite::connect_async(request).await
+  };
+  #[cfg(not(all(feature = "__rustls-tls", not(feature = "native-tls"))))]
+  let connection = tokio_tungstenite::connect_async(request).await;
+
+  let (inner, _response) = connection?;
   let inner = inner.filter_map(to_fut_message as fn(_) -> _);
   Ok(WebSocketStream { inner })
+}
+
+#[cfg(all(feature = "__rustls-tls", not(feature = "native-tls")))]
+fn rustls_connector() -> crate::Result<tokio_tungstenite::Connector> {
+  use rustls::{ClientConfig, RootCertStore};
+  use std::sync::Arc;
+
+  let mut roots = RootCertStore::empty();
+  #[cfg(feature = "rustls-tls-native-roots")]
+  roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+  #[cfg(feature = "rustls-tls-webpki-roots")]
+  roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+  if roots.is_empty() {
+    return Err(crate::Error::Io(std::io::Error::new(
+      std::io::ErrorKind::NotFound,
+      "No usable TLS trust roots",
+    )));
+  }
+
+  let provider = Arc::new(rustls::crypto::ring::default_provider());
+  let config = ClientConfig::builder_with_provider(provider)
+    .with_safe_default_protocol_versions()
+    .map_err(TlsError::Rustls)?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+  Ok(tokio_tungstenite::Connector::Rustls(Arc::new(config)))
 }
 
 type TokioTungsteniteStream =
@@ -82,11 +124,11 @@ fn to_fut_message(msg: Result<Message>) -> FutMessage {
   fn inner(msg: Result<Message>) -> Option<crate::Result<crate::Message>> {
     let msg = match msg {
       Ok(msg) => match msg {
-        Message::Text(inner) => Ok(crate::Message::Text(inner)),
-        Message::Binary(inner) => Ok(crate::Message::Binary(inner)),
+        Message::Text(inner) => Ok(crate::Message::Text(inner.to_string())),
+        Message::Binary(inner) => Ok(crate::Message::Binary(inner.to_vec())),
         Message::Close(inner) => Ok(crate::Message::Close(inner.map(Into::into))),
-        Message::Pong(inner) => Ok(crate::Message::Pong(inner)),
-        Message::Ping(inner) => Ok(crate::Message::Ping(inner)),
+        Message::Pong(inner) => Ok(crate::Message::Pong(inner.to_vec())),
+        Message::Ping(inner) => Ok(crate::Message::Ping(inner.to_vec())),
         Message::Frame(_) => return None,
       },
       Err(err) => Err(crate::Error::from(err)),
@@ -96,20 +138,20 @@ fn to_fut_message(msg: Result<Message>) -> FutMessage {
   futures_util::future::ready(inner(msg))
 }
 
-impl<'a> From<CloseFrame<'a>> for crate::message::CloseFrame<'a> {
-  fn from(close_frame: CloseFrame<'a>) -> Self {
+impl From<CloseFrame> for crate::message::CloseFrame<'static> {
+  fn from(close_frame: CloseFrame) -> Self {
     crate::message::CloseFrame {
       code: u16::from(close_frame.code).into(),
-      reason: close_frame.reason,
+      reason: close_frame.reason.to_string().into(),
     }
   }
 }
 
-impl<'a> From<crate::message::CloseFrame<'a>> for CloseFrame<'a> {
-  fn from(close_frame: crate::message::CloseFrame<'a>) -> Self {
+impl From<crate::message::CloseFrame<'_>> for CloseFrame {
+  fn from(close_frame: crate::message::CloseFrame<'_>) -> Self {
     CloseFrame {
       code: u16::from(close_frame.code).into(),
-      reason: close_frame.reason,
+      reason: close_frame.reason.into_owned().into(),
     }
   }
 }
@@ -117,8 +159,8 @@ impl<'a> From<crate::message::CloseFrame<'a>> for CloseFrame<'a> {
 impl From<Message> for crate::Message {
   fn from(msg: Message) -> Self {
     match msg {
-      Message::Text(inner) => crate::Message::Text(inner),
-      Message::Binary(inner) => crate::Message::Binary(inner),
+      Message::Text(inner) => crate::Message::Text(inner.to_string()),
+      Message::Binary(inner) => crate::Message::Binary(inner.to_vec()),
       Message::Close(inner) => crate::Message::Close(inner.map(Into::into)),
       Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => {
         unreachable!("Unsendable via interface.")
@@ -130,12 +172,50 @@ impl From<Message> for crate::Message {
 impl From<crate::Message> for Message {
   fn from(msg: crate::Message) -> Self {
     match msg {
-      crate::Message::Text(inner) => Message::Text(inner),
-      crate::Message::Binary(inner) => Message::Binary(inner),
+      crate::Message::Text(inner) => Message::Text(inner.into()),
+      crate::Message::Binary(inner) => Message::Binary(inner.into()),
       crate::Message::Close(inner) => Message::Close(inner.map(Into::into)),
-      crate::Message::Ping(data) => Message::Ping(data),
-      crate::Message::Pong(data) => Message::Pong(data),
+      crate::Message::Ping(data) => Message::Ping(data.into()),
+      crate::Message::Pong(data) => Message::Pong(data.into()),
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use futures_util::FutureExt;
+
+  #[test]
+  fn preserves_message_types_and_payloads_across_native_conversion() {
+    let messages = [
+      crate::Message::text("hello"),
+      crate::Message::binary(vec![0, 255]),
+      crate::Message::Ping(vec![1]),
+      crate::Message::Pong(vec![2]),
+      crate::Message::Close(Some(crate::CloseFrame {
+        code: crate::CloseCode::Normal,
+        reason: "done".into(),
+      })),
+    ];
+    for message in messages {
+      let wire = Message::from(message.clone());
+      let decoded = to_fut_message(Ok(wire))
+        .now_or_never()
+        .unwrap()
+        .unwrap()
+        .unwrap();
+      assert_eq!(decoded, message);
+    }
+  }
+
+  #[cfg(all(feature = "rustls-tls-webpki-roots", not(feature = "native-tls")))]
+  #[test]
+  fn rustls_options_build_without_a_process_wide_provider() {
+    assert!(matches!(
+      rustls_connector().unwrap(),
+      tokio_tungstenite::Connector::Rustls(_)
+    ));
   }
 }
 
@@ -199,6 +279,9 @@ impl From<ProtocolError> for crate::error::ProtocolError {
       ProtocolError::MissingSecWebSocketKey => crate::error::ProtocolError::MissingSecWebSocketKey,
       ProtocolError::SecWebSocketAcceptKeyMismatch => {
         crate::error::ProtocolError::SecWebSocketAcceptKeyMismatch
+      },
+      ProtocolError::SecWebSocketSubProtocolError(_) => {
+        crate::error::ProtocolError::InvalidHeader(SEC_WEBSOCKET_PROTOCOL)
       },
       ProtocolError::JunkAfterRequest => crate::error::ProtocolError::JunkAfterRequest,
       ProtocolError::CustomResponseSuccessful => {
