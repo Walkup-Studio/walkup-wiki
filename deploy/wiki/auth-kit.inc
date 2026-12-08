@@ -26,6 +26,7 @@ location = /gotrue/settings {
 }
 location = /gotrue/logout {
     if ($request_method != POST) { return 405; }
+    if ($args != "scope=local") { return 403; }
     proxy_pass http://gotrue:9999/logout;
 }
 location /gotrue/ { return 404; }

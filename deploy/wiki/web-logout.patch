@@ -1,0 +1,138 @@
+diff --git a/src/application/services/js-services/http/gotrue.ts b/src/application/services/js-services/http/gotrue.ts
+index aa5614f..a0122f5 100644
+--- a/src/application/services/js-services/http/gotrue.ts
++++ b/src/application/services/js-services/http/gotrue.ts
+@@ -4,3 +4,3 @@ import { emit, EventType } from '@/application/session';
+ import { afterAuth } from '@/application/session/sign_in';
+-import { getTokenParsed, refreshToken as refreshSessionToken } from '@/application/session/token';
++import { getToken, getTokenParsed, invalidToken, refreshToken as refreshSessionToken } from '@/application/session/token';
+
+@@ -27,2 +27,3 @@ export function initGrantService(baseURL: string) {
+ export async function refreshToken(refresh_token: string) {
++  const previousSession = getToken();
+   const response = await axiosInstance?.post<{
+@@ -31,5 +32,3 @@ export async function refreshToken(refresh_token: string) {
+     refresh_token: string;
+-  }>('/token?grant_type=refresh_token', {
+-    refresh_token,
+-  });
++  }>('/token?grant_type=refresh_token', { refresh_token }, { timeout: 10000 });
+
+@@ -38,3 +37,4 @@ export async function refreshToken(refresh_token: string) {
+   if (newToken) {
+-    refreshSessionToken(JSON.stringify(newToken));
++    // A refresh already in flight must not restore credentials after sign-out or an account switch.
++    if (getToken() === previousSession) refreshSessionToken(JSON.stringify(newToken));
+   } else {
+@@ -46,2 +46,62 @@ export async function refreshToken(refresh_token: string) {
+
++async function revokeSession(accessToken: string) {
++  const response = await axiosInstance?.post('/logout?scope=local', undefined, {
++    headers: { Authorization: `Bearer ${accessToken}` },
++    timeout: 10000,
++    validateStatus: (status) => status === 204 || status === 401 || status === 403,
++  });
++  return response?.status;
++}
++
++// Compare identity across token rotation only. GoTrue verifies bearer signatures.
++function sessionId(token: string): string | undefined {
++  try {
++    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
++    const id = JSON.parse(atob(payload)).session_id;
++    return typeof id === 'string' && id ? id : undefined;
++  } catch {
++    return undefined;
++  }
++}
++
++export async function signOut(): Promise<{ cleared: boolean; warning?: string }> {
++  const session = getTokenParsed();
++  const initialId = session && sessionId(session.access_token);
++  let renewedAccessToken: string | undefined;
++  const changed = () => {
++    const current = getTokenParsed();
++    return !!current && current.access_token !== session?.access_token && current.access_token !== renewedAccessToken &&
++      (!initialId || sessionId(current.access_token) !== initialId);
++  };
++  const accountChanged = { cleared: false, warning: 'The active Wiki login changed. Choose Sign out again to sign out of it.' };
++  let remoteConfirmed = !session;
++  if (session) {
++    try {
++      let status = await revokeSession(session.access_token);
++      if ((status === 401 || status === 403) && !changed()) {
++        // An expired bearer may still have an active refresh grant.
++        try {
++          const current = getTokenParsed();
++          if (current) {
++            const renewed = await refreshToken(current.refresh_token);
++            renewedAccessToken = renewed.access_token;
++            status = await revokeSession(renewed.access_token);
++          }
++        } catch (error) {
++          // A prior sign-out can succeed even if its response never reaches the browser.
++          if (axios.isAxiosError(error) && error.response?.status === 400 && error.response.data?.error === 'invalid_grant') status = 204;
++        }
++      }
++      remoteConfirmed = status === 204;
++    } catch {
++      // Clear credentials on this browser even when GoTrue cannot be reached.
++    }
++  }
++  if (changed()) return accountChanged;
++  const attachmentsConfirmed = await invalidToken();
++  if (getTokenParsed()) return accountChanged;
++  const pending = [!remoteConfirmed && 'your Wiki session', !attachmentsConfirmed && 'attachment access'].filter(Boolean);
++  return { cleared: true, warning: pending.length ? `Saved login cleared. Wiki could not confirm revocation of ${pending.join(' and ')}.` : undefined };
++}
++
+ export async function signInWithPassword(params: { email: string; password: string; redirectTo: string }) {
+@@ -240,3 +300,3 @@ export function signInGoogle(authUrl: string) {
+
+-  window.open(url, '_current');
++  window.location.assign(url);
+ }
+diff --git a/src/components/_shared/more-actions/MoreActionsContent.tsx b/src/components/_shared/more-actions/MoreActionsContent.tsx
+index f5b9551..96e71f9 100644
+--- a/src/components/_shared/more-actions/MoreActionsContent.tsx
++++ b/src/components/_shared/more-actions/MoreActionsContent.tsx
+@@ -1,2 +1,2 @@
+-import { invalidToken } from '@/application/session/token';
++import { signOut } from '@/application/services/js-services/http/gotrue';
+ import { ReactComponent as TrashIcon } from '@/assets/icons/delete.svg';
+@@ -26,7 +26,5 @@ function MoreActionsContent({
+     const redirectTo = encodeURIComponent(window.location.href);
+-    if (await invalidToken()) {
+-      navigate('/login?redirectTo=' + redirectTo);
+-    } else {
+-      window.toast?.error('Could not finish signing out. Try again.');
+-    }
++    const result = await signOut();
++    if (result.warning) window.toast?.error(result.warning);
++    if (result.cleared) navigate('/login?redirectTo=' + redirectTo);
+   }, [navigate]);
+diff --git a/src/components/app/workspaces/Workspaces.tsx b/src/components/app/workspaces/Workspaces.tsx
+index a4d3b11..559ef6c 100644
+--- a/src/components/app/workspaces/Workspaces.tsx
++++ b/src/components/app/workspaces/Workspaces.tsx
+@@ -4,3 +4,3 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
+
+-import { invalidToken } from '@/application/session/token';
++import { signOut } from '@/application/services/js-services/http/gotrue';
+ import { Workspace } from '@/application/types';
+@@ -57,3 +57,5 @@ export function Workspaces() {
+     const redirectTo = encodeURIComponent(window.location.href);
+-    if (await invalidToken()) navigate('/login?redirectTo=' + redirectTo);
++    const result = await signOut();
++    if (result.warning) notify.error(result.warning);
++    if (result.cleared) navigate('/login?redirectTo=' + redirectTo);
+   }, [navigate]);
+@@ -136,2 +138,3 @@ export function Workspaces() {
+               ref={ref}
++              data-testid='workspace-menu'
+               onMouseLeave={() => setHoveredHeader(false)}
+@@ -224,3 +227,3 @@ export function Workspaces() {
+               </AccountSettings>
+-              <DropdownMenuItem onSelect={handleSignOut}>
++              <DropdownMenuItem data-testid='workspace-sign-out' onSelect={handleSignOut}>
+                 <LogoutIcon />

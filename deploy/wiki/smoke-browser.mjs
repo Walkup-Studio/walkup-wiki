@@ -108,6 +108,30 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, ...browser
     const edited = await session('GET', `${editor}/text`);
     assert.ok(edited.includes(browserText), 'The real editor did not accept keyboard input');
     assert.ok(await verifySaved(browserText), 'The browser edit did not reach the saved document');
+
+    // This disposable browser session must lose its refresh grant when the user signs out.
+    const refreshToken = await session('POST', '/execute/sync', {
+      script: 'return JSON.parse(localStorage.getItem("token"))?.refresh_token;', args: [],
+    });
+    assert.equal(typeof refreshToken, 'string');
+    const menu = await find('[data-testid="workspace-menu"]');
+    await session('POST', `${menu}/click`, {});
+    const signOut = await find('[data-testid="workspace-sign-out"]');
+    await session('POST', `${signOut}/click`, {});
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      if (new URL(await session('GET', '/url')).pathname === '/login') break;
+      await wait(200);
+    }
+    assert.equal(new URL(await session('GET', '/url')).pathname, '/login', 'Explicit sign-out did not return to login');
+    assert.equal(await session('POST', '/execute/sync', {
+      script: 'return localStorage.getItem("token") === null;', args: [],
+    }), true);
+    const expired = await fetch(new URL('/gotrue/token?grant_type=refresh_token', browser.origin), {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }), redirect: 'error', signal: AbortSignal.timeout(10000),
+    });
+    assert.equal(expired.status, 400, 'The signed-out browser could still refresh');
+    assert.equal((await expired.json()).error, 'invalid_grant');
   });
 }
 
