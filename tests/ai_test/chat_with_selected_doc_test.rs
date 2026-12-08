@@ -32,7 +32,7 @@ async fn chat_with_multiple_selected_source_test() {
     return;
   }
 
-  let docs = vec![
+  let docs = [
     TestDoc::new(alex_software_engineer_story()),
     TestDoc::new(snowboarding_in_japan_plan()),
   ];

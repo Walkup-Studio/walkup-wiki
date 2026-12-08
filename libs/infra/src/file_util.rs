@@ -74,7 +74,7 @@ impl ChunkedBytes {
     Ok(())
   }
 
-  pub fn iter(&self) -> ChunkedBytesIterator {
+  pub fn iter(&self) -> ChunkedBytesIterator<'_> {
     ChunkedBytesIterator {
       chunked_data: self,
       current_index: 0,

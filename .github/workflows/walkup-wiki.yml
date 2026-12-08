@@ -37,6 +37,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y protobuf-compiler
           cargo test --locked --lib -p access-control workspace_role_replacement_revokes_previous_grants
+          GOTRUE_JWT_AUD=walkup-wiki cargo test --locked --lib -p gotrue-entity -- gotrue_jwt::tests
 
   pilot:
     runs-on: ubuntu-24.04
@@ -60,6 +61,7 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-google-login.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-private-databases.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-logout.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-dependencies.patch"
           echo "APPFLOWY_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
@@ -135,6 +137,9 @@ jobs:
           docker load --input images.tar.gz
           bash "$GITHUB_WORKSPACE/deploy/wiki/ci-start-stack.sh" "${kit[@]}"
           node "$GITHUB_WORKSPACE/deploy/wiki/smoke-google.mjs"
+
+      - name: Check the production web lockfile against npm advisories
+        run: npm exec --yes --package=pnpm@10.9.0 -- pnpm --dir "$APPFLOWY_WEB_SOURCE" audit --prod --registry=https://registry.npmjs.org
 
       - name: Install the dependency scanner
         uses: taiki-e/install-action@3d36addfaf2da3693f98adde65f3f040f0bcdf73 # cargo-deny installer

@@ -19,9 +19,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install protobuf-compiler
+          rustup component add rustfmt
 
       - name: Build ClientAPI
         working-directory: ./libs/client-api
+        env:
+          # RocksDB 8 references fixed-width integer types without including their header.
+          CXXFLAGS: "-include cstdint"
         run: cargo build --locked --features "enable_brotli"
 
       - name: Check ClientAPI Dependencies

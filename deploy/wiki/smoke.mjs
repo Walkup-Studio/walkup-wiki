@@ -63,10 +63,17 @@ function userCredentials() {
 async function newUser(credentials = userCredentials()) {
   await ok('/gotrue/signup', json('POST', credentials));
   const response = await ok('/gotrue/token?grant_type=password', json('POST', credentials));
-  const { access_token: token } = await response.json();
-  assert.ok(token, 'GoTrue did not issue an access token');
+  const { access_token: token, refresh_token: refreshToken, user } = await response.json();
+  assert.ok(token && refreshToken && user?.id, 'GoTrue did not issue a user session');
   await appData(`/api/user/verify/${encodeURIComponent(token)}`);
-  return token;
+  const profile = await appData('/api/user/profile', json('GET', undefined, token));
+  assert.equal(profile.uuid, user.id, 'Cloud returned a different user for the password grant');
+  const rotated = await ok('/gotrue/token?grant_type=refresh_token', json('POST', { refresh_token: refreshToken }));
+  const { access_token: refreshedToken } = await rotated.json();
+  assert.ok(refreshedToken, 'GoTrue did not issue a refreshed access token');
+  const refreshedProfile = await appData('/api/user/profile', json('GET', undefined, refreshedToken));
+  assert.equal(refreshedProfile.uuid, user.id, 'Cloud returned a different user after refresh');
+  return refreshedToken;
 }
 
 async function importWorkspace(token, fixture, name) {

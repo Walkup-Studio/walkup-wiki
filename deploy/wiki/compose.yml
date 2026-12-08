@@ -1,6 +1,7 @@
 name: walkup-wiki-pilot
 
 x-origin: &origin "http://localhost:${WIKI_BIND_PORT:-18080}"
+x-auth-audience: &auth-audience walkup-wiki
 x-database: &database "postgres://appflowy:${WIKI_POSTGRES_PASSWORD:?Set WIKI_POSTGRES_PASSWORD}@postgres:5432/appflowy"
 x-storage: &storage
   APPFLOWY_S3_USE_MINIO: "true"
@@ -94,6 +95,7 @@ services:
       GOTRUE_MAILER_AUTOCONFIRM: "true"
       GOTRUE_ADMIN_EMAIL: ${WIKI_ADMIN_EMAIL:-wiki@example.invalid}
       GOTRUE_ADMIN_PASSWORD: "${WIKI_ADMIN_PASSWORD:?Set WIKI_ADMIN_PASSWORD}"
+      GOTRUE_JWT_AUD: *auth-audience
       GOTRUE_JWT_SECRET: "${WIKI_JWT_SECRET:?Set WIKI_JWT_SECRET}"
       GOTRUE_JWT_EXP: "7200"
       GOTRUE_JWT_ADMIN_GROUP_NAME: supabase_admin
@@ -122,6 +124,7 @@ services:
       APPFLOWY_DATABASE_MAX_CONNECTIONS: "16"
       APPFLOWY_REDIS_URI: redis://redis:6379
       APPFLOWY_GOTRUE_BASE_URL: http://gotrue:9999
+      GOTRUE_JWT_AUD: *auth-audience
       APPFLOWY_GOTRUE_JWT_SECRET: "${WIKI_JWT_SECRET:?Set WIKI_JWT_SECRET}"
       APPFLOWY_ACCESS_CONTROL: "true"
       APPFLOWY_WEB_URL: *origin
@@ -173,7 +176,9 @@ services:
         ENV CYPRESS_INSTALL_BINARY=0
         RUN npm install --global pnpm@10.9.0
         COPY . .
-        RUN pnpm install --frozen-lockfile && pnpm run build
+        RUN pnpm install --frozen-lockfile
+        RUN pnpm exec tsc --project tsconfig.node.json --declaration --emitDeclarationOnly --skipLibCheck
+        RUN pnpm run type-check && pnpm exec jest --runInBand && pnpm run build
 
         FROM nginx:1.30.8-alpine
         COPY --from=builder /app/dist /usr/share/nginx/html/
