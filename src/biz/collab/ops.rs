@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::biz::workspace::page_view::{check_folder_own_trash_access, check_folder_page_access};
 use app_error::AppError;
 use chrono::DateTime;
 use chrono::Utc;
@@ -95,15 +96,10 @@ pub async fn get_user_favorite_folder_views(
     .into_iter()
     .map(|id| id.to_string())
     .collect();
-  let deleted_section_item_ids: Vec<String> = folder
-    .get_my_trash_sections(uid)
-    .iter()
-    .map(|s| s.id.clone())
-    .collect();
   let favorite_section_items: Vec<SectionItem> = folder
     .get_my_favorite_sections(uid)
     .into_iter()
-    .filter(|s| !deleted_section_item_ids.contains(&s.id))
+    .filter(|s| check_folder_page_access(&folder, uid, &workspace_id, &s.id).is_ok())
     .collect();
   Ok(section_items_to_favorite_folder_view(
     &favorite_section_items,
@@ -120,15 +116,10 @@ pub async fn get_user_recent_folder_views(
   workspace_id: Uuid,
 ) -> Result<Vec<RecentFolderView>, AppError> {
   let folder = collab_instance_cache.get_folder(workspace_id).await?;
-  let deleted_section_item_ids: Vec<String> = folder
-    .get_my_trash_sections(uid)
-    .iter()
-    .map(|s| s.id.clone())
-    .collect();
   let recent_section_items: Vec<SectionItem> = folder
     .get_my_recent_sections(uid)
     .into_iter()
-    .filter(|s| !deleted_section_item_ids.contains(&s.id))
+    .filter(|s| check_folder_page_access(&folder, uid, &workspace_id, &s.id).is_ok())
     .collect();
   let publish_view_ids = select_published_view_ids_for_workspace(pg_pool, workspace_id).await?;
   let publish_view_ids: HashSet<String> = publish_view_ids
@@ -149,7 +140,11 @@ pub async fn get_user_trash_folder_views(
   workspace_id: Uuid,
 ) -> Result<Vec<TrashFolderView>, AppError> {
   let folder = collab_instance_cache.get_folder(workspace_id).await?;
-  let section_items = folder.get_my_trash_sections(uid);
+  let section_items: Vec<_> = folder
+    .get_my_trash_sections(uid)
+    .into_iter()
+    .filter(|item| check_folder_own_trash_access(&folder, uid, &workspace_id, &item.id).is_ok())
+    .collect();
   Ok(section_items_to_trash_folder_view(
     &section_items,
     &folder,
@@ -624,6 +619,15 @@ pub async fn upsert_database_row(
       },
     };
 
+  let Some(row) = RowDetail::from_collab(&db_row_collab) else {
+    return Err(AppError::RecordNotFound(
+      "Database row was not found".to_string(),
+    ));
+  };
+  if Uuid::parse_str(&row.row.database_id).ok() != Some(database_uuid) {
+    return Err(AppError::NotEnoughPermissions);
+  }
+
   // At this point, db row exists,
   // so we modify it, put into storage and broadcast change
   let (_db_collab, db_body) =
@@ -867,6 +871,23 @@ pub async fn list_database_row_details(
 ) -> Result<Vec<AFDatabaseRowDetail>, AppError> {
   let (database_collab, db_body) =
     get_latest_collab_database_body(collab_storage, workspace_uuid, database_uuid).await?;
+
+  let listed_rows = {
+    let txn = database_collab.transact();
+    let inline_id = db_body.get_inline_view_id(&txn);
+    let inline = db_body
+      .views
+      .get_view(&txn, &inline_id)
+      .ok_or_else(|| AppError::RecordNotFound("Database view was not found".to_string()))?;
+    inline
+      .row_orders
+      .into_iter()
+      .filter_map(|row| Uuid::parse_str(&row.id).ok())
+      .collect::<HashSet<_>>()
+  };
+  if row_ids.iter().any(|id| !listed_rows.contains(id)) {
+    return Err(AppError::NotEnoughPermissions);
+  }
 
   let all_fields: Vec<Field> = db_body
     .fields

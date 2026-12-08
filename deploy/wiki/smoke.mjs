@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
+import { verifyEditorInBrowser } from './smoke-browser.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
@@ -41,11 +43,24 @@ async function appData(path, options) {
   return payload.data;
 }
 
-async function newUser(email = `wiki-${randomUUID()}@example.com`) {
-  const credentials = {
-    email,
+async function expectDenied(path, options, message, { concealed = false } = {}) {
+  const response = await request(path, options);
+  const code = response.ok ? (await response.json()).code : undefined;
+  assert.ok(
+    [401, 403].includes(response.status) || [1011, 1012].includes(code)
+      || (concealed && (response.status === 404 || code === -2)),
+    message,
+  );
+}
+
+function userCredentials() {
+  return {
+    email: `wiki-${randomUUID()}@example.com`,
     password: `Pilot-${randomUUID()}`,
   };
+}
+
+async function newUser(credentials = userCredentials()) {
   await ok('/gotrue/signup', json('POST', credentials));
   const response = await ok('/gotrue/token?grant_type=password', json('POST', credentials));
   const { access_token: token } = await response.json();
@@ -100,6 +115,53 @@ async function inviteMember(owner, member, email, workspaceId) {
   const invitation = invitations.find((entry) => entry.workspace_id === workspaceId);
   assert.ok(invitation, 'The named test invitation was not issued');
   await appData(`/api/workspace/accept-invite/${invitation.invite_id}`, json('POST', undefined, member));
+  const members = await appData(`/api/workspace/${workspaceId}/member`, json('GET', undefined, owner));
+  assert.equal(members.find((entry) => entry.email === email)?.role, 'Member');
+}
+
+function workspaceConnectionStatus(workspaceId, token) {
+  const endpoint = new URL(`/ws/v2/${workspaceId}`, origin);
+  endpoint.search = new URLSearchParams({
+    token, deviceId: randomUUID(), clientId: String(randomInt(1, 2 ** 31)),
+  });
+  return new Promise((resolve, reject) => {
+    // Use the standard WebSocket upgrade on the same path as the browser.
+    const connection = httpRequest(endpoint, {
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+        'Sec-WebSocket-Version': '13',
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    connection.once('upgrade', (response, socket) => {
+      socket.destroy();
+      resolve(response.statusCode);
+    });
+    connection.once('response', (response) => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    connection.once('error', () => reject(new Error('The pilot WebSocket request failed')));
+    connection.end();
+  });
+}
+
+function appendParagraph(text, token) {
+  return json('POST', {
+    blocks: [{ type: 'paragraph', data: { delta: [{ insert: text }] } }],
+  }, token);
+}
+
+function createDocument(token, workspaceId, parentId, name) {
+  return appData(`/api/workspace/${workspaceId}/page-view`, json('POST', {
+    parent_view_id: parentId, layout: 0, name,
+  }, token));
+}
+
+function hasView(view, viewId) {
+  return view.view_id === viewId || view.children.some((child) => hasView(child, viewId));
 }
 
 function rowDocumentId(rowId) {
@@ -116,8 +178,9 @@ assert.equal(new URL(shell.url).origin, origin.origin, 'The web entry point must
 assert.match(shell.headers.get('content-type') ?? '', /text\/html/);
 
 const owner = await newUser();
-const otherEmail = `wiki-${randomUUID()}@example.com`;
-const other = await newUser(otherEmail);
+const otherCredentials = userCredentials();
+const { email: otherEmail } = otherCredentials;
+const other = await newUser(otherCredentials);
 const projectId = await importWorkspace(owner, 'project&task.zip', 'Wiki project fixture');
 const projectFolder = await folder(owner, projectId);
 const projectPage = projectFolder.children.find((space) => space.name === 'Imported Space')
@@ -127,11 +190,10 @@ assert.deepEqual(projectPage.children.map((page) => page.name).sort(), ['Project
 
 const otherWorkspaces = await appData('/api/workspace', json('GET', undefined, other));
 assert.ok(!otherWorkspaces.some((entry) => entry.workspace_id === projectId));
-const denial = await request(`/api/workspace/${projectId}/folder?depth=4`, json('GET', undefined, other));
-const denialBody = denial.ok ? await denial.json() : undefined;
-const denied = denial.status === 401 || denial.status === 403
-  || [1011, 1012].includes(denialBody?.code);
-assert.ok(denied, 'Uninvited account could read the imported workspace');
+await expectDenied(
+  `/api/workspace/${projectId}/folder?depth=4`, json('GET', undefined, other),
+  'An uninvited account could read the imported workspace',
+);
 
 const databasePath = `/api/workspace/${projectId}/database`;
 const projectDatabases = await appData(databasePath, json('GET', undefined, owner));
@@ -163,11 +225,15 @@ for (const path of [cellAsset, rowAsset]) {
   assert.equal((await request(path, json('GET', undefined, other))).status, 403);
 }
 await inviteMember(owner, other, otherEmail, projectId);
+assert.equal(await workspaceConnectionStatus(projectId, other), 101,
+  'The named member could not join the workspace realtime session');
 for (const path of [cellAsset, rowAsset]) {
   assert.ok((await (await ok(path, json('GET', undefined, other))).arrayBuffer()).byteLength > 0);
 }
 await appData(`/api/workspace/${projectId}/leave`, json('POST', undefined, other));
 assert.equal((await request(rowAsset, json('GET', undefined, other))).status, 403);
+assert.ok([401, 403].includes(await workspaceConnectionStatus(projectId, other)),
+  'The workspace realtime session accepted a departed member');
 
 const blogId = await importWorkspace(owner, 'blog_post.zip', 'Wiki attachment fixture');
 const blogFolder = await folder(owner, blogId);
@@ -207,12 +273,52 @@ assert.equal(await download.text(), htmlFixture);
 await inviteMember(owner, other, otherEmail, blogId);
 await ok(asset, json('GET', undefined, other));
 
+const editorPage = await createDocument(other, blogId, blogPage.view_id, 'Editor fixture');
+const editorPath = `/api/workspace/${blogId}/page-view/${editorPage.view_id}`;
+const editorName = 'Edited by an invited member';
+const editorText = 'The invited editor can save a paragraph.';
+await appData(`${editorPath}/update-name`, json('POST', { name: editorName }, other));
+await appData(`${editorPath}/append-block`, appendParagraph(editorText, other));
+const saved = await appData(editorPath, json('GET', undefined, owner));
+assert.equal(saved.view.name, editorName);
+assert.ok(saved.data.encoded_collab.length > 0, 'The saved page collab is empty');
+const editorContentPath = `/api/workspace/v1/${blogId}/collab/${editorPage.view_id}/json?collab_type=0`;
+const savedContent = await appData(editorContentPath, json('GET', undefined, owner));
+assert.ok(JSON.stringify(savedContent.collab).includes(editorText), 'The saved paragraph did not read back');
+if (process.env.WIKI_BROWSER_SMOKE === '1') {
+  await verifyEditorInBrowser({
+    origin,
+    workspaceId: blogId,
+    viewId: editorPage.view_id,
+    credentials: otherCredentials,
+    savedText: editorText,
+    verifySaved: async (browserText) => {
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const { collab } = await appData(editorContentPath, json('GET', undefined, owner));
+        if (JSON.stringify(collab).includes(browserText)) return true;
+        await wait(500);
+      }
+      return false;
+    },
+  });
+  console.log('Browser password sign-in and persisted editor input verified');
+}
+
 const privateSpace = await appData(`/api/workspace/${blogId}/space`, json('POST', {
   name: 'Private attachment fixture',
   space_permission: 1,
   space_icon: 'space_icon_1',
   space_icon_color: '0xFFA34AFD',
 }, owner));
+const privatePage = await createDocument(owner, blogId, privateSpace.view_id, 'Private page fixture');
+const privatePagePath = `/api/workspace/${blogId}/page-view/${privatePage.view_id}`;
+assert.equal((await appData(privatePagePath, json('GET', undefined, owner))).view.view_id,
+  privatePage.view_id);
+assert.ok(!hasView(await folder(other, blogId), privatePage.view_id),
+  'The private page appeared in another member’s folder');
+await expectDenied(privatePagePath, json('GET', undefined, other),
+  'Another member could open a private page', { concealed: true });
+
 const privateFolder = `/api/file_storage/${blogId}/v1/blob/${privateSpace.view_id}`;
 const { file_id: privateFile } = await appData(privateFolder, {
   method: 'PUT',
@@ -223,8 +329,29 @@ const privateAsset = `${privateFolder}/${encodeURIComponent(privateFile)}`;
 await ok(privateAsset, json('GET', undefined, owner));
 assert.equal((await request(privateAsset, json('GET', undefined, other))).status, 403);
 assert.equal((await request(privateAsset, json('DELETE', undefined, other))).status, 403);
+
+const membershipPath = `/api/workspace/${blogId}/member`;
+await appData(membershipPath, json('PUT', { email: otherEmail, role: 'Guest' }, owner));
+const guestMembers = await appData(membershipPath, json('GET', undefined, other));
+assert.equal(guestMembers.find((entry) => entry.email === otherEmail)?.role, 'Guest');
+await expectDenied(`${editorPath}/append-block`, appendParagraph('Guest edit fixture', other),
+  'An editor could still write after losing the member role');
+assert.equal((await request(asset, json('GET', undefined, other))).status, 403,
+  'A downgraded member could still read attachments');
 await appData(`/api/workspace/${blogId}/leave`, json('POST', undefined, other));
 assert.equal((await request(asset, json('GET', undefined, other))).status, 403);
+
+for (const [path, options, statuses = [404]] of [
+  [`${editorPath}/publish`, json('POST', { publish_name: 'wiki-smoke' }, owner)],
+  [`/api/workspace/${blogId}/publish`, json('POST', {}, owner)],
+  [`/api/workspace/v1/published-info/${editorPage.view_id}`],
+  [`/api/workspace/${blogId}/invite-code`, json('GET', undefined, owner)],
+  // The generic single-segment workspace resource can still return method-not-allowed.
+  ['/api/workspace/join-by-invite-code', json('POST', {}), [404, 405]],
+]) {
+  assert.ok(statuses.includes((await request(path, options)).status),
+    'A sharing route was available in private mode');
+}
 
 const attachmentSession = '/api/file_storage/session';
 assert.equal((await request(attachmentSession, { method: 'POST' })).status, 401);
@@ -240,4 +367,4 @@ assert.equal((await ok(asset, { headers })).headers.get('content-type'), 'image/
 assert.equal((await request(asset, { headers: { ...headers, 'sec-fetch-site': 'same-site' } })).status, 403);
 assert.equal((await ok(attachmentSession, { method: 'DELETE', headers })).status, 204);
 assert.equal((await request(asset, { headers })).status, 401, 'The attachment session survived logout');
-console.log('Wiki sign-in, Notion import, page and database attachments, browser sessions and revocation verified');
+console.log('Wiki sign-in, named access, editing, private pages, Notion import, and attachment permissions verified');

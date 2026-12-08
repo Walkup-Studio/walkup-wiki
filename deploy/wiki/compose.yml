@@ -27,6 +27,7 @@ services:
       NGINX_ENVSUBST_FILTER: ^WIKI_ORIGIN$
     volumes:
       - ./nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./auth-pilot.inc:/etc/nginx/wiki-auth.inc:ro
     depends_on:
       appflowy_cloud:
         condition: service_healthy
@@ -79,6 +80,7 @@ services:
       retries: 20
 
   gotrue:
+    image: walkup-wiki/gotrue:${WIKI_IMAGE_TAG:-pilot}
     build:
       context: ../../docker/gotrue
     restart: unless-stopped
@@ -107,6 +109,7 @@ services:
       retries: 20
 
   appflowy_cloud:
+    image: walkup-wiki/appflowy_cloud:${WIKI_IMAGE_TAG:-pilot}
     build:
       context: ../..
       dockerfile: Dockerfile
@@ -141,6 +144,7 @@ services:
       retries: 20
 
   appflowy_worker:
+    image: walkup-wiki/appflowy_worker:${WIKI_IMAGE_TAG:-pilot}
     build:
       context: ../..
       dockerfile: services/appflowy-worker/Dockerfile
@@ -159,8 +163,9 @@ services:
         condition: service_healthy
 
   appflowy_web:
+    image: walkup-wiki/appflowy_web:${WIKI_IMAGE_TAG:-pilot}
     build:
-      context: "${APPFLOWY_WEB_SOURCE:?Set APPFLOWY_WEB_SOURCE to the matching Web checkout}"
+      context: "${APPFLOWY_WEB_SOURCE:-./web-source}"
       # Install pnpm directly to avoid the pinned source's old Corepack signing keys.
       dockerfile_inline: |
         FROM node:22.22.2-bookworm-slim AS builder

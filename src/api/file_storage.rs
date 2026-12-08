@@ -29,11 +29,11 @@ use crate::biz::data_import::LimitedPayload;
 use crate::state::AppState;
 use anyhow::anyhow;
 use appflowy_ai_client::client::AppFlowyAIClient;
+use appflowy_collaborate::collab::cache::ObjectParents;
 use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
 use aws_sdk_s3::primitives::ByteStream;
 use collab_importer::util::FileId;
 use database::pg_row::{AFBlobSource, AFBlobStatus};
-use database_parent::AttachmentParents;
 use serde::Deserialize;
 use shared_entity::dto::file_dto::PutFileResponse;
 use shared_entity::dto::workspace_dto::{BlobMetadata, RepeatedBlobMetaData, WorkspaceSpaceUsage};
@@ -45,7 +45,6 @@ use tokio_stream::StreamExt;
 use tokio_util::io::StreamReader;
 use tracing::{error, event, info, instrument, trace};
 
-mod database_parent;
 mod session;
 
 pub fn file_storage_scope() -> impl HttpServiceFactory {
@@ -126,8 +125,8 @@ async fn authorize_attachment(
   let visible = match parent_dir {
     Some(parent_dir) => {
       let folder = state.ws_server.get_folder(*workspace_id).await?;
-      AttachmentParents::new(state, &folder, *workspace_id, uid, &role)
-        .allows(parent_dir)
+      ObjectParents::new(&state.collab_cache, &folder, *workspace_id, uid, &role)
+        .allows_attachment(parent_dir)
         .await?
     },
     // V0 has no parent attribution. Keep those legacy files owner-only.
@@ -630,7 +629,7 @@ async fn get_all_workspace_blob_metadata_handler(
   let uuid = session::read_identity(&req, &state).await?;
   let (uid, role) = attachment_member(&state, &uuid, &workspace_id).await?;
   let folder = state.ws_server.get_folder(*workspace_id).await?;
-  let mut parents = AttachmentParents::new(&state, &folder, *workspace_id, uid, &role);
+  let mut parents = ObjectParents::new(&state.collab_cache, &folder, *workspace_id, uid, &role);
   let metas = get_all_workspace_blob_metadata(&state.pg_pool, &workspace_id)
     .await
     .map_err(AppResponseError::from)?;
@@ -646,7 +645,7 @@ async fn get_all_workspace_blob_metadata_handler(
     // V1 stores a UUID parent before the first underscore. Keep old keys owner-only.
     let parent = metadata_parent_dir(&meta.file_id);
     let allowed = match parent {
-      Some(parent) => parents.allows(parent).await?,
+      Some(parent) => parents.allows_attachment(parent).await?,
       None => role == AFRole::Owner,
     };
     if !allowed {

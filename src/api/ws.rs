@@ -119,6 +119,12 @@ pub async fn establish_ws_connection_v2(
   let auth = authorization_from_token(params.access_token.as_str(), &jwt_secret)?;
   let user_uuid = UserUuid::from_auth(auth)?;
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
+  if database::workspace::select_workspace_member(&state.pg_pool, uid, &workspace_id)
+    .await?
+    .is_none()
+  {
+    return Err(actix_web::error::ErrorForbidden("Workspace access denied"));
+  }
   let info = SessionInfo::new(
     params.client_id,
     uid,

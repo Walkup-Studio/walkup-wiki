@@ -1,19 +1,20 @@
-use crate::biz::collab::folder_view::get_self_and_ancestor_views;
-use crate::biz::collab::ops::get_latest_workspace_database;
-use crate::biz::collab::utils::{
-  get_latest_collab_database_body, get_latest_collab_database_row_body,
-};
-use crate::state::AppState;
+use super::CollabCache;
 use app_error::AppError;
-use collab_database::database::get_inline_view_id;
-use collab_database::rows::RowDetail;
+use collab::core::collab::{default_client_id, CollabOptions};
+use collab::core::origin::CollabOrigin;
+use collab::entity::EncoderVersion;
+use collab::preclude::Collab;
+use collab_database::database::{get_inline_view_id, DatabaseBody};
+use collab_database::database_trait::NoPersistenceDatabaseCollabService;
+use collab_database::rows::{DatabaseRowBody, RowDetail};
 use collab_database::workspace_database::WorkspaceDatabase;
 use collab_entity::CollabType;
-use collab_folder::{Folder, ViewLayout};
-use database::collab::GetCollabOrigin;
-use database_entity::dto::AFRole;
+use collab_folder::{Folder, View, ViewLayout};
+use database::collab::select_workspace_database_oid;
+use database_entity::dto::{AFRole, QueryCollab};
 use sqlx::types::Uuid;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 enum FolderParent {
   Visible,
@@ -22,8 +23,8 @@ enum FolderParent {
   Missing,
 }
 
-pub(super) struct AttachmentParents<'a> {
-  state: &'a AppState,
+pub struct ObjectParents<'a> {
+  cache: &'a CollabCache,
   folder: &'a Folder,
   workspace: Uuid,
   uid: i64,
@@ -35,9 +36,9 @@ pub(super) struct AttachmentParents<'a> {
   row_documents: Option<HashMap<Uuid, Uuid>>,
 }
 
-impl<'a> AttachmentParents<'a> {
-  pub(super) fn new(
-    state: &'a AppState,
+impl<'a> ObjectParents<'a> {
+  pub fn new(
+    cache: &'a CollabCache,
     folder: &'a Folder,
     workspace: Uuid,
     uid: i64,
@@ -56,7 +57,7 @@ impl<'a> AttachmentParents<'a> {
       .map(|section| section.id.clone())
       .collect();
     Self {
-      state,
+      cache,
       folder,
       workspace,
       uid,
@@ -69,7 +70,7 @@ impl<'a> AttachmentParents<'a> {
     }
   }
 
-  pub(super) async fn allows(&mut self, parent: &str) -> Result<bool, AppError> {
+  pub async fn allows_attachment(&mut self, parent: &str) -> Result<bool, AppError> {
     let Ok(parent) = Uuid::parse_str(parent) else {
       return Ok(self.owner);
     };
@@ -82,6 +83,61 @@ impl<'a> AttachmentParents<'a> {
     let allowed = self.allows_uuid(parent).await?;
     self.allowed.insert(parent, allowed);
     Ok(allowed)
+  }
+
+  pub(super) async fn allows_collab(
+    &mut self,
+    object: Uuid,
+    requested_type: Option<CollabType>,
+    allow_new: bool,
+  ) -> Result<bool, AppError> {
+    if let Some((_, kind, _)) = self.collab_info(object).await? {
+      if !matches!(
+        kind,
+        CollabType::Document | CollabType::Database | CollabType::DatabaseRow
+      ) || requested_type.is_some_and(|requested| requested != kind)
+      {
+        return Ok(false);
+      }
+      return self.allows_uuid(object).await;
+    }
+
+    if !allow_new || requested_type != Some(CollabType::Document) {
+      return Ok(false);
+    }
+    let view_id = object.to_string();
+    match self.folder_parent(&view_id)? {
+      FolderParent::Visible => Ok(
+        self
+          .folder
+          .get_view(&view_id, self.uid)
+          .is_some_and(|view| view.layout == ViewLayout::Document),
+      ),
+      FolderParent::OrphanDocument | FolderParent::Missing => {
+        if let Some(row) = self.row_for_document(object).await? {
+          return self.allows_row(row, None).await;
+        }
+        Ok(false)
+      },
+      FolderParent::Hidden => Ok(false),
+    }
+  }
+
+  async fn load_collab(&self, object: Uuid, kind: CollabType) -> Result<Collab, AppError> {
+    let data = self
+      .cache
+      .get_full_collab(
+        &self.workspace,
+        QueryCollab::new(object, kind),
+        None,
+        EncoderVersion::V1,
+      )
+      .await?
+      .encoded_collab;
+    let options =
+      CollabOptions::new(object.to_string(), default_client_id()).with_data_source(data.into());
+    Collab::new_with_options(CollabOrigin::Server, options)
+      .map_err(|err| AppError::Internal(anyhow::anyhow!("Invalid collaboration data: {err}")))
   }
 
   async fn allows_uuid(&mut self, parent: Uuid) -> Result<bool, AppError> {
@@ -123,7 +179,16 @@ impl<'a> AttachmentParents<'a> {
     if self.restrictions.contains(parent) {
       return Ok(FolderParent::Hidden);
     }
-    let views = get_self_and_ancestor_views(self.folder, parent, self.uid)?;
+    let mut views = Vec::new();
+    let mut next = parent.to_string();
+    let mut visited = HashSet::new();
+    while visited.insert(next.clone()) {
+      let Some(view) = self.folder.get_view(&next, self.uid) else {
+        break;
+      };
+      next = view.parent_view_id.clone();
+      views.push(View::clone(&view));
+    }
     let Some(view) = views.first() else {
       return Ok(FolderParent::Missing);
     };
@@ -157,26 +222,23 @@ impl<'a> AttachmentParents<'a> {
       "SELECT workspace_id, partition_key, deleted_at IS NULL FROM af_collab WHERE oid = $1",
     )
     .bind(object)
-    .fetch_optional(&self.state.pg_pool)
+    .fetch_optional(self.cache.pg_pool())
     .await?;
     Ok(info.map(|(workspace, kind, live)| (workspace, CollabType::from(kind), live)))
   }
 
   async fn catalog(&mut self) -> Result<&WorkspaceDatabase, AppError> {
     if self.catalog.is_none() {
-      let (_, catalog) = get_latest_workspace_database(
-        &self.state.collab_storage,
-        &self.state.pg_pool,
-        GetCollabOrigin::Server,
-        self.workspace,
-      )
-      .await?;
+      let id = select_workspace_database_oid(self.cache.pg_pool(), &self.workspace).await?;
+      let collab = self.load_collab(id, CollabType::WorkspaceDatabase).await?;
+      let catalog = WorkspaceDatabase::open(collab)
+        .map_err(|err| AppError::Internal(anyhow::anyhow!("Invalid workspace database: {err}")))?;
       self.catalog = Some(catalog);
     }
     Ok(self.catalog.as_ref().unwrap())
   }
 
-  pub(super) async fn load_row_documents<'b>(
+  pub async fn load_row_documents<'b>(
     &mut self,
     parents: impl Iterator<Item = &'b str>,
   ) -> Result<(), AppError> {
@@ -214,7 +276,7 @@ impl<'a> AttachmentParents<'a> {
     }
     // Row documentation uses UUIDv5 with the row UUID as namespace and `document_id` as
     // the name. Bound the workspace-scoped reverse lookup with a transaction-local timeout.
-    let mut transaction = self.state.pg_pool.begin().await?;
+    let mut transaction = self.cache.pg_pool().begin().await?;
     sqlx::query("SET LOCAL statement_timeout = '250ms'")
       .execute(&mut *transaction)
       .await?;
@@ -250,8 +312,9 @@ impl<'a> AttachmentParents<'a> {
   }
 
   async fn allows_row(&mut self, row: Uuid, document: Option<Uuid>) -> Result<bool, AppError> {
-    let (collab, body) =
-      get_latest_collab_database_row_body(&self.state.collab_storage, self.workspace, row).await?;
+    let mut collab = self.load_collab(row, CollabType::DatabaseRow).await?;
+    let body = DatabaseRowBody::open(row.to_string().into(), &mut collab)
+      .map_err(|err| AppError::Internal(anyhow::anyhow!("Invalid database row: {err}")))?;
     let Some(detail) = RowDetail::from_collab(&collab) else {
       return Ok(false);
     };
@@ -298,8 +361,13 @@ impl<'a> AttachmentParents<'a> {
     let Some(meta) = self.catalog().await?.get_database_meta(&database_id) else {
       return Ok(None);
     };
-    let (collab, body) =
-      get_latest_collab_database_body(&self.state.collab_storage, self.workspace, database).await?;
+    let collab = self.load_collab(database, CollabType::Database).await?;
+    let body = DatabaseBody::from_collab(
+      &collab,
+      Arc::new(NoPersistenceDatabaseCollabService::new(default_client_id())),
+      None,
+    )
+    .ok_or_else(|| AppError::Internal(anyhow::anyhow!("Invalid database body")))?;
     let Some(inline_id) = get_inline_view_id(&collab) else {
       return Ok(None);
     };

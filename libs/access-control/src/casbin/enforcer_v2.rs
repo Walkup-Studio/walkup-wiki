@@ -32,12 +32,14 @@ pub enum ConsistencyMode {
 enum PolicyCommand {
   AddPolicies {
     policies: Vec<Vec<String>>,
+    replace_workspace_role: Option<(SubjectType, ObjectType)>,
     generation: u64,
     subject_object_keys: Vec<(String, String)>, // (subject, object) pairs
     response: tokio::sync::oneshot::Sender<Result<(), AppError>>,
   },
   RemovePolicies {
-    policies: Vec<Vec<String>>,
+    subject: SubjectType,
+    object: ObjectType,
     generation: u64,
     subject_object_keys: Vec<(String, String)>, // (subject, object) pairs
     response: tokio::sync::oneshot::Sender<Result<(), AppError>>,
@@ -156,6 +158,7 @@ impl AFEnforcerV2 {
         match cmd {
           PolicyCommand::AddPolicies {
             policies,
+            replace_workspace_role,
             generation,
             subject_object_keys,
             response,
@@ -163,6 +166,15 @@ impl AFEnforcerV2 {
             max_generation = max_generation.max(generation);
             processed_keys.extend(subject_object_keys);
             let result = async {
+              if let Some((subject, object)) = replace_workspace_role {
+                let previous =
+                  policies_for_subject_with_given_object(subject, object, &enforcer).await;
+                if !previous.is_empty() {
+                  enforcer.remove_policies(previous).await.map_err(|e| {
+                    AppError::Internal(anyhow!("fail to remove previous workspace role: {e:?}"))
+                  })?;
+                }
+              }
               enforcer
                 .add_policies(policies)
                 .await
@@ -174,18 +186,22 @@ impl AFEnforcerV2 {
             let _ = response.send(result);
           },
           PolicyCommand::RemovePolicies {
-            policies,
+            subject,
+            object,
             generation,
             subject_object_keys,
             response,
           } => {
             max_generation = max_generation.max(generation);
             processed_keys.extend(subject_object_keys);
+            let policies = policies_for_subject_with_given_object(subject, object, &enforcer).await;
             let result = async {
-              enforcer
-                .remove_policies(policies)
-                .await
-                .map_err(|e| AppError::Internal(anyhow!("fail to remove policy: {e:?}")))?;
+              if !policies.is_empty() {
+                enforcer
+                  .remove_policies(policies)
+                  .await
+                  .map_err(|e| AppError::Internal(anyhow!("fail to remove policy: {e:?}")))?;
+              }
               Ok(())
             }
             .await;
@@ -307,6 +323,7 @@ impl AFEnforcerV2 {
     let subject = sub.policy_subject();
     let object = obj.policy_object();
     let subject_object_keys = vec![(subject, object)];
+    let replace_workspace_role = matches!(&obj, ObjectType::Workspace(_)).then_some((sub, obj));
 
     // Add to pending operations
     {
@@ -320,6 +337,7 @@ impl AFEnforcerV2 {
     self
       .send_command_with_metrics(PolicyCommand::AddPolicies {
         policies,
+        replace_workspace_role,
         generation,
         subject_object_keys,
         response: tx,
@@ -342,23 +360,12 @@ impl AFEnforcerV2 {
     sub: SubjectType,
     object_type: ObjectType,
   ) -> Result<(), AppError> {
-    // First, get the policies to remove by reading
-    let policies_for_user_on_object = {
-      let enforcer = self.enforcer.read().await;
-      policies_for_subject_with_given_object(sub.clone(), object_type.clone(), &enforcer).await
-    };
-
     event!(
       tracing::Level::INFO,
-      "[access control v2]: queuing remove policy:subject={}, object={}, policies={:?}",
+      "[access control v2]: queuing remove policy:subject={}, object={}",
       sub.policy_subject(),
       object_type.policy_object(),
-      policies_for_user_on_object
     );
-
-    if policies_for_user_on_object.is_empty() {
-      return Ok(());
-    }
 
     // Generate new generation number
     let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
@@ -377,7 +384,8 @@ impl AFEnforcerV2 {
     let (tx, rx) = tokio::sync::oneshot::channel();
     self
       .send_command_with_metrics(PolicyCommand::RemovePolicies {
-        policies: policies_for_user_on_object,
+        subject: sub,
+        object: object_type,
         generation,
         subject_object_keys,
         response: tx,
@@ -574,6 +582,51 @@ mod tests {
     assert!(can_read, "User should be able to read");
 
     // Clean up
+    enforcer.shutdown().await.unwrap();
+  }
+
+  #[tokio::test]
+  async fn workspace_role_replacement_revokes_previous_grants() {
+    let enforcer = test_enforcer_v2().await;
+    let user = SubjectType::User(42);
+    let workspace = ObjectType::Workspace("wiki".into());
+    let unrelated = ObjectType::Workspace("other".into());
+    for scope in [&workspace, &unrelated] {
+      enforcer
+        .update_policy(user.clone(), (*scope).clone(), AFRole::Owner)
+        .await
+        .unwrap();
+    }
+    enforcer
+      .update_policy(user.clone(), workspace.clone(), AFRole::Member)
+      .await
+      .unwrap();
+
+    assert!(!enforcer
+      .enforce_policy(&42, workspace.clone(), AFRole::Owner)
+      .await
+      .unwrap());
+    assert!(enforcer
+      .enforce_policy(&42, workspace.clone(), AFRole::Member)
+      .await
+      .unwrap());
+    assert!(enforcer
+      .enforce_policy(&42, unrelated.clone(), AFRole::Owner)
+      .await
+      .unwrap());
+
+    enforcer
+      .remove_policy(user, workspace.clone())
+      .await
+      .unwrap();
+    assert!(!enforcer
+      .enforce_policy(&42, workspace, AFRole::Member)
+      .await
+      .unwrap());
+    assert!(enforcer
+      .enforce_policy(&42, unrelated, AFRole::Owner)
+      .await
+      .unwrap());
     enforcer.shutdown().await.unwrap();
   }
 

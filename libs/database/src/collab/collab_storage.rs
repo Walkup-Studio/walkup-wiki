@@ -95,6 +95,12 @@ pub trait CollabStore: Send + Sync + 'static {
     queries: Vec<QueryCollab>,
   ) -> HashMap<Uuid, QueryCollabResult>;
 
+  async fn batch_get_collab_for_server(
+    &self,
+    workspace_id: Uuid,
+    queries: Vec<QueryCollab>,
+  ) -> HashMap<Uuid, QueryCollabResult>;
+
   /// Deletes a collaboration from the storage.
   ///
   /// # Arguments

@@ -288,10 +288,6 @@ pub async fn batch_get_latest_collab_encoded(
   oid_list: &[Uuid],
   collab_type: CollabType,
 ) -> Result<HashMap<Uuid, EncodedCollab>, AppError> {
-  let uid = match collab_origin {
-    GetCollabOrigin::User { uid } => uid,
-    _ => 0,
-  };
   let queries: Vec<QueryCollab> = oid_list
     .iter()
     .map(|row_id| QueryCollab {
@@ -299,9 +295,18 @@ pub async fn batch_get_latest_collab_encoded(
       collab_type,
     })
     .collect();
-  let query_collab_results = collab_storage
-    .batch_get_collab(&uid, workspace_id, queries)
-    .await;
+  let query_collab_results = match collab_origin {
+    GetCollabOrigin::User { uid } => {
+      collab_storage
+        .batch_get_collab(&uid, workspace_id, queries)
+        .await
+    },
+    GetCollabOrigin::Server => {
+      collab_storage
+        .batch_get_collab_for_server(workspace_id, queries)
+        .await
+    },
+  };
   let encoded_collabs = tokio::task::spawn_blocking(move || {
     let collabs: HashMap<_, EncodedCollab> = query_collab_results
       .into_par_iter()

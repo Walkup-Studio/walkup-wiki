@@ -1,8 +1,10 @@
 use super::disk_cache::CollabDiskCache;
 use super::mem_cache::{cache_exp_secs_from_collab_type, CollabMemCache, MillisSeconds};
+use super::ObjectParents;
 use crate::collab::cache::DECODE_SPAWN_THRESHOLD;
 use crate::config::get_env_var;
 use crate::CollabMetrics;
+use access_control::act::Action;
 use anyhow::anyhow;
 use app_error::AppError;
 use appflowy_proto::{Rid, TimestampedEncodedCollab, UpdateFlags};
@@ -13,11 +15,13 @@ use collab::core::origin::CollabOrigin;
 use collab::entity::{EncodedCollab, EncoderVersion};
 use collab::preclude::Collab;
 use collab_entity::CollabType;
+use collab_folder::Folder;
 use collab_stream::model::UpdateStreamMessage;
 use dashmap::DashMap;
+use database::collab::partition_key_from_collab_type;
 use database::file::s3_client_impl::AwsS3BucketClientImpl;
 use database_entity::dto::{
-  CollabParams, CollabUpdateData, PendingCollabWrite, QueryCollab, QueryCollabResult,
+  AFRole, CollabParams, CollabUpdateData, PendingCollabWrite, QueryCollab, QueryCollabResult,
 };
 use futures_util::{stream, StreamExt};
 use infra::thread_pool::ThreadPoolNoAbort;
@@ -222,6 +226,9 @@ impl CollabCache {
     workspace_id: &Uuid,
     query: QueryCollab,
   ) -> Result<(Rid, EncodedCollab), AppError> {
+    self
+      .require_object(workspace_id, &query.object_id, Some(query.collab_type))
+      .await?;
     // Attempt to retrieve encoded collab from memory cache, falling back to disk cache if necessary.
     if let Some((rid, encoded_collab)) = self.mem_cache.get_encode_collab(&query.object_id).await {
       debug!(
@@ -441,6 +448,35 @@ impl CollabCache {
     queries: Vec<QueryCollab>,
   ) -> HashMap<Uuid, QueryCollabResult> {
     let mut results = HashMap::new();
+    let object_ids: Vec<Uuid> = queries.iter().map(|q| q.object_id).collect();
+    let partitions = self
+      .disk_cache
+      .query_partitions(workspace_id, &object_ids)
+      .await;
+    let queries: Vec<_> = queries
+      .into_iter()
+      .filter(|query| {
+        let allowed = partitions
+          .as_ref()
+          .ok()
+          .and_then(|partitions| partitions.get(&query.object_id))
+          .is_some_and(|partition| {
+            *partition == partition_key_from_collab_type(&query.collab_type)
+          });
+        if !allowed {
+          results.insert(
+            query.object_id,
+            QueryCollabResult::Failed {
+              error: "Collab access denied".to_string(),
+            },
+          );
+        }
+        allowed
+      })
+      .collect();
+    if queries.is_empty() {
+      return results;
+    }
     let object_ids: Vec<Uuid> = queries.iter().map(|q| q.object_id).collect();
     let (disk_queries, values_from_mem_cache) =
       match self.mem_cache.batch_get_data(&object_ids).await {
@@ -676,23 +712,98 @@ impl CollabCache {
   }
 
   pub async fn delete_collab(&self, workspace_id: &Uuid, object_id: &Uuid) -> Result<(), AppError> {
-    self.mem_cache.remove_encode_collab(object_id).await?;
     self
       .disk_cache
       .delete_collab(workspace_id, object_id)
       .await?;
+    self.mem_cache.remove_encode_collab(object_id).await?;
     Ok(())
   }
 
-  pub async fn is_exist(&self, workspace_id: &Uuid, oid: &Uuid) -> Result<bool, AppError> {
-    if let Ok(value) = self.mem_cache.is_exist(oid).await {
-      if value {
-        return Ok(value);
-      }
+  pub(super) fn pg_pool(&self) -> &PgPool {
+    self.disk_cache.pg_pool()
+  }
+
+  pub async fn enforce_client_access(
+    &self,
+    workspace_id: &Uuid,
+    uid: i64,
+    object_id: &Uuid,
+    collab_type: Option<CollabType>,
+    action: Action,
+    allow_new: bool,
+  ) -> Result<(), AppError> {
+    let role = self.disk_cache.workspace_role(workspace_id, uid).await?;
+    if (!matches!(action, Action::Read) && !matches!(role, AFRole::Owner | AFRole::Member))
+      || collab_type.is_some_and(|kind| {
+        !matches!(
+          kind,
+          CollabType::Document | CollabType::Database | CollabType::DatabaseRow
+        )
+      })
+    {
+      return Err(AppError::NotEnoughPermissions);
     }
 
-    let is_exist = self.disk_cache.is_exist(workspace_id, oid).await?;
-    Ok(is_exist)
+    let encoded = self
+      .get_full_collab(
+        workspace_id,
+        QueryCollab::new(*workspace_id, CollabType::Folder),
+        None,
+        EncoderVersion::V1,
+      )
+      .await?
+      .encoded_collab;
+    let folder = Folder::from_collab_doc_state(
+      CollabOrigin::Server,
+      encoded.into(),
+      &workspace_id.to_string(),
+      default_client_id(),
+    )
+    .map_err(|err| AppError::Internal(anyhow!("Unable to read workspace folder: {err}")))?;
+    if ObjectParents::new(self, &folder, *workspace_id, uid, &role)
+      .allows_collab(*object_id, collab_type, allow_new)
+      .await?
+    {
+      Ok(())
+    } else {
+      Err(AppError::NotEnoughPermissions)
+    }
+  }
+
+  pub async fn enforce_current_membership(
+    &self,
+    workspace_id: &Uuid,
+    uid: i64,
+    action: Action,
+  ) -> Result<(), AppError> {
+    let role = self.disk_cache.workspace_role(workspace_id, uid).await?;
+    if matches!(action, Action::Read) || matches!(role, AFRole::Owner | AFRole::Member) {
+      Ok(())
+    } else {
+      Err(AppError::NotEnoughPermissions)
+    }
+  }
+
+  pub async fn require_object(
+    &self,
+    workspace_id: &Uuid,
+    object_id: &Uuid,
+    collab_type: Option<CollabType>,
+  ) -> Result<(), AppError> {
+    if self
+      .disk_cache
+      .object_exists(workspace_id, object_id, collab_type)
+      .await?
+    {
+      Ok(())
+    } else {
+      Err(AppError::RecordNotFound("Collab was not found".to_string()))
+    }
+  }
+
+  pub async fn is_exist(&self, workspace_id: &Uuid, oid: &Uuid) -> Result<bool, AppError> {
+    self.disk_cache.object_exists(workspace_id, oid, None).await
   }
 
   #[instrument(level = "debug", skip_all)]
@@ -711,8 +822,11 @@ impl CollabCache {
       })
       .collect();
 
-    self.disk_cache.batch_insert_collab(records).await?;
-    for (oid, data, expire) in mem_cache_params {
+    let persisted = self.disk_cache.batch_insert_collab(records).await?;
+    for (index, (oid, data, expire)) in mem_cache_params.into_iter().enumerate() {
+      if !persisted.contains(&index) {
+        continue;
+      }
       if let Err(err) = self
         .mem_cache
         .insert_encode_collab_data(&oid, &data, MillisSeconds::now(), Some(expire))

@@ -70,6 +70,10 @@ impl CollabStoreImpl {
     workspace_id: &WorkspaceId,
     object_id: &ObjectId,
   ) -> AppResult<()> {
+    self
+      .cache
+      .enforce_current_membership(workspace_id, *uid, Action::Write)
+      .await?;
     let is_exist = self.cache.is_exist(workspace_id, object_id).await?;
     // If the collab already exists, check if the user has enough permissions to update collab
     // Otherwise, check if the user has enough permissions to create collab.
@@ -123,6 +127,10 @@ impl CollabStoreImpl {
     workspace_id: &Uuid,
     uid: &i64,
   ) -> Result<(), AppError> {
+    self
+      .cache
+      .enforce_current_membership(workspace_id, *uid, Action::Write)
+      .await?;
     // If the collab doesn't exist, check if the user has enough permissions to create collab.
     // If the user is the owner or member of the workspace, the user can create collab.
     self
@@ -286,13 +294,14 @@ impl CollabStore for CollabStoreImpl {
         uid,
         object_id
       );
-      let collab_exists = self.cache.is_exist(workspace_id, object_id).await?;
-      if collab_exists {
-        self
-          .access_control
-          .enforce_action(workspace_id, &uid, object_id, Action::Read)
-          .await?;
-      }
+      self
+        .cache
+        .enforce_current_membership(workspace_id, uid, Action::Read)
+        .await?;
+      self
+        .access_control
+        .enforce_action(workspace_id, &uid, object_id, Action::Read)
+        .await?;
     }
 
     self
@@ -308,13 +317,68 @@ impl CollabStore for CollabStoreImpl {
 
   async fn batch_get_collab(
     &self,
-    _uid: &i64,
+    uid: &i64,
     workspace_id: Uuid,
     queries: Vec<QueryCollab>,
   ) -> HashMap<Uuid, QueryCollabResult> {
-    if queries.is_empty() {
-      return HashMap::new();
+    let mut results = HashMap::new();
+    if self
+      .cache
+      .enforce_current_membership(&workspace_id, *uid, Action::Read)
+      .await
+      .is_err()
+    {
+      return queries
+        .into_iter()
+        .map(|query| {
+          (
+            query.object_id,
+            QueryCollabResult::Failed {
+              error: "Collab access denied".to_string(),
+            },
+          )
+        })
+        .collect();
     }
+    let mut authorized = Vec::with_capacity(queries.len());
+    for query in queries {
+      match self
+        .cache
+        .enforce_client_access(
+          &workspace_id,
+          *uid,
+          &query.object_id,
+          Some(query.collab_type),
+          Action::Read,
+          false,
+        )
+        .await
+      {
+        Ok(()) => authorized.push(query),
+        Err(_) => {
+          results.insert(
+            query.object_id,
+            QueryCollabResult::Failed {
+              error: "Collab access denied".to_string(),
+            },
+          );
+        },
+      }
+    }
+    results.extend(
+      self
+        .cache
+        .batch_get_full_collab(&workspace_id, authorized, None, EncoderVersion::V1)
+        .await,
+    );
+    results
+  }
+
+  async fn batch_get_collab_for_server(
+    &self,
+    workspace_id: Uuid,
+    queries: Vec<QueryCollab>,
+  ) -> HashMap<Uuid, QueryCollabResult> {
     self
       .cache
       .batch_get_full_collab(&workspace_id, queries, None, EncoderVersion::V1)
@@ -322,6 +386,10 @@ impl CollabStore for CollabStoreImpl {
   }
 
   async fn delete_collab(&self, workspace_id: &Uuid, uid: &i64, object_id: &Uuid) -> AppResult<()> {
+    self
+      .cache
+      .enforce_client_access(workspace_id, *uid, object_id, None, Action::Delete, false)
+      .await?;
     self
       .access_control
       .enforce_access_level(workspace_id, uid, object_id, AFAccessLevel::FullAccess)

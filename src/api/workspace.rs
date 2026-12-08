@@ -17,15 +17,15 @@ use crate::biz::workspace::invite::{
 use crate::biz::workspace::ops::{
   create_comment_on_published_view, create_reaction_on_comment, get_comments_on_published_view,
   get_reactions_on_published_view, get_workspace_owner, remove_comment_on_published_view,
-  remove_reaction_on_comment, update_workspace_member_profile,
+  remove_reaction_on_comment, require_current_workspace_owner, update_workspace_member_profile,
 };
 use crate::biz::workspace::page_view::{
   add_recent_pages, append_block_at_the_end_of_page, create_database_view, create_folder_view,
   create_orphaned_view, create_page, create_space, delete_all_pages_from_trash, delete_trash,
-  favorite_page, get_page_view_collab, move_page, move_page_to_trash, publish_page,
-  reorder_favorite_page, restore_all_pages_from_trash, restore_page_from_trash, unpublish_page,
-  update_page, update_page_collab_data, update_page_extra, update_page_icon, update_page_name,
-  update_space,
+  enforce_page_access, favorite_page, get_page_view_collab, move_page, move_page_to_trash,
+  publish_page, reorder_favorite_page, require_current_workspace_member,
+  restore_all_pages_from_trash, restore_page_from_trash, unpublish_page, update_page,
+  update_page_collab_data, update_page_extra, update_page_icon, update_page_name, update_space,
 };
 use crate::biz::workspace::publish::get_workspace_default_publish_view_info_meta;
 use crate::biz::workspace::quick_note::{
@@ -38,7 +38,7 @@ use crate::state::AppState;
 use access_control::act::Action;
 use actix_web::web::{Bytes, Path, Payload};
 use actix_web::web::{Data, Json, PayloadConfig};
-use actix_web::{web, HttpResponse, ResponseError, Scope};
+use actix_web::{guard, web, HttpResponse, ResponseError, Scope};
 use actix_web::{HttpRequest, Result};
 use anyhow::{anyhow, Context};
 use app_error::{AppError, ErrorCode};
@@ -98,7 +98,11 @@ pub const WORKSPACE_PUBLISH_PATTERN: &str = "/api/workspace/{workspace_id}/publi
 pub const WORKSPACE_PUBLISH_NAMESPACE_PATTERN: &str =
   "/api/workspace/{workspace_id}/publish-namespace";
 
-pub fn workspace_scope() -> Scope {
+fn public_feature_guard(enabled: bool) -> impl guard::Guard {
+  guard::fn_guard(move |_| enabled)
+}
+
+pub fn workspace_scope(public_features_enabled: bool) -> Scope {
   web::scope("/api/workspace")
     .service(
       web::resource("")
@@ -121,6 +125,7 @@ pub fn workspace_scope() -> Scope {
     )
     .service(
       web::resource("/join-by-invite-code")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::post().to(post_join_workspace_invite_by_code_handler)),
     )
 
@@ -286,10 +291,12 @@ pub fn workspace_scope() -> Scope {
     )
     .service(
       web::resource("/{workspace_id}/page-view/{view_id}/publish")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::post().to(publish_page_handler)),
     )
     .service(
       web::resource("/{workspace_id}/page-view/{view_id}/unpublish")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::post().to(unpublish_page_handler)),
     )
     .service(
@@ -305,58 +312,70 @@ pub fn workspace_scope() -> Scope {
     )
     .service(
       web::resource("/published/{publish_namespace}")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_default_published_collab_info_meta_handler)),
     )
     .service(
       web::resource("/v1/published/{publish_namespace}/{publish_name}")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_v1_published_collab_handler)),
     )
     .service(
       web::resource("/published/{publish_namespace}/{publish_name}/blob")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_published_collab_blob_handler)),
     )
     .service(
       web::resource("{workspace_id}/published-duplicate")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::post().to(post_published_duplicate_handler)),
     )
     .service(
       web::resource("/{workspace_id}/published-info")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(list_published_collab_info_handler)),
     )
     .service(
       // deprecated since 0.7.4
       web::resource("/published-info/{view_id}")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_published_collab_info_handler)),
     )
     .service(
       web::resource("/v1/published-info/{view_id}")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_v1_published_collab_info_handler)),
     )
     .service(
       web::resource("/published-info/{view_id}/comment")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_published_collab_comment_handler))
         .route(web::post().to(post_published_collab_comment_handler))
         .route(web::delete().to(delete_published_collab_comment_handler)),
     )
     .service(
       web::resource("/published-info/{view_id}/reaction")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_published_collab_reaction_handler))
         .route(web::post().to(post_published_collab_reaction_handler))
         .route(web::delete().to(delete_published_collab_reaction_handler)),
     )
     .service(
       web::resource("/{workspace_id}/publish-namespace")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::put().to(put_publish_namespace_handler))
         .route(web::get().to(get_publish_namespace_handler)),
     )
     .service(
       web::resource("/{workspace_id}/publish-default")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::put().to(put_workspace_default_published_view_handler))
         .route(web::delete().to(delete_workspace_default_published_view_handler))
         .route(web::get().to(get_workspace_published_default_info_handler)),
     )
     .service(
       web::resource("/{workspace_id}/publish")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::post().to(post_publish_collabs_handler))
         .route(web::delete().to(delete_published_collabs_handler))
         .route(web::patch().to(patch_published_collabs_handler)),
@@ -375,6 +394,7 @@ pub fn workspace_scope() -> Scope {
     )
     .service(
       web::resource("/published-outline/{publish_namespace}")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_workspace_publish_outline_handler)),
     )
     .service(
@@ -415,6 +435,7 @@ pub fn workspace_scope() -> Scope {
     )
     .service(
       web::resource("/{workspace_id}/invite-code")
+        .guard(public_feature_guard(public_features_enabled))
         .route(web::get().to(get_workspace_invite_code_handler))
         .route(web::delete().to(delete_workspace_invite_code_handler))
         .route(web::post().to(post_workspace_invite_code_handler)),
@@ -543,11 +564,7 @@ async fn post_workspace_invite_handler(
 ) -> Result<JsonAppResponse<()>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = workspace_id.into_inner();
-  state
-    .workspace_access_control
-    .enforce_role_strong(&uid, &workspace_id, AFRole::Owner)
-    .await?;
-
+  require_current_workspace_owner(&state.pg_pool, uid, &workspace_id).await?;
   let invitations = payload.into_inner();
   workspace::ops::invite_workspace_members(
     &state.mailer,
@@ -700,11 +717,7 @@ async fn remove_workspace_member_handler(
 ) -> Result<JsonAppResponse<()>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = workspace_id.into_inner();
-  state
-    .workspace_access_control
-    .enforce_role_strong(&uid, &workspace_id, AFRole::Owner)
-    .await?;
-
+  require_current_workspace_owner(&state.pg_pool, uid, &workspace_id).await?;
   let member_emails = payload
     .into_inner()
     .0
@@ -757,10 +770,7 @@ async fn list_page_mentionable_person_with_access_handler(
 ) -> Result<JsonAppResponse<MentionablePersonsWithAccess>> {
   let (workspace_id, view_id) = path.into_inner();
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
-  state
-    .workspace_access_control
-    .enforce_role_weak(&uid, &workspace_id, AFRole::Guest)
-    .await?;
+  enforce_page_access(&state, uid, workspace_id, &view_id.to_string()).await?;
   let persons = workspace::page_view::list_page_mentionable_persons_with_access(
     &state.ws_server,
     &state.pg_pool,
@@ -784,10 +794,7 @@ async fn put_page_mention_handler(
 ) -> Result<JsonAppResponse<()>> {
   let (workspace_id, view_id) = path.into_inner();
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
-  state
-    .workspace_access_control
-    .enforce_role_weak(&uid, &workspace_id, AFRole::Guest)
-    .await?;
+  enforce_page_access(&state, uid, workspace_id, &view_id.to_string()).await?;
   workspace::page_view::update_page_mention(
     &state.pg_pool,
     &workspace_id,
@@ -949,11 +956,7 @@ async fn update_workspace_member_handler(
 ) -> Result<JsonAppResponse<()>> {
   let workspace_id = workspace_id.into_inner();
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
-  state
-    .workspace_access_control
-    .enforce_role_strong(&uid, &workspace_id, AFRole::Owner)
-    .await?;
-
+  require_current_workspace_owner(&state.pg_pool, uid, &workspace_id).await?;
   let changeset = payload.into_inner();
 
   if changeset.role.is_some() {
@@ -976,6 +979,7 @@ async fn update_workspace_member_handler(
 #[instrument(skip(state, payload))]
 async fn create_collab_handler(
   user_uuid: UserUuid,
+  path: web::Path<(Uuid, Uuid)>,
   payload: Bytes,
   state: Data<AppState>,
   req: HttpRequest,
@@ -1011,6 +1015,22 @@ async fn create_collab_handler(
     );
   }
 
+  if path.into_inner() != (workspace_id, params.object_id) {
+    return Err(
+      AppError::InvalidRequest("Collab URI and body identifiers differ".to_string()).into(),
+    );
+  }
+  state
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &params.object_id,
+      Some(params.collab_type),
+      Action::Write,
+      true,
+    )
+    .await?;
   let collab = collab_from_encode_collab(&params.object_id, &params.encoded_collab_v1)
     .await
     .map_err(|err| {
@@ -1163,6 +1183,20 @@ async fn batch_create_collab_handler(
     return Err(AppError::InvalidRequest("Empty collab params list".to_string()).into());
   }
 
+  for (_, params) in &collab_params_list {
+    state
+      .collab_cache
+      .enforce_client_access(
+        &workspace_id,
+        uid,
+        &params.object_id,
+        Some(params.collab_type),
+        Action::Write,
+        true,
+      )
+      .await?;
+  }
+
   let total_size = collab_params_list
     .iter()
     .fold(0, |acc, x| acc + x.1.encoded_collab_v1.len());
@@ -1227,6 +1261,7 @@ async fn batch_create_collab_handler(
 // Deprecated
 async fn get_collab_handler(
   user_uuid: UserUuid,
+  path: web::Path<(Uuid, Uuid)>,
   payload: Json<QueryCollabParams>,
   state: Data<AppState>,
 ) -> Result<Json<AppResponse<CollabResponse>>> {
@@ -1240,6 +1275,22 @@ async fn get_collab_handler(
     .validate()
     .map_err(|err| AppError::InvalidRequest(err.to_string()))?;
 
+  if path.into_inner() != (params.workspace_id, params.object_id) {
+    return Err(
+      AppError::InvalidRequest("Collab URI and body identifiers differ".to_string()).into(),
+    );
+  }
+  state
+    .collab_cache
+    .enforce_client_access(
+      &params.workspace_id,
+      uid,
+      &params.object_id,
+      Some(params.collab_type),
+      Action::Read,
+      false,
+    )
+    .await?;
   let encode_collab = state
     .collab_storage
     .get_full_encode_collab(
@@ -1273,6 +1324,17 @@ async fn v1_get_collab_handler(
     .await
     .map_err(AppResponseError::from)?;
 
+  state
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &object_id,
+      Some(query.collab_type),
+      Action::Read,
+      false,
+    )
+    .await?;
   let encode_collab = state
     .collab_storage
     .get_full_encode_collab(uid.into(), &workspace_id, &object_id, query.collab_type)
@@ -1303,6 +1365,17 @@ async fn get_collab_json_handler(
     .await
     .map_err(AppResponseError::from)?;
 
+  state
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &object_id,
+      Some(collab_type),
+      Action::Read,
+      false,
+    )
+    .await?;
   let doc_state = state
     .collab_storage
     .get_full_encode_collab(uid.into(), &workspace_id, &object_id, collab_type)
@@ -1333,16 +1406,23 @@ async fn post_web_update_handler(
     .await
     .map_err(AppResponseError::from)?;
   let (workspace_id, object_id) = path.into_inner();
-  state
-    .collab_access_control
-    .enforce_action(&workspace_id, &uid, &object_id, Action::Write)
-    .await?;
   let user = realtime_user_for_web_request(req.headers(), uid)?;
   trace!("create onetime web realtime user: {}", user);
 
   let payload = payload.into_inner();
   let collab_type = payload.collab_type;
 
+  state
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &object_id,
+      Some(collab_type),
+      Action::Write,
+      false,
+    )
+    .await?;
   update_page_collab_data(
     &state,
     user,
@@ -1368,10 +1448,18 @@ async fn get_row_document_collab_exists_handler(
     .map_err(AppResponseError::from)?;
   let (workspace_id, object_id) = path.into_inner();
   state
-    .collab_access_control
-    .enforce_action(&workspace_id, &uid, &object_id, Action::Read)
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &object_id,
+      Some(CollabType::DatabaseRow),
+      Action::Read,
+      false,
+    )
     .await?;
-  let exists = check_if_row_document_collab_exists(&state.pg_pool, &object_id).await?;
+  let exists =
+    check_if_row_document_collab_exists(&state.pg_pool, &workspace_id, &object_id).await?;
   Ok(Json(AppResponse::Ok().with_data(
     AFDatabaseRowDocumentCollabExistenceInfo { exists },
   )))
@@ -1387,6 +1475,7 @@ async fn post_space_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_uuid = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_uuid).await?;
   let space = create_space(
     &state,
     user,
@@ -1412,6 +1501,7 @@ async fn update_space_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   update_space(
     &state,
     user,
@@ -1437,6 +1527,13 @@ async fn post_folder_view_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_uuid = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(
+    &state,
+    uid,
+    workspace_uuid,
+    &payload.parent_view_id.to_string(),
+  )
+  .await?;
   let page = create_folder_view(
     &state,
     user,
@@ -1461,6 +1558,13 @@ async fn post_page_view_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_uuid = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(
+    &state,
+    uid,
+    workspace_uuid,
+    &payload.parent_view_id.to_string(),
+  )
+  .await?;
   let page = create_page(
     &state,
     user,
@@ -1484,6 +1588,7 @@ async fn post_orphaned_view_handler(
 ) -> Result<Json<AppResponse<()>>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_uuid = path.into_inner();
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_uuid).await?;
   create_orphaned_view(
     uid,
     &state.pg_pool,
@@ -1506,6 +1611,7 @@ async fn append_block_to_page_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   let serde_blocks: Vec<Result<SerdeBlock, AppError>> = payload
     .blocks
     .iter()
@@ -1531,6 +1637,7 @@ async fn move_page_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_uuid).await?;
   move_page(
     &state,
     user,
@@ -1554,6 +1661,7 @@ async fn reorder_favorite_page_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   reorder_favorite_page(
     &state,
     user,
@@ -1576,6 +1684,7 @@ async fn duplicate_page_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id.to_string()).await?;
   let suffix = payload.suffix.as_deref().unwrap_or(" (Copy)").to_string();
   duplicate_view_tree_and_collab(&state, user, workspace_uuid, view_id, &suffix).await?;
   Ok(Json(AppResponse::Ok()))
@@ -1591,6 +1700,7 @@ async fn move_page_to_trash_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_uuid).await?;
   move_page_to_trash(&state, user, workspace_uuid, &view_id).await?;
   Ok(Json(AppResponse::Ok()))
 }
@@ -1605,6 +1715,7 @@ async fn restore_page_from_trash_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_uuid).await?;
   restore_page_from_trash(&state, user, workspace_uuid, &view_id).await?;
   Ok(Json(AppResponse::Ok()))
 }
@@ -1620,6 +1731,7 @@ async fn add_recent_pages_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_uuid = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_uuid).await?;
   let AddRecentPagesParams { recent_view_ids } = payload.into_inner();
   add_recent_pages(&state, user, workspace_uuid, recent_view_ids).await?;
   Ok(Json(AppResponse::Ok()))
@@ -1635,6 +1747,7 @@ async fn restore_all_pages_from_trash_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_uuid = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_uuid).await?;
   restore_all_pages_from_trash(&state, user, workspace_uuid).await?;
   Ok(Json(AppResponse::Ok()))
 }
@@ -1652,10 +1765,7 @@ async fn delete_page_from_trash_handler(
     .await
     .map_err(AppResponseError::from)?;
   let (workspace_id, view_id) = path.into_inner();
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
-    .await?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_id).await?;
   let user = realtime_user_for_web_request(req.headers(), uid)?;
   delete_trash(&state, user, workspace_id, &view_id).await?;
   Ok(Json(AppResponse::Ok()))
@@ -1674,10 +1784,7 @@ async fn delete_all_pages_from_trash_handler(
     .await
     .map_err(AppResponseError::from)?;
   let workspace_id = path.into_inner();
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
-    .await?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_id).await?;
   let user = realtime_user_for_web_request(req.headers(), uid)?;
   delete_all_pages_from_trash(&state, user, workspace_id).await?;
   Ok(Json(AppResponse::Ok()))
@@ -1696,10 +1803,7 @@ async fn publish_page_handler(
     .get_user_uid(&user_uuid)
     .await
     .map_err(AppResponseError::from)?;
-  state
-    .workspace_access_control
-    .enforce_role_weak(&uid, &workspace_id, AFRole::Member)
-    .await?;
+  enforce_page_access(&state, uid, workspace_id, &view_id.to_string()).await?;
   let PublishPageParams {
     publish_name,
     visible_database_view_ids,
@@ -1757,6 +1861,7 @@ async fn post_page_database_view_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let user = realtime_user_for_web_request(req.headers(), uid)?;
   let (workspace_uuid, view_id) = path.into_inner();
+  enforce_page_access(&state, uid, workspace_uuid, &view_id.to_string()).await?;
   create_database_view(
     &state,
     user,
@@ -1779,6 +1884,7 @@ async fn update_page_view_handler(
 ) -> Result<Json<AppResponse<()>>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   let icon = payload.icon.as_ref();
   let is_locked = payload.is_locked;
   let extra = payload
@@ -1811,6 +1917,7 @@ async fn update_page_name_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   update_page_name(&state, user, workspace_uuid, &view_id, &payload.name).await?;
   Ok(Json(AppResponse::Ok()))
 }
@@ -1827,6 +1934,7 @@ async fn update_page_icon_handler(
   let (workspace_uuid, view_id) = path.into_inner();
   let icon = &payload.icon;
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   update_page_icon(&state, user, workspace_uuid, &view_id, Some(icon)).await?;
   Ok(Json(AppResponse::Ok()))
 }
@@ -1842,6 +1950,7 @@ async fn update_page_extra_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   update_page_extra(&state, user, workspace_uuid, &view_id, &payload.extra).await?;
   Ok(Json(AppResponse::Ok()))
 }
@@ -1856,6 +1965,7 @@ async fn remove_page_icon_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   update_page_icon(&state, user, workspace_uuid, &view_id, None).await?;
   Ok(Json(AppResponse::Ok()))
 }
@@ -1895,6 +2005,7 @@ async fn favorite_page_view_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let (workspace_uuid, view_id) = path.into_inner();
   let user = realtime_user_for_web_request(req.headers(), uid)?;
+  enforce_page_access(&state, uid, workspace_uuid, &view_id).await?;
   favorite_page(
     &state,
     user,
@@ -1932,14 +2043,31 @@ async fn batch_get_collab_handler(
 #[instrument(skip(state, payload), err)]
 async fn update_collab_handler(
   user_uuid: UserUuid,
+  path: web::Path<(Uuid, Uuid)>,
   payload: Json<CreateCollabParams>,
   state: Data<AppState>,
 ) -> Result<Json<AppResponse<()>>> {
   let (params, workspace_id) = payload.into_inner().split();
+  if path.into_inner() != (workspace_id, params.object_id) {
+    return Err(
+      AppError::InvalidRequest("Collab URI and body identifiers differ".to_string()).into(),
+    );
+  }
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
 
   let create_params = CreateCollabParams::from((workspace_id, params));
   let (params, workspace_id) = create_params.split();
+  state
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &params.object_id,
+      Some(params.collab_type),
+      Action::Write,
+      false,
+    )
+    .await?;
   if state
     .indexer_scheduler
     .can_index_workspace(&workspace_id)
@@ -1995,12 +2123,18 @@ async fn update_collab_handler(
 #[instrument(level = "info", skip(state, payload), err)]
 async fn delete_collab_handler(
   user_uuid: UserUuid,
+  path: web::Path<(Uuid, Uuid)>,
   payload: Json<DeleteCollabParams>,
   state: Data<AppState>,
 ) -> Result<Json<AppResponse<()>>> {
   let payload = payload.into_inner();
   payload.validate().map_err(AppError::from)?;
 
+  if path.into_inner() != (payload.workspace_id, payload.object_id) {
+    return Err(
+      AppError::InvalidRequest("Collab URI and body identifiers differ".to_string()).into(),
+    );
+  }
   let uid = state
     .user_cache
     .get_user_uid(&user_uuid)
@@ -2308,6 +2442,11 @@ async fn post_publish_collabs_handler(
   state: Data<AppState>,
 ) -> Result<Json<AppResponse<()>>> {
   let workspace_id = workspace_id.into_inner();
+  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
+  state
+    .workspace_access_control
+    .enforce_role_strong(&uid, &workspace_id, AFRole::Owner)
+    .await?;
 
   let mut accumulator = Vec::<PublishCollabItem<serde_json::Value, Vec<u8>>>::new();
   let mut payload_reader: PayloadReader = PayloadReader::new(payload);
@@ -2469,13 +2608,8 @@ async fn get_workspace_folder_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let user = realtime_user_for_web_request(req.headers(), uid)?;
   let workspace_id = workspace_id.into_inner();
-  // shuheng: AppFlowy Web does not support guest editor yet, so we need to make sure
-  // that the user is at least a member of the workspace, not just a guest.
-  state
-    .workspace_access_control
-    .enforce_role_weak(&uid, &workspace_id, AFRole::Member)
-    .await?;
   let root_view_id = query.root_view_id.unwrap_or(workspace_id);
+  enforce_page_access(&state, uid, workspace_id, &root_view_id.to_string()).await?;
   let folder_view = biz::collab::ops::get_user_workspace_structure(
     &state,
     user,
@@ -2494,10 +2628,7 @@ async fn get_recent_views_handler(
 ) -> Result<Json<AppResponse<RecentSectionItems>>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = workspace_id.into_inner();
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
-    .await?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_id).await?;
   let folder_views =
     get_user_recent_folder_views(&state.ws_server, &state.pg_pool, uid, workspace_id).await?;
   let section_items = RecentSectionItems {
@@ -2513,10 +2644,7 @@ async fn get_favorite_views_handler(
 ) -> Result<Json<AppResponse<FavoriteSectionItems>>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = workspace_id.into_inner();
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
-    .await?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_id).await?;
   let folder_views =
     get_user_favorite_folder_views(&state.ws_server, &state.pg_pool, uid, workspace_id).await?;
   let section_items = FavoriteSectionItems {
@@ -2532,10 +2660,7 @@ async fn get_trash_views_handler(
 ) -> Result<Json<AppResponse<TrashSectionItems>>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = workspace_id.into_inner();
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
-    .await?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_id).await?;
   let folder_views = get_user_trash_folder_views(&state.ws_server, uid, workspace_id).await?;
   let section_items = TrashSectionItems {
     views: folder_views,
@@ -2565,6 +2690,10 @@ async fn list_database_handler(
 ) -> Result<Json<AppResponse<Vec<AFDatabase>>>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = workspace_id.into_inner();
+  state
+    .workspace_access_control
+    .enforce_action(&uid, &workspace_id, Action::Read)
+    .await?;
   let dbs = biz::collab::ops::list_database(
     &state.pg_pool,
     &state.ws_server,
@@ -2573,7 +2702,28 @@ async fn list_database_handler(
     workspace_id,
   )
   .await?;
-  Ok(Json(AppResponse::Ok().with_data(dbs)))
+  let mut visible = Vec::new();
+  for database in dbs {
+    let Ok(database_id) = Uuid::parse_str(&database.id) else {
+      continue;
+    };
+    if state
+      .collab_cache
+      .enforce_client_access(
+        &workspace_id,
+        uid,
+        &database_id,
+        Some(CollabType::Database),
+        Action::Read,
+        false,
+      )
+      .await
+      .is_ok()
+    {
+      visible.push(database);
+    }
+  }
+  Ok(Json(AppResponse::Ok().with_data(visible)))
 }
 
 async fn list_database_row_id_handler(
@@ -2585,8 +2735,15 @@ async fn list_database_row_id_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
 
   state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &db_id,
+      Some(CollabType::Database),
+      Action::Read,
+      false,
+    )
     .await?;
 
   let db_rows =
@@ -2603,8 +2760,15 @@ async fn post_database_row_handler(
   let (workspace_id, db_id) = path_param.into_inner();
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &db_id,
+      Some(CollabType::Database),
+      Action::Write,
+      false,
+    )
     .await?;
 
   let AddDatatabaseRow { cells, document } = add_database_row.into_inner();
@@ -2624,8 +2788,15 @@ async fn put_database_row_handler(
   let (workspace_id, db_id) = path_param.into_inner();
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &db_id,
+      Some(CollabType::Database),
+      Action::Write,
+      false,
+    )
     .await?;
 
   let UpsertDatatabaseRow {
@@ -2660,8 +2831,15 @@ async fn get_database_fields_handler(
   let (workspace_id, db_id) = path_param.into_inner();
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &db_id,
+      Some(CollabType::Database),
+      Action::Read,
+      false,
+    )
     .await?;
 
   let db_fields =
@@ -2679,8 +2857,15 @@ async fn post_database_fields_handler(
   let (workspace_id, db_id) = path_param.into_inner();
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &db_id,
+      Some(CollabType::Database),
+      Action::Write,
+      false,
+    )
     .await?;
 
   let field_id =
@@ -2699,8 +2884,15 @@ async fn list_database_row_id_updated_handler(
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
 
   state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &db_id,
+      Some(CollabType::Database),
+      Action::Read,
+      false,
+    )
     .await?;
 
   // Default to 1 hour ago
@@ -2732,8 +2924,15 @@ async fn list_database_row_details_handler(
   let row_ids = list_db_row_query.into_ids()?;
 
   state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &db_id,
+      Some(CollabType::Database),
+      Action::Read,
+      false,
+    )
     .await?;
 
   static UNSUPPORTED_FIELD_TYPES: &[FieldType] = &[FieldType::Relation];
@@ -2796,10 +2995,16 @@ async fn parser_realtime_msg(
 
 #[instrument(level = "debug", skip_all)]
 async fn get_collab_embed_info_handler(
-  path: web::Path<(String, Uuid)>,
+  user_uuid: UserUuid,
+  path: web::Path<(Uuid, Uuid)>,
   state: Data<AppState>,
 ) -> Result<Json<AppResponse<AFCollabEmbedInfo>>> {
-  let (_, object_id) = path.into_inner();
+  let (workspace_id, object_id) = path.into_inner();
+  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
+  state
+    .collab_cache
+    .enforce_client_access(&workspace_id, uid, &object_id, None, Action::Read, false)
+    .await?;
   let info = database::collab::select_collab_embed_info(&state.pg_pool, &object_id)
     .await
     .map_err(AppResponseError::from)?
@@ -2813,10 +3018,17 @@ async fn get_collab_embed_info_handler(
 }
 
 async fn force_generate_collab_embedding_handler(
+  user_uuid: UserUuid,
   path: web::Path<(Uuid, Uuid)>,
+  state: Data<AppState>,
   server: Data<RealtimeServerAddr>,
 ) -> Result<Json<AppResponse<()>>> {
   let (workspace_id, object_id) = path.into_inner();
+  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
+  state
+    .collab_cache
+    .enforce_client_access(&workspace_id, uid, &object_id, None, Action::Write, false)
+    .await?;
   let request = ClientGenerateEmbeddingMessage {
     workspace_id,
     object_id,
@@ -2828,10 +3040,26 @@ async fn force_generate_collab_embedding_handler(
 
 #[instrument(level = "debug", skip_all)]
 async fn batch_get_collab_embed_info_handler(
+  user_uuid: UserUuid,
+  workspace_id: web::Path<Uuid>,
   state: Data<AppState>,
   payload: Json<RepeatedEmbeddedCollabQuery>,
 ) -> Result<Json<AppResponse<RepeatedAFCollabEmbedInfo>>> {
   let payload = payload.into_inner();
+  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
+  for query in &payload.0 {
+    state
+      .collab_cache
+      .enforce_client_access(
+        &workspace_id,
+        uid,
+        &query.object_id,
+        Some(query.collab_type),
+        Action::Read,
+        false,
+      )
+      .await?;
+  }
   let info = database::collab::batch_select_collab_embed(&state.pg_pool, payload.0)
     .await
     .map_err(AppResponseError::from)?;
@@ -2907,6 +3135,17 @@ async fn collab_full_sync_handler(
     .await
     .map_err(AppResponseError::from)?;
 
+  state
+    .collab_cache
+    .enforce_client_access(
+      &workspace_id,
+      uid,
+      &object_id,
+      Some(collab_type),
+      Action::Write,
+      false,
+    )
+    .await?;
   let user = RealtimeUser {
     uid,
     device_id,

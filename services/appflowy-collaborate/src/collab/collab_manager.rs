@@ -1,7 +1,6 @@
 use crate::collab::cache::mem_cache::MillisSeconds;
 use crate::collab::cache::CollabCache;
 use access_control::act::Action;
-use access_control::collab::CollabAccessControl;
 use anyhow::anyhow;
 use app_error::AppError;
 use appflowy_proto::{ObjectId, Rid, TimestampedEncodedCollab, UpdateFlags, WorkspaceId};
@@ -42,7 +41,6 @@ use yrs::{ReadTxn, StateVector, Update};
 
 pub struct CollabManager {
   collab_cache: Arc<CollabCache>,
-  access_control: Arc<dyn CollabAccessControl>,
   update_streams: Arc<StreamRouter>,
   awareness_broadcast: Arc<AwarenessGossip>,
   connection_manager: ConnectionManager,
@@ -54,7 +52,6 @@ impl CollabManager {
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     thread_pool: Arc<ThreadPoolNoAbort>,
-    access_control: Arc<dyn CollabAccessControl>,
     collab_cache: Arc<CollabCache>,
     connection_manager: ConnectionManager,
     update_streams: Arc<StreamRouter>,
@@ -62,7 +59,6 @@ impl CollabManager {
     indexer_scheduler: Arc<IndexerScheduler>,
   ) -> Arc<Self> {
     Arc::new(Self {
-      access_control,
       collab_cache,
       update_streams,
       awareness_broadcast,
@@ -139,15 +135,9 @@ impl CollabManager {
     uid: &i64,
     object_id: &ObjectId,
   ) -> AppResult<()> {
-    let collab_exists = self.collab_cache.is_exist(workspace_id, object_id).await?;
-    if !collab_exists {
-      // If the collab does not exist, we should not enforce the access control. We consider the user
-      // has the permission to read the collab
-      return Ok(());
-    }
     self
-      .access_control
-      .enforce_action(workspace_id, uid, object_id, Action::Read)
+      .collab_cache
+      .enforce_client_access(workspace_id, *uid, object_id, None, Action::Read, false)
       .await
   }
 
@@ -156,16 +146,18 @@ impl CollabManager {
     workspace_id: &WorkspaceId,
     uid: &i64,
     object_id: &ObjectId,
+    collab_type: CollabType,
   ) -> AppResult<()> {
-    let collab_exists = self.collab_cache.is_exist(workspace_id, object_id).await?;
-    if !collab_exists {
-      // If the collab does not exist, we should not enforce the access control. we consider the user
-      // has the permission to write the collab
-      return Ok(());
-    }
     self
-      .access_control
-      .enforce_action(workspace_id, uid, object_id, Action::Write)
+      .collab_cache
+      .enforce_client_access(
+        workspace_id,
+        *uid,
+        object_id,
+        Some(collab_type),
+        Action::Write,
+        false,
+      )
       .await
   }
 
@@ -192,16 +184,17 @@ impl CollabManager {
     state_vector: StateVector,
   ) -> AppResult<CollabState> {
     let params = QueryCollab::new(object_id, collab_type);
-    let collab_exists = self
+    self
       .collab_cache
-      .is_exist(&workspace_id, &object_id)
+      .enforce_client_access(
+        &workspace_id,
+        user_id,
+        &object_id,
+        Some(collab_type),
+        Action::Read,
+        false,
+      )
       .await?;
-    if collab_exists {
-      self
-        .access_control
-        .enforce_action(&workspace_id, &user_id, &object_id, Action::Read)
-        .await?;
-    }
 
     let TimestampedEncodedCollab {
       encoded_collab,
