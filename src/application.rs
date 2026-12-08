@@ -24,9 +24,7 @@ use actix_web::{dev::Server, web, web::Data, App, HttpResponse, HttpServer, Resp
 use anyhow::{Context, Error};
 use aws_sdk_s3::config::{Credentials, Region, SharedCredentialsProvider};
 use aws_sdk_s3::operation::create_bucket::CreateBucketError;
-use aws_sdk_s3::types::{
-  BucketInfo, BucketLocationConstraint, BucketType, CreateBucketConfiguration,
-};
+use aws_sdk_s3::types::{BucketLocationConstraint, CreateBucketConfiguration};
 use mailer::config::MailerSetting;
 use secrecy::ExposeSecret;
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -482,23 +480,18 @@ async fn create_bucket_if_not_exists(
   client: &aws_sdk_s3::Client,
   s3_setting: &S3Setting,
 ) -> Result<(), Error> {
-  let bucket_cfg = if s3_setting.use_minio {
-    CreateBucketConfiguration::builder()
-      .bucket(BucketInfo::builder().r#type(BucketType::Directory).build())
-      .build()
+  let request = client.create_bucket().bucket(&s3_setting.bucket);
+  let request = if s3_setting.use_minio {
+    request
   } else {
-    CreateBucketConfiguration::builder()
-      .location_constraint(BucketLocationConstraint::from(s3_setting.region.as_str()))
-      .build()
+    request.create_bucket_configuration(
+      CreateBucketConfiguration::builder()
+        .location_constraint(BucketLocationConstraint::from(s3_setting.region.as_str()))
+        .build(),
+    )
   };
 
-  match client
-    .create_bucket()
-    .bucket(&s3_setting.bucket)
-    .create_bucket_configuration(bucket_cfg)
-    .send()
-    .await
-  {
+  match request.send().await {
     Ok(_) => {
       info!(
         "bucket created successfully: {}, region: {}",
