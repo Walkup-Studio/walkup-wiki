@@ -20,8 +20,8 @@ ARG FEATURES=""
 ARG PROFILE="release"
 
 COPY --from=planner /app/recipe.json recipe.json
-# Cargo Chef omits the registry override from its workspace skeleton.
-COPY vendor/cookie-0.16.2 /app/vendor/cookie-0.16.2
+# The cargo-chef recipe does not contain the source for local registry patches.
+COPY vendor/ /app/vendor/
 ENV CARGO_BUILD_JOBS=4
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
 ENV CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse

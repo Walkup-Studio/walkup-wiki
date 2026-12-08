@@ -37,7 +37,7 @@ tokio = { workspace = true, features = [
 tokio-stream.workspace = true
 tokio-util = { version = "0.7.10", features = ["io"] }
 futures-util = { workspace = true, features = ["std", "io"] }
-chrono.workspace = true
+chrono = { workspace = true, features = ["serde", "clock"] }
 secrecy.workspace = true
 rand = { version = "0.8", features = ["std_rng"] }
 anyhow.workspace = true
@@ -170,6 +170,7 @@ path = "src/lib.rs"
 #harness = false
 
 [workspace]
+exclude = ["vendor/appflowy-collab"]
 members = [
   # libs
   "libs/snowflake",
@@ -252,7 +253,7 @@ tokio = { version = "1.53.3", features = ["sync"] }
 tokio-stream = "0.1.14"
 rayon = "1.10.0"
 futures-util = "0.3.30"
-bincode = "1.3.3"
+aprender-legacy-codec = "=0.76.1"
 client-websocket = { path = "libs/client-websocket" }
 infra = { path = "libs/infra" }
 tracing = { version = "0.1", features = ["log"] }
@@ -278,10 +279,7 @@ pin-project = "1.1.5"
 arc-swap = { version = "1.7" }
 validator = "0.19"
 zstd = { version = "0.13.4", features = [] }
-chrono = { version = "0.4.39", features = [
-  "serde",
-  "clock",
-], default-features = false }
+chrono = { package = "sad-chrono", version = "=0.4.48", default-features = false }
 http = "0.2.12"
 tokio-tungstenite = "0.26.2"
 secrecy = { version = "0.8.0", features = ["serde"] }
@@ -315,17 +313,22 @@ lto = false
 
 
 [patch.crates-io]
+# Retarget the existing drivers and archive reader to the maintained date types.
+async_zip = { path = "vendor/timestamp-dependents/async_zip-0.0.17" }
+sqlx-core = { path = "vendor/timestamp-dependents/sqlx-core-0.8.5" }
+sqlx-mysql = { path = "vendor/timestamp-dependents/sqlx-mysql-0.8.5" }
+sqlx-postgres = { path = "vendor/timestamp-dependents/sqlx-postgres-0.8.5" }
+sqlx-sqlite = { path = "vendor/timestamp-dependents/sqlx-sqlite-0.8.5" }
 # The 0.16 middleware API needs the upstream private-cookie nonce backport.
 cookie = { path = "vendor/cookie-0.16.2" }
-# It's diffcult to resovle different version with the same crate used in AppFlowy Frontend and the Client-API crate.
-# So using patch to workaround this issue.
-collab = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-entity = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-folder = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-document = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-user = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-database = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-plugins = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
+# These pinned collaboration crates share persisted types with the importer.
+collab = { path = "vendor/appflowy-collab/collab" }
+collab-database = { path = "vendor/appflowy-collab/collab-database" }
+collab-document = { path = "vendor/appflowy-collab/collab-document" }
+collab-entity = { path = "vendor/appflowy-collab/collab-entity" }
+collab-folder = { path = "vendor/appflowy-collab/collab-folder" }
+collab-plugins = { path = "vendor/appflowy-collab/collab-plugins" }
+collab-user = { path = "vendor/appflowy-collab/collab-user" }
 
 [features]
 history = []

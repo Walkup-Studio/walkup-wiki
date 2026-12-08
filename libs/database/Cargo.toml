@@ -31,11 +31,14 @@ sqlx = { workspace = true, default-features = false, features = [
 pgvector = { workspace = true, features = ["sqlx"] }
 tracing = { version = "0.1.40" }
 uuid = { workspace = true, features = ["serde", "v4"] }
-chrono = { version = "0.4", features = ["serde"] }
+chrono = { workspace = true, features = ["default", "serde"] }
 futures-util = "0.3.30"
 aws-sdk-s3 = { workspace = true, optional = true }
 rust_decimal = "1.36.0"
 itertools = "0.12.1"
+
+[dev-dependencies]
+chrono-tz = { package = "sad-chrono-tz", version = "=0.10.5" }
 
 [features]
 default = ["s3"]

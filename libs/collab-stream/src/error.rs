@@ -30,7 +30,7 @@ pub enum StreamError {
   SerdeJsonError(#[from] serde_json::Error),
 
   #[error(transparent)]
-  BinCodeSerde(#[from] bincode::Error),
+  BinCodeSerde(#[from] aprender_legacy_codec::Error),
 
   #[error("failed to decode update: {0}")]
   UpdateError(#[from] collab::preclude::encoding::read::Error),

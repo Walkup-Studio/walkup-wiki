@@ -8,14 +8,14 @@ repository = "https://github.com/AppFlowy-IO/AppFlowy-Collab"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-collab-folder = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-database = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-document = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
-collab-entity = { git = "https://github.com/AppFlowy-IO/AppFlowy-Collab", rev = "e59260e524f33104b0ddcd6bb8f6218cad0f7e18" }
+collab-folder = { path = "../appflowy-collab/collab-folder" }
+collab-database = { path = "../appflowy-collab/collab-database" }
+collab-document = { path = "../appflowy-collab/collab-document" }
+collab = { path = "../appflowy-collab/collab" }
+collab-entity = { path = "../appflowy-collab/collab-entity" }
 thiserror = "1.0.39"
 anyhow = "1.0.94"
-chrono = { version = "0.4.38", default-features = false, features = ["clock"] }
+chrono = { package = "sad-chrono", version = "=0.4.48", default-features = false, features = ["clock"] }
 walkdir = "2.5.0"
 uuid = "1.6.1"
 serde = { version = "1.0.204", features = ["derive"] }

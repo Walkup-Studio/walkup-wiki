@@ -39,7 +39,30 @@ jobs:
           cargo test --locked --lib -p access-control workspace_role_replacement_revokes_previous_grants
           GOTRUE_JWT_AUD=walkup-wiki cargo test --locked --lib -p gotrue-entity -- gotrue_jwt::tests
 
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SQLX_OFFLINE: "true"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Protobuf compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y protobuf-compiler
+      - name: Check archived realtime frames and persisted collaboration records
+        run: cargo test --locked -p collab-rt-entity -p database-entity --lib --test serde_test
+      - name: Check PostgreSQL timestamps, imports and time zones
+        run: cargo test --locked -p database --no-default-features --test timestamp_compat
+
   pilot:
+    needs: [permissions, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
@@ -151,6 +174,7 @@ jobs:
       - name: Check the release lockfile against RustSec advisories
         run: |
           cargo deny --locked --workspace --all-features check advisories
+          python3 deploy/wiki/audit-timestamp-sources.py
           git diff --exit-code -- Cargo.lock
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

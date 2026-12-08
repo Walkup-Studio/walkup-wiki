@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # User should build from parent directory
 
-FROM lukemathwalker/cargo-chef:latest-rust-1.86 as chef
+FROM lukemathwalker/cargo-chef:latest-rust-1.94@sha256:d5a1cca12f21de999e5b221b5c6ff5635080f4b8d5e58053241ff169e0fc60f6 AS chef
 
 WORKDIR /app
 
@@ -11,12 +11,12 @@ COPY . .
 WORKDIR /app/admin_frontend
 RUN echo "Building admin_frontend with profile: ${PROFILE}"
 RUN if [ "$PROFILE" = "release" ]; then \
-      cargo build --release --bin admin_frontend; \
+      cargo build --locked --release --bin admin_frontend; \
     else \
-      cargo build --bin admin_frontend; \
+      cargo build --locked --bin admin_frontend; \
     fi
 
-FROM debian AS runtime
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 WORKDIR /app
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends libc6 libssl-dev \

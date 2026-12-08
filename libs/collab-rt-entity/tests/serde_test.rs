@@ -89,7 +89,7 @@ fn decode_version_2_collab_message_with_version_1_test_1() {
   )));
 
   let version_2_bytes = version_2.encode().unwrap();
-  let version_1: RealtimeMessageV1 = bincode::deserialize(&version_2_bytes).unwrap();
+  let version_1: RealtimeMessageV1 = aprender_legacy_codec::deserialize(&version_2_bytes).unwrap();
   match (version_1, version_2) {
     (
       RealtimeMessageV1::Collab(CollabMessage::ClientInitSync(init_1)),
