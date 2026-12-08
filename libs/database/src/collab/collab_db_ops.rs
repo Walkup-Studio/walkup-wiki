@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context};
+use anyhow::Context;
 use collab_entity::CollabType;
 use database_entity::dto::{
   AFCollabEmbedInfo, AFSnapshotMeta, AFSnapshotMetas, CollabParams, QueryCollab, QueryCollabResult,
@@ -49,6 +49,16 @@ pub async fn insert_into_af_collab(
   workspace_id: &Uuid,
   params: &CollabParams,
 ) -> Result<(), AppError> {
+  write_collab_row(tx, uid, workspace_id, params, true).await
+}
+
+pub async fn write_collab_row(
+  tx: &mut Transaction<'_, sqlx::Postgres>,
+  uid: &i64,
+  workspace_id: &Uuid,
+  params: &CollabParams,
+  allow_update: bool,
+) -> Result<(), AppError> {
   let partition_key = crate::collab::partition_key_from_collab_type(&params.collab_type);
   tracing::trace!(
     "upsert collab:{}, len:{}, update_at:{:?}",
@@ -63,7 +73,7 @@ pub async fn insert_into_af_collab(
      ON CONFLICT (oid) DO UPDATE SET
        blob = excluded.blob, len = excluded.len, owner_uid = excluded.owner_uid,
        updated_at = excluded.updated_at
-     WHERE excluded.workspace_id = af_collab.workspace_id
+     WHERE $8 AND excluded.workspace_id = af_collab.workspace_id
        AND excluded.partition_key = af_collab.partition_key
        AND af_collab.deleted_at IS NULL",
   )
@@ -74,9 +84,15 @@ pub async fn insert_into_af_collab(
   .bind(uid)
   .bind(workspace_id)
   .bind(params.updated_at)
+  .bind(allow_update)
   .execute(tx.deref_mut())
   .await?;
   if result.rows_affected() != 1 {
+    if !allow_update {
+      return Err(AppError::RecordAlreadyExists(
+        "Document ID already exists".into(),
+      ));
+    }
     return Err(AppError::NotEnoughPermissions);
   }
 

@@ -37,6 +37,7 @@ jobs:
           git -C "$web_source" apply --check "$GITHUB_WORKSPACE/deploy/wiki/web-attachment-session.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-attachment-session.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-google-login.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-private-databases.patch"
           echo "APPFLOWY_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
@@ -70,6 +71,16 @@ jobs:
         run: |
           docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml -f deploy/wiki/compose.kit.yml up --detach --no-build --wait --wait-timeout 180
           node deploy/wiki/smoke-google.mjs
+
+      - name: Install the dependency scanner
+        uses: taiki-e/install-action@3d36addfaf2da3693f98adde65f3f040f0bcdf73 # cargo-deny installer
+        with:
+          tool: cargo-deny
+
+      - name: Check the release lockfile against RustSec advisories
+        run: |
+          cargo deny check advisories
+          git diff --exit-code -- Cargo.lock
 
       - name: Package the verified Kit images
         run: |

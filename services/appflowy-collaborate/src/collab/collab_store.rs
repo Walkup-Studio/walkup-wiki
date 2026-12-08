@@ -153,6 +153,36 @@ impl CollabStoreImpl {
       .bulk_insert_collab(workspace_id, uid, params_list)
       .await
   }
+
+  async fn write_collab_with_transaction(
+    &self,
+    workspace_id: Uuid,
+    uid: &i64,
+    params: CollabParams,
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    action_description: &str,
+    allow_update: bool,
+  ) -> AppResult<()> {
+    params.validate()?;
+    self
+      .check_write_workspace_permission(&workspace_id, uid)
+      .await?;
+
+    let object_id = params.object_id;
+    tokio::time::timeout(
+      Duration::from_secs(30),
+      self
+        .cache
+        .write_encode_collab_data(&workspace_id, uid, params, transaction, allow_update),
+    )
+    .await
+    .map_err(|_| AppError::RequestTimeout(action_description.to_string()))??;
+    self
+      .access_control
+      .update_access_level_policy(uid, &object_id, AFAccessLevel::FullAccess)
+      .await?;
+    Ok(())
+  }
 }
 
 #[async_trait]
@@ -219,33 +249,36 @@ impl CollabStore for CollabStoreImpl {
     transaction: &mut Transaction<'_, sqlx::Postgres>,
     action_description: &str,
   ) -> AppResult<()> {
-    params.validate()?;
     self
-      .check_write_workspace_permission(&workspace_id, uid)
-      .await?;
-    self
-      .access_control
-      .update_access_level_policy(uid, &params.object_id, AFAccessLevel::FullAccess)
-      .await?;
+      .write_collab_with_transaction(
+        workspace_id,
+        uid,
+        params,
+        transaction,
+        action_description,
+        true,
+      )
+      .await
+  }
 
-    match tokio::time::timeout(
-      Duration::from_secs(30),
-      self
-        .cache
-        .insert_encode_collab_data(&workspace_id, uid, params, transaction),
-    )
-    .await
-    {
-      Ok(Ok(())) => Ok(()),
-      Ok(Err(err)) => Err(err),
-      Err(_) => {
-        error!(
-          "Timeout waiting for action completed: {}",
-          action_description
-        );
-        Err(AppError::RequestTimeout(action_description.to_string()))
-      },
-    }
+  async fn create_collab_with_transaction(
+    &self,
+    workspace_id: Uuid,
+    uid: &i64,
+    params: CollabParams,
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    action_description: &str,
+  ) -> AppResult<()> {
+    self
+      .write_collab_with_transaction(
+        workspace_id,
+        uid,
+        params,
+        transaction,
+        action_description,
+        false,
+      )
+      .await
   }
 
   async fn batch_insert_new_collab(
@@ -294,14 +327,32 @@ impl CollabStore for CollabStoreImpl {
         uid,
         object_id
       );
-      self
-        .cache
-        .enforce_current_membership(workspace_id, uid, Action::Read)
-        .await?;
-      self
-        .access_control
-        .enforce_action(workspace_id, &uid, object_id, Action::Read)
-        .await?;
+      if matches!(
+        collab_type,
+        CollabType::Document | CollabType::Database | CollabType::DatabaseRow
+      ) {
+        self
+          .cache
+          .enforce_client_access(
+            workspace_id,
+            uid,
+            object_id,
+            Some(collab_type),
+            Action::Read,
+            false,
+          )
+          .await?;
+      } else {
+        // Typed server operations need the raw folder and database catalog for their projections.
+        self
+          .cache
+          .enforce_current_membership(workspace_id, uid, Action::Read)
+          .await?;
+        self
+          .access_control
+          .enforce_action(workspace_id, &uid, object_id, Action::Read)
+          .await?;
+      }
     }
 
     self

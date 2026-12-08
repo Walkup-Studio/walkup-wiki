@@ -1079,7 +1079,7 @@ async fn create_collab_handler(
   let action = format!("Create new collab: {}", params);
   state
     .collab_storage
-    .upsert_new_collab_with_transaction(workspace_id, &uid, params, &mut transaction, &action)
+    .create_collab_with_transaction(workspace_id, &uid, params, &mut transaction, &action)
     .await?;
 
   transaction
@@ -1588,15 +1588,41 @@ async fn post_orphaned_view_handler(
 ) -> Result<Json<AppResponse<()>>> {
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_uuid = path.into_inner();
-  require_current_workspace_member(&state.pg_pool, uid, &workspace_uuid).await?;
-  create_orphaned_view(
+  state
+    .collab_cache
+    .enforce_client_access(
+      &workspace_uuid,
+      uid,
+      &payload.document_id,
+      Some(CollabType::Document),
+      Action::Write,
+      true,
+    )
+    .await?;
+  let created = create_orphaned_view(
     uid,
     &state.pg_pool,
     &state.collab_storage,
     workspace_uuid,
     payload.document_id,
   )
-  .await?;
+  .await;
+  if let Err(AppError::RecordAlreadyExists(_)) = created {
+    // A second authorized session can initialize the same row page concurrently.
+    state
+      .collab_cache
+      .enforce_client_access(
+        &workspace_uuid,
+        uid,
+        &payload.document_id,
+        Some(CollabType::Document),
+        Action::Write,
+        false,
+      )
+      .await?;
+  } else {
+    created?;
+  }
   Ok(Json(AppResponse::Ok()))
 }
 
@@ -2751,11 +2777,27 @@ async fn list_database_row_id_handler(
   Ok(Json(AppResponse::Ok().with_data(db_rows)))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum DatabaseRowPlacement {
+  Start,
+  End,
+  After,
+}
+
+#[derive(serde::Deserialize)]
+struct AddDatabaseRowRequest {
+  #[serde(flatten)]
+  row: AddDatatabaseRow,
+  position: Option<DatabaseRowPlacement>,
+  after_row_id: Option<Uuid>,
+}
+
 async fn post_database_row_handler(
   user_uuid: UserUuid,
   path_param: web::Path<(Uuid, Uuid)>,
   state: Data<AppState>,
-  add_database_row: Json<AddDatatabaseRow>,
+  add_database_row: Json<AddDatabaseRowRequest>,
 ) -> Result<Json<AppResponse<String>>> {
   let (workspace_id, db_id) = path_param.into_inner();
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
@@ -2771,11 +2813,34 @@ async fn post_database_row_handler(
     )
     .await?;
 
-  let AddDatatabaseRow { cells, document } = add_database_row.into_inner();
-
-  let new_db_row_id =
-    biz::collab::ops::insert_database_row(&state, workspace_id, db_id, uid, None, cells, document)
-      .await?;
+  let AddDatabaseRowRequest {
+    row: AddDatatabaseRow { cells, document },
+    position,
+    after_row_id,
+  } = add_database_row.into_inner();
+  use collab_database::views::OrderObjectPosition;
+  let position = match (position, after_row_id) {
+    (None | Some(DatabaseRowPlacement::End), None) => OrderObjectPosition::End,
+    (Some(DatabaseRowPlacement::Start), None) => OrderObjectPosition::Start,
+    (Some(DatabaseRowPlacement::After), Some(id)) => OrderObjectPosition::After(id.to_string()),
+    _ => {
+      return Err(
+        AppError::InvalidRequest("after_row_id is required only when position is after".into())
+          .into(),
+      )
+    },
+  };
+  let new_db_row_id = biz::collab::ops::insert_database_row(
+    &state,
+    workspace_id,
+    db_id,
+    uid,
+    None,
+    cells,
+    document,
+    position,
+  )
+  .await?;
   Ok(Json(AppResponse::Ok().with_data(new_db_row_id)))
 }
 

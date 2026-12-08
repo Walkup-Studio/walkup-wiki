@@ -64,6 +64,15 @@ pub trait CollabStore: Send + Sync + 'static {
     action_description: &str,
   ) -> AppResult<()>;
 
+  async fn create_collab_with_transaction(
+    &self,
+    workspace_id: Uuid,
+    uid: &i64,
+    params: CollabParams,
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    action_description: &str,
+  ) -> AppResult<()>;
+
   async fn batch_insert_new_collab(
     &self,
     workspace_id: Uuid,

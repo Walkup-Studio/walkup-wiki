@@ -24,7 +24,7 @@ function browserDriverPort(driver) {
   });
 }
 
-export async function verifyEditorInBrowser({ origin, workspaceId, viewId, credentials, savedText, verifySaved }) {
+async function withSignedInBrowser({ origin, workspaceId, viewId, credentials }, run) {
   assert.equal(origin.protocol, 'http:');
   assert.ok(['localhost', '127.0.0.1'].includes(origin.hostname));
   const driverPath = process.env.CHROMEWEBDRIVER
@@ -68,7 +68,7 @@ export async function verifyEditorInBrowser({ origin, workspaceId, viewId, crede
 
     async function find(selector) {
       const element = await session('POST', '/element', { using: 'css selector', value: selector });
-      assert.ok(element?.[elementKey], `The editor browser fixture is missing ${selector}`);
+      assert.ok(element?.[elementKey], `The browser fixture is missing ${selector}`);
       return `/element/${element[elementKey]}`;
     }
 
@@ -81,6 +81,19 @@ export async function verifyEditorInBrowser({ origin, workspaceId, viewId, crede
     const passwordInput = await find('input[type="password"]');
     await session('POST', `${passwordInput}/value`, { text: `${credentials.password}\uE007` });
 
+    await run({ session, find, documentUrl });
+  } finally {
+    try {
+      await closeSession?.();
+    } finally {
+      driver.kill();
+    }
+  }
+}
+
+export async function verifyEditorInBrowser({ savedText, verifySaved, ...browser }) {
+  await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
+    const { viewId } = browser;
     const editor = await find(`#editor-${viewId}[contenteditable="true"]`);
     assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
     let text = await session('GET', `${editor}/text`);
@@ -95,11 +108,60 @@ export async function verifyEditorInBrowser({ origin, workspaceId, viewId, crede
     const edited = await session('GET', `${editor}/text`);
     assert.ok(edited.includes(browserText), 'The real editor did not accept keyboard input');
     assert.ok(await verifySaved(browserText), 'The browser edit did not reach the saved document');
-  } finally {
-    try {
-      await closeSession?.();
-    } finally {
-      driver.kill();
+  });
+}
+
+export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, documentIdForRow, ...browser }) {
+  await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
+    async function click(selector) {
+      await session('POST', `${await find(selector)}/click`, {});
     }
-  }
+
+    async function hover(element) {
+      await session('POST', '/actions', {
+        actions: [{
+          type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+          actions: [{ type: 'pointerMove', duration: 150, x: 0, y: 0,
+            origin: { [elementKey]: element.split('/').pop() } }],
+        }],
+      });
+    }
+
+    const newRowButton = '[data-testid="database-new-row"]';
+    await click(newRowButton);
+    assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
+    const rowId = await waitForNewRow();
+    const row = `[data-row-id="${rowId}"]`;
+    await hover(await find(row));
+    await click(`${row} [data-testid="database-open-row"]`);
+
+    const title = await find('[role="dialog"] textarea[placeholder="Untitled"]:not([readonly])');
+    const rowTitle = 'Wiki browser row title';
+    await session('POST', `${title}/value`, { text: rowTitle });
+    const documentId = documentIdForRow(rowId);
+    const rowEditor = await find(`#editor-${documentId}[contenteditable="true"]`);
+    const rowDocumentText = 'The named member saved this row document.';
+    await session('POST', `${rowEditor}/value`, { text: rowDocumentText });
+    assert.ok((await session('GET', `${rowEditor}/text`)).includes(rowDocumentText));
+    await verifyRow(rowId, rowTitle, rowDocumentText);
+
+    await session('POST', `${title}/value`, { text: '\uE00C' });
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const dialogOpen = await session('POST', '/execute/sync', {
+        script: 'return Boolean(document.querySelector(\'[role="dialog"]\'))', args: [],
+      });
+      if (!dialogOpen) break;
+      await wait(100);
+    }
+
+    // Keep a later row to prove Duplicate inserts after its source instead of appending.
+    await click(newRowButton);
+    assert.notEqual(await waitForNewRow(), rowId);
+    await hover(await find(row));
+    await click(`${row} [data-testid="database-row-menu"]`);
+    await click('[data-testid="database-duplicate-row"]');
+    const duplicateId = await waitForNewRow(rowId);
+    assert.notEqual(duplicateId, rowId);
+    await verifyRow(duplicateId, rowTitle);
+  });
 }

@@ -47,8 +47,7 @@ use collab_folder::hierarchy_builder::NestedChildViewBuilder;
 use collab_folder::{timestamp, CollabOrigin, Folder, SectionItem, SpaceInfo, View};
 use collab_rt_entity::user::RealtimeUser;
 use database::collab::{
-  select_collab_id_exists, select_collab_meta_from_af_collab, select_workspace_database_oid,
-  CollabStore, GetCollabOrigin,
+  select_collab_meta_from_af_collab, select_workspace_database_oid, CollabStore, GetCollabOrigin,
 };
 use database::publish::select_published_view_ids_for_workspace;
 use database::user::{select_uuid_from_uid, select_web_user_from_uid};
@@ -259,7 +258,7 @@ pub async fn create_space(
   let action = format!("Create new space: {}", view_id);
   state
     .collab_storage
-    .upsert_new_collab_with_transaction(
+    .create_collab_with_transaction(
       workspace_id,
       &user.uid,
       default_document_collab_params,
@@ -462,14 +461,9 @@ pub async fn create_orphaned_view(
   let default_document_collab_params =
     prepare_default_document_collab_param(default_client_id(), document_id).await?;
   let mut transaction = pg_pool.begin().await?;
-  if select_collab_id_exists(&mut *transaction, &document_id).await? {
-    return Err(AppError::RecordAlreadyExists(
-      "Document ID already exists".into(),
-    ));
-  }
   let action = format!("Create new orphaned view: {}", document_id);
   collab_storage
-    .upsert_new_collab_with_transaction(
+    .create_collab_with_transaction(
       workspace_id,
       &uid,
       default_document_collab_params,
@@ -1233,16 +1227,11 @@ async fn create_document_page(
   )
   .await?;
   let mut transaction = state.pg_pool.begin().await?;
-  if select_collab_id_exists(&mut *transaction, &collab_id).await? {
-    return Err(AppError::RecordAlreadyExists(
-      "Document ID already exists".into(),
-    ));
-  }
   let start = Instant::now();
   let action = format!("Create new collab: {}", view_id);
   state
     .collab_storage
-    .upsert_new_collab_with_transaction(
+    .create_collab_with_transaction(
       workspace_id,
       &user.uid,
       new_document_collab_params,
@@ -2031,7 +2020,9 @@ pub async fn get_page_view_collab(
   require_current_workspace_member(pg_pool, uid, &workspace_id).await?;
   let folder = collab_instance_cache.get_folder(workspace_id).await?;
   let view_id_str = view_id.to_string();
-  let view = folder.get_view(&view_id_str, uid);
+  let view = folder.get_view(&view_id_str, uid).filter(|view| {
+    view.parent_view_id != view.id || view.layout != collab_folder::ViewLayout::Document
+  });
   if let Some(view) = view {
     check_folder_page_access(&folder, uid, &workspace_id, &view_id_str)?;
     get_page_view_collab_for_view_with_parent(

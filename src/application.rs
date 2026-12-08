@@ -170,7 +170,9 @@ pub async fn run_actix_server(
       .service(search_scope().guard(actix_web::guard::fn_guard(move |_| indexed_search_enabled)))
       .service(template_scope().guard(actix_web::guard::fn_guard(move |_| public_features_enabled)))
       .service(data_import_scope())
-      .service(access_request_scope())
+      .service(
+        access_request_scope().guard(actix_web::guard::fn_guard(move |_| public_features_enabled)),
+      )
       .service(sharing_scope())
       .route("/health", web::get().to(health_check))
       .app_data(Data::new(state.metrics.registry.clone()))

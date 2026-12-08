@@ -80,7 +80,7 @@ impl<'a> ObjectParents<'a> {
     if let Some(allowed) = self.allowed.get(&parent) {
       return Ok(*allowed);
     }
-    let allowed = self.allows_uuid(parent).await?;
+    let allowed = self.allows_uuid(parent, true).await?;
     self.allowed.insert(parent, allowed);
     Ok(allowed)
   }
@@ -99,7 +99,7 @@ impl<'a> ObjectParents<'a> {
       {
         return Ok(false);
       }
-      return self.allows_uuid(object).await;
+      return self.allows_uuid(object, false).await;
     }
 
     if !allow_new || requested_type != Some(CollabType::Document) {
@@ -140,7 +140,11 @@ impl<'a> ObjectParents<'a> {
       .map_err(|err| AppError::Internal(anyhow::anyhow!("Invalid collaboration data: {err}")))
   }
 
-  async fn allows_uuid(&mut self, parent: Uuid) -> Result<bool, AppError> {
+  async fn allows_uuid(
+    &mut self,
+    parent: Uuid,
+    require_nonempty_document: bool,
+  ) -> Result<bool, AppError> {
     let folder_parent = self.folder_parent(&parent.to_string())?;
     if matches!(folder_parent, FolderParent::Hidden) {
       return Ok(false);
@@ -156,7 +160,11 @@ impl<'a> ObjectParents<'a> {
           let Some(row_id) = self.row_for_document(parent).await? else {
             return Ok(false);
           };
-          self.allows_row(row_id, Some(parent)).await
+          // A blank row page still has an editor. Attachment access additionally checks
+          // the row's nonempty-document flag.
+          self
+            .allows_row(row_id, require_nonempty_document.then_some(parent))
+            .await
         },
         FolderParent::Hidden => Ok(false),
       },

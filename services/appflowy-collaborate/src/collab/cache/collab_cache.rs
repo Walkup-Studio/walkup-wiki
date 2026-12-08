@@ -632,11 +632,25 @@ impl CollabCache {
     params: CollabParams,
     transaction: &mut Transaction<'_, sqlx::Postgres>,
   ) -> Result<(), AppError> {
+    self
+      .write_encode_collab_data(workspace_id, uid, params, transaction, true)
+      .await
+  }
+
+  #[instrument(level = "trace", skip_all)]
+  pub(crate) async fn write_encode_collab_data(
+    &self,
+    workspace_id: &Uuid,
+    uid: &i64,
+    params: CollabParams,
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    allow_update: bool,
+  ) -> Result<(), AppError> {
     let collab_type = params.collab_type;
     let object_id = params.object_id;
     let encode_collab_data = params.encoded_collab_v1.clone();
     let s3 = self.disk_cache.s3_client();
-    CollabDiskCache::upsert_collab_with_transaction(
+    CollabDiskCache::write_collab_with_transaction(
       workspace_id,
       uid,
       params,
@@ -644,6 +658,7 @@ impl CollabCache {
       s3,
       self.s3_collab_threshold,
       &self.metrics,
+      allow_update,
     )
     .await?;
 

@@ -8,9 +8,8 @@ use chrono::{DateTime, Utc};
 use collab::entity::{EncodedCollab, EncoderVersion};
 use collab_entity::CollabType;
 use database::collab::{
-  batch_select_collab_blob, insert_into_af_collab, insert_into_af_collab_bulk_for_user,
-  partition_key_from_collab_type, select_collabs_created_since, select_workspace_collab_blob,
-  AppResult,
+  batch_select_collab_blob, insert_into_af_collab_bulk_for_user, partition_key_from_collab_type,
+  select_collabs_created_since, select_workspace_collab_blob, write_collab_row, AppResult,
 };
 use database::file::s3_client_impl::AwsS3BucketClientImpl;
 use database::file::{BucketClient, ResponseBlob};
@@ -156,20 +155,44 @@ impl CollabDiskCache {
   pub async fn upsert_collab_with_transaction(
     workspace_id: &Uuid,
     uid: &i64,
-    mut params: CollabParams,
+    params: CollabParams,
     transaction: &mut Transaction<'_, sqlx::Postgres>,
     s3: AwsS3BucketClientImpl,
     s3_collab_threshold: usize,
     metrics: &CollabMetrics,
   ) -> AppResult<()> {
+    Self::write_collab_with_transaction(
+      workspace_id,
+      uid,
+      params,
+      transaction,
+      s3,
+      s3_collab_threshold,
+      metrics,
+      true,
+    )
+    .await
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  pub(super) async fn write_collab_with_transaction(
+    workspace_id: &Uuid,
+    uid: &i64,
+    mut params: CollabParams,
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    s3: AwsS3BucketClientImpl,
+    s3_collab_threshold: usize,
+    metrics: &CollabMetrics,
+    allow_update: bool,
+  ) -> AppResult<()> {
     if params.encoded_collab_v1.len() > s3_collab_threshold {
       let encoded_collab = std::mem::take(&mut params.encoded_collab_v1);
-      insert_into_af_collab(transaction, uid, workspace_id, &params).await?;
+      write_collab_row(transaction, uid, workspace_id, &params, allow_update).await?;
       let key = collab_key(workspace_id, &params.object_id);
       tokio::spawn(Self::insert_blob_with_retries(s3, key, encoded_collab, 3));
       metrics.s3_write_collab_count.inc();
     } else {
-      insert_into_af_collab(transaction, uid, workspace_id, &params).await?;
+      write_collab_row(transaction, uid, workspace_id, &params, allow_update).await?;
       metrics.pg_write_collab_count.inc();
     }
     Ok(())

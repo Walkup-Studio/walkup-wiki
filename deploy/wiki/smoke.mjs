@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
-import { verifyEditorInBrowser } from './smoke-browser.mjs';
+import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser } from './smoke-browser.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
@@ -230,6 +230,54 @@ assert.equal(await workspaceConnectionStatus(projectId, other), 101,
 for (const path of [cellAsset, rowAsset]) {
   assert.ok((await (await ok(path, json('GET', undefined, other))).arrayBuffer()).byteLength > 0);
 }
+
+if (process.env.WIKI_BROWSER_SMOKE === '1') {
+  const projectView = projects.views.find((view) => view.name === 'Projects');
+  const fields = await appData(`${databasePath}/${projects.id}/fields`, json('GET', undefined, owner));
+  const primary = fields.find((field) => field.is_primary);
+  assert.ok(primary, 'The Projects fixture has no primary field');
+  let priorRows = projectRows.map((row) => row.id);
+  await verifyDatabaseRowsInBrowser({
+    origin,
+    workspaceId: projectId,
+    viewId: projectView.view_id,
+    credentials: otherCredentials,
+    documentIdForRow: rowDocumentId,
+    waitForNewRow: async (afterId) => {
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const rows = (await appData(rowPath, json('GET', undefined, owner))).map((row) => row.id);
+        if (rows.length === priorRows.length + 1) {
+          const added = rows.find((id) => !priorRows.includes(id));
+          assert.ok(added, 'The database has no unique new row');
+          const expected = [...priorRows];
+          expected.splice(afterId ? expected.indexOf(afterId) + 1 : expected.length, 0, added);
+          assert.deepEqual(rows, expected, 'The new row changed the expected database order');
+          priorRows = rows;
+          return added;
+        }
+        await wait(500);
+      }
+      assert.fail('The browser-created row did not appear in the database');
+    },
+    verifyRow: async (rowId, title, documentText) => {
+      const query = new URLSearchParams({ ids: rowId });
+      const docPath = `/api/workspace/v1/${projectId}/collab/${rowDocumentId(rowId)}/json?collab_type=0`;
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const [row] = await appData(`${rowPath}/detail?${query}`, json('GET', undefined, owner));
+        if (row?.cells?.[primary.id] === title) {
+          if (!documentText) return;
+          const response = await request(docPath, json('GET', undefined, owner));
+          const document = response.ok ? await response.json() : undefined;
+          if (document?.code === 0 && JSON.stringify(document.data.collab).includes(documentText)) return;
+        }
+        await wait(500);
+      }
+      assert.fail('The browser database row changes were not saved');
+    },
+  });
+  console.log('Named member created, opened, edited, and duplicated a database row in Chrome');
+}
+
 await appData(`/api/workspace/${projectId}/leave`, json('POST', undefined, other));
 assert.equal((await request(rowAsset, json('GET', undefined, other))).status, 403);
 assert.ok([401, 403].includes(await workspaceConnectionStatus(projectId, other)),
