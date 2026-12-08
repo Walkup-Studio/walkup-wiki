@@ -59,7 +59,7 @@ jobs:
       - name: Check archived realtime frames and persisted collaboration records
         run: cargo test --locked -p collab-rt-entity -p database-entity --lib --test serde_test
       - name: Check PostgreSQL timestamps, imports and time zones
-        run: cargo test --locked -p database --no-default-features --test timestamp_compat
+        run: cargo test --locked -p database --test timestamp_compat
 
   pilot:
     needs: [permissions, compatibility]
