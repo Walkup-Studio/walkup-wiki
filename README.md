@@ -8,6 +8,8 @@ The [Wiki pilot workflow](.github/workflows/walkup-wiki.yml) builds a specific G
 
 Use the artifact for the approved revision. Extract it into an administrator-owned release directory and verify `REVISION` against the approved commit. The administrator supplies a mode-0600 environment file at `/etc/walkup-wiki.env` with independent hex values for `WIKI_POSTGRES_PASSWORD`, `WIKI_STORAGE_PASSWORD`, `WIKI_ADMIN_PASSWORD`, and `WIKI_JWT_SECRET`. Keep these values across releases. The Google client requires `WIKI_GOOGLE_CLIENT_ID` and `WIKI_GOOGLE_CLIENT_SECRET`, an Internal Workspace audience, and the callback `https://wiki.walkup.studio/gotrue/callback`.
 
+During the private rollout, set `WIKI_ALLOWED_GOOGLE_EMAIL` and `WIKI_ALLOWED_GOOGLE_SUBJECT` to the owner’s verified email and existing Google subject from the active Ops staff record. Use the dedicated Wiki OAuth client in the same internal Google project as Ops. The owner signs in with the existing Walkup Google account.
+
 Run from the release directory with access to Kit’s Docker daemon.
 
 ```sh
@@ -18,7 +20,7 @@ docker compose --project-name walkup-wiki --env-file /etc/walkup-wiki.env \
   -f compose.yml -f compose.kit.yml -f compose.runtime.yml up --no-build --detach --wait
 ```
 
-The gateway listens on `127.0.0.1:18080` by default. Point the Kit HTTPS reverse proxy at that address. Verify a staff Google sign-in, a saved edit, and attachment access and revocation in a disposable workspace before enabling the Ops launcher or importing studio content.
+The gateway listens on `127.0.0.1:18080` by default. Point the Kit HTTPS reverse proxy at that address. Verify the owner’s Google sign-in, a saved edit and attachment access in a disposable workspace. Verify denial for other identities in the isolated release tests and denial for a signed-out reader on Kit before enabling the owner’s Ops launcher or importing studio content.
 
 <details>
 <summary>Original AppFlowy Cloud project information</summary>

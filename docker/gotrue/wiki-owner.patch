@@ -1,0 +1,386 @@
+diff --git a/internal/api/api.go b/internal/api/api.go
+index 2121854..2adadcc 100644
+--- a/internal/api/api.go
++++ b/internal/api/api.go
+@@ -1,6 +1,7 @@
+ package api
+ 
+ import (
++	"context"
+ 	"net/http"
+ 	"regexp"
+ 	"time"
+@@ -115,6 +116,15 @@ func NewAPIWithVersion(globalConfig *conf.GlobalConfiguration, db *storage.Conne
+ 		r.UseBypass(api.databaseCleanup(cleanup))
+ 	}
+ 
++	if globalConfig.WikiOwner.Enabled {
++		r.Use(func(w http.ResponseWriter, req *http.Request) (context.Context, error) {
++			if !globalConfig.WikiOwner.AllowsRequest(req) {
++				return nil, forbiddenError(ErrorCodeNoAuthorization, "Access denied")
++			}
++			return req.Context(), nil
++		})
++	}
++
+ 	r.Get("/health", api.HealthCheck)
+ 	r.Get("/.well-known/jwks.json", api.Jwks)
+ 
+diff --git a/internal/api/auth.go b/internal/api/auth.go
+index e881865..276dd17 100644
+--- a/internal/api/auth.go
++++ b/internal/api/auth.go
+@@ -33,6 +33,12 @@ func (a *API) requireAuthentication(w http.ResponseWriter, r *http.Request) (con
+ 		a.clearCookieTokens(config, w)
+ 		return ctx, err
+ 	}
++	if config.WikiOwner.Enabled {
++		user, session := getUser(ctx), getSession(ctx)
++		if user == nil || session == nil || session.UserID != user.ID || !config.WikiOwner.AllowsSession(user.GetEmail(), session.Tag) {
++			return nil, forbiddenError(ErrorCodeNoAuthorization, "Access denied")
++		}
++	}
+ 	return ctx, err
+ }
+ 
+diff --git a/internal/api/external.go b/internal/api/external.go
+index c609e53..1bf7900 100644
+--- a/internal/api/external.go
++++ b/internal/api/external.go
+@@ -176,6 +176,18 @@ func (a *API) internalExternalProviderCallback(w http.ResponseWriter, r *http.Re
+ 	}
+ 
+ 	userData := data.userData
++	if config.WikiOwner.Enabled {
++		if userData == nil || userData.Metadata == nil || len(userData.Emails) != 1 || !userData.Emails[0].Primary ||
++			getTargetUser(ctx) != nil || getInviteToken(ctx) != "" || getFlowStateID(ctx) != "" {
++			return forbiddenError(ErrorCodeNoAuthorization, "Access denied")
++		}
++		email := userData.Emails[0]
++		tag, ok := config.WikiOwner.CallbackTag(providerType, userData.Metadata.Subject, email.Email, email.Verified)
++		if !ok {
++			return forbiddenError(ErrorCodeNoAuthorization, "Access denied")
++		}
++		grantParams.SessionTag = &tag
++	}
+ 	if len(userData.Emails) <= 0 {
+ 		return internalServerError("Error getting user email from external provider")
+ 	}
+diff --git a/internal/api/token.go b/internal/api/token.go
+index f9a13ac..ac6a5f4 100644
+--- a/internal/api/token.go
++++ b/internal/api/token.go
+@@ -322,6 +322,9 @@ func (a *API) generateAccessToken(r *http.Request, tx *storage.Connection, user
+ 	if terr != nil {
+ 		return "", 0, terr
+ 	}
++	if config.WikiOwner.Enabled && (session.UserID != user.ID || !config.WikiOwner.AllowsSession(user.GetEmail(), session.Tag)) {
++		return "", 0, forbiddenError(ErrorCodeNoAuthorization, "Access denied")
++	}
+ 	aal, amr, terr := session.CalculateAALAndAMR(user)
+ 	if terr != nil {
+ 		return "", 0, terr
+diff --git a/internal/api/token_refresh.go b/internal/api/token_refresh.go
+index 5c9d198..9dc39d8 100644
+--- a/internal/api/token_refresh.go
++++ b/internal/api/token_refresh.go
+@@ -100,6 +100,9 @@ func (a *API) RefreshTokenGrant(ctx context.Context, w http.ResponseWriter, r *h
+ 				return internalServerError(terr.Error())
+ 			}
+ 
++			if config.WikiOwner.Enabled && (session == nil || session.UserID != user.ID || !config.WikiOwner.AllowsSession(user.GetEmail(), session.Tag)) {
++				return oauthError("invalid_grant", "Invalid refresh token")
++			}
+ 			if a.config.Sessions.SinglePerUser {
+ 				sessions, terr := models.FindAllSessionsForUser(tx, user.ID, true /* forUpdate */)
+ 				if models.IsNotFoundError(terr) {
+diff --git a/internal/api/wikiowner_test.go b/internal/api/wikiowner_test.go
+new file mode 100644
+index 0000000..149bbe0
+--- /dev/null
++++ b/internal/api/wikiowner_test.go
+@@ -0,0 +1,81 @@
++package api
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"net/url"
++	"strings"
++
++	"github.com/supabase/auth/internal/api/provider"
++	"github.com/supabase/auth/internal/models"
++	"github.com/supabase/auth/internal/wikiowner"
++)
++
++// Exercise the complete Google callback against a disposable provider and test database.
++func (ts *ExternalTestSuite) TestWikiSingleOwner() {
++	policy := wikiowner.Policy{Enabled: true, Email: "wiki-owner@example.test", Subject: "100000000000000000001"}
++	pilot := ts.API
++	config := *ts.Config
++	config.WikiOwner = policy
++	kit := NewAPIWithVersion(&config, pilot.db, apiTestVersion)
++	ts.API = kit
++	defer func() { ts.API = pilot; provider.ResetGoogleProvider() }()
++
++	login := func(subject, email string, verified bool) url.Values {
++		tokenCount, userCount := 0, 0
++		profile, err := json.Marshal(map[string]any{"id": subject, "email": email, "verified_email": verified})
++		ts.Require().NoError(err)
++		server := GoogleTestSignupSetup(ts, &tokenCount, &userCount, "test-code", string(profile))
++		defer server.Close()
++		redirect := performAuthorization(ts, "google", "test-code", "")
++		values, err := url.ParseQuery(redirect.Fragment)
++		ts.Require().NoError(err)
++		ts.Require().Equal(1, tokenCount)
++		ts.Require().Equal(1, userCount)
++		return values
++	}
++	for _, tc := range []struct {
++		subject, email string
++		verified       bool
++	}{
++		{"100000000000000000002", "other@example.test", true},
++		{"100000000000000000002", policy.Email, true},
++		{policy.Subject, "other@example.test", true},
++		{policy.Subject, policy.Email, false},
++	} {
++		grant := login(tc.subject, tc.email, tc.verified)
++		ts.Require().True(grant.Get("access_token") == "" && grant.Get("refresh_token") == "", "denial issued a session")
++		_, err := models.FindUserByEmailAndAudience(pilot.db, tc.email, config.JWT.Aud)
++		ts.Require().True(models.IsNotFoundError(err), "denial created a user")
++	}
++
++	refresh := func(grant url.Values) *httptest.ResponseRecorder {
++		body, err := json.Marshal(map[string]string{"refresh_token": grant.Get("refresh_token")})
++		ts.Require().NoError(err)
++		req := httptest.NewRequest(http.MethodPost, "http://localhost/token?grant_type=refresh_token", strings.NewReader(string(body)))
++		req.Header.Set("Content-Type", "application/json")
++		w := httptest.NewRecorder()
++		kit.handler.ServeHTTP(w, req)
++		return w
++	}
++	userStatus := func(grant url.Values) int {
++		req := httptest.NewRequest(http.MethodGet, "http://localhost/user", nil)
++		req.Header.Set("Authorization", "Bearer "+grant.Get("access_token"))
++		w := httptest.NewRecorder()
++		kit.handler.ServeHTTP(w, req)
++		return w.Code
++	}
++
++	ts.API = pilot
++	oldGrant := login(policy.Subject, policy.Email, true)
++	ts.Require().True(oldGrant.Get("refresh_token") != "")
++	ts.API = kit
++	ts.Require().Equal(http.StatusBadRequest, refresh(oldGrant).Code)
++	ts.Require().Equal(http.StatusForbidden, userStatus(oldGrant))
++
++	grant := login(policy.Subject, policy.Email, true)
++	ts.Require().True(grant.Get("access_token") != "" && grant.Get("refresh_token") != "", "owner did not receive session")
++	ts.Require().Equal(http.StatusOK, userStatus(grant))
++	ts.Require().Equal(http.StatusOK, refresh(grant).Code)
++}
+diff --git a/internal/conf/configuration.go b/internal/conf/configuration.go
+index 10b42b1..c2f8459 100644
+--- a/internal/conf/configuration.go
++++ b/internal/conf/configuration.go
+@@ -12,6 +12,8 @@ import (
+ 	"text/template"
+ 	"time"
+ 
++	"github.com/supabase/auth/internal/wikiowner"
++
+ 	"github.com/gobwas/glob"
+ 	"github.com/golang-jwt/jwt/v5"
+ 	"github.com/joho/godotenv"
+@@ -229,6 +231,8 @@ type PasswordConfiguration struct {
+ 
+ // GlobalConfiguration holds all the configuration that applies to all instances.
+ type GlobalConfiguration struct {
++	WikiOwner wikiowner.Policy `json:"-" split_words:"true"`
++
+ 	API                     APIConfiguration
+ 	DB                      DBConfiguration
+ 	External                ProviderConfiguration
+@@ -916,6 +920,7 @@ func (c *GlobalConfiguration) Validate() error {
+ 		&c.Security,
+ 		&c.Sessions,
+ 		&c.Hook,
++		&c.WikiOwner,
+ 		&c.JWT.Keys,
+ 	}
+ 
+diff --git a/internal/wikiowner/policy.go b/internal/wikiowner/policy.go
+new file mode 100644
+index 0000000..8ef4fa8
+--- /dev/null
++++ b/internal/wikiowner/policy.go
+@@ -0,0 +1,88 @@
++// Package wikiowner implements the admission policy for the private Kit deployment.
++package wikiowner
++
++import (
++	"crypto/sha256"
++	"encoding/hex"
++	"errors"
++	"net/http"
++	"net/mail"
++	"strings"
++)
++
++type Policy struct {
++	Enabled bool
++	Email   string `json:"-"`
++	Subject string `json:"-"`
++}
++
++func (p Policy) Validate() error {
++	if !p.Enabled && p.Email == "" && p.Subject == "" {
++		return nil
++	}
++	if !p.Enabled || !literalMailbox(p.Email) || len(p.Subject) == 0 || len(p.Subject) > 255 {
++		return errors.New("single-owner admission requires a literal Google email and numeric subject")
++	}
++	for _, ch := range p.Subject {
++		if ch < '0' || ch > '9' {
++			return errors.New("single-owner admission requires a numeric Google subject")
++		}
++	}
++	return nil
++}
++
++func literalMailbox(email string) bool {
++	for _, ch := range email {
++		if ch < '!' || ch > '~' {
++			return false
++		}
++	}
++	if strings.ContainsAny(email, "*?") || strings.Count(email, "@") != 1 {
++		return false
++	}
++	address, err := mail.ParseAddress(email)
++	return err == nil && address.Name == "" && address.Address == email
++}
++
++// CallbackTag marks only a session created from Google's freshly verified identity.
++func (p Policy) CallbackTag(provider, subject, email string, verified bool) (string, bool) {
++	if !p.Enabled || provider != "google" || !verified || subject == "" || subject != p.Subject ||
++		!literalMailbox(email) || !strings.EqualFold(email, p.Email) {
++		return "", false
++	}
++	return p.sessionTag(), true
++}
++
++func (p Policy) sessionTag() string {
++	sum := sha256.Sum256([]byte(strings.ToLower(p.Email) + "\x00" + p.Subject))
++	return "wiki-google:" + hex.EncodeToString(sum[:])
++}
++
++func (p Policy) AllowsSession(email string, tag *string) bool {
++	return p.Enabled && tag != nil && *tag == p.sessionTag() && literalMailbox(email) && strings.EqualFold(p.Email, email)
++}
++
++// AllowsRequest limits GoTrue itself to the implicit Google flow and its session endpoints.
++func (p Policy) AllowsRequest(r *http.Request) bool {
++	if !p.Enabled {
++		return true
++	}
++	switch r.Method {
++	case http.MethodGet:
++		switch r.URL.Path {
++		case "/health", "/settings", "/callback", "/user":
++			return true
++		case "/authorize":
++			q := r.URL.Query()
++			return q.Get("provider") == "google" && !q.Has("invite_token") && !q.Has("code_challenge") && !q.Has("code_challenge_method")
++		}
++	case http.MethodPost:
++		switch r.URL.Path {
++		case "/token":
++			return r.FormValue("grant_type") == "refresh_token"
++		case "/logout":
++			return r.URL.Query().Get("scope") == "local"
++		}
++	}
++	return false
++}
+diff --git a/internal/wikiowner/policy_test.go b/internal/wikiowner/policy_test.go
+new file mode 100644
+index 0000000..c07ed94
+--- /dev/null
++++ b/internal/wikiowner/policy_test.go
+@@ -0,0 +1,73 @@
++package wikiowner
++
++import (
++	"net/http/httptest"
++	"testing"
++)
++
++var owner = Policy{Enabled: true, Email: "wiki-owner@example.test", Subject: "100000000000000000001"}
++
++func TestConfiguration(t *testing.T) {
++	for _, p := range []Policy{{}, owner} {
++		if err := p.Validate(); err != nil {
++			t.Fatal(err)
++		}
++	}
++	for _, p := range []Policy{
++		{Enabled: true}, {Enabled: true, Email: owner.Email}, {Enabled: true, Subject: owner.Subject},
++		{Email: owner.Email, Subject: owner.Subject}, {Enabled: true, Email: "*@example.test", Subject: owner.Subject},
++		{Enabled: true, Email: "wiki-owner@example.test,person@example.test", Subject: owner.Subject},
++		{Enabled: true, Email: "Display <wiki-owner@example.test>", Subject: owner.Subject},
++		{Enabled: true, Email: owner.Email, Subject: "*"},
++	} {
++		if p.Validate() == nil {
++			t.Error("invalid admission configuration accepted")
++		}
++	}
++}
++
++func TestGoogleIdentityAndRefresh(t *testing.T) {
++	tag, ok := owner.CallbackTag("google", owner.Subject, "WIKI-OWNER@example.test", true)
++	if !ok || !owner.AllowsSession(owner.Email, &tag) {
++		t.Fatal("verified owner rejected")
++	}
++	for _, tc := range []struct {
++		provider, subject, email string
++		verified                 bool
++	}{
++		{"google", owner.Subject, owner.Email, false}, {"github", owner.Subject, owner.Email, true},
++		{"google", "100000000000000000002", owner.Email, true}, {"google", "", owner.Email, true},
++		{"google", owner.Subject, "other@example.test", true}, {"google", owner.Subject, "wiki-owner+alias@example.test", true},
++	} {
++		if _, ok := owner.CallbackTag(tc.provider, tc.subject, tc.email, tc.verified); ok {
++			t.Error("unexpected admission")
++		}
++	}
++	other := owner
++	other.Subject = "100000000000000000002"
++	if owner.AllowsSession(owner.Email, nil) || owner.AllowsSession("other@example.test", &tag) || other.AllowsSession(owner.Email, &tag) {
++		t.Error("incorrect or unmarked session accepted")
++	}
++}
++
++func TestRoutePolicy(t *testing.T) {
++	for _, tc := range []struct {
++		method, url string
++		allow       bool
++	}{
++		{"GET", "/health", true}, {"GET", "/authorize?provider=google", true}, {"GET", "/callback", true},
++		{"POST", "/token?grant_type=refresh_token", true}, {"GET", "/user", true}, {"POST", "/logout?scope=local", true},
++		{"POST", "/signup", false}, {"POST", "/invite", false}, {"POST", "/otp", false},
++		{"POST", "/verify", false}, {"POST", "/token?grant_type=id_token", false}, {"POST", "/token?grant_type=password", false},
++		{"GET", "/authorize?provider=github", false}, {"GET", "/authorize?provider=google&invite_token=test", false},
++		{"GET", "/authorize?provider=google&code_challenge=test", false}, {"PUT", "/user", false}, {"POST", "/admin/users", false},
++	} {
++		r := httptest.NewRequest(tc.method, tc.url, nil)
++		if owner.AllowsRequest(r) != tc.allow {
++			t.Errorf("unexpected decision for %s %s", tc.method, tc.url)
++		}
++		if !(Policy{}).AllowsRequest(r) {
++			t.Error("pilot restricted")
++		}
++	}
++}

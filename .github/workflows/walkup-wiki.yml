@@ -61,8 +61,31 @@ jobs:
       - name: Check PostgreSQL timestamps, imports and time zones
         run: cargo test --locked -p database --test timestamp_compat
 
+  owner-login:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16-bookworm
+        env:
+          POSTGRES_PASSWORD: root # Disposable upstream GoTrue test fixture.
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify Google owner admission, account denial, and session refresh
+        run: |
+          set -euo pipefail
+          docker build --target base --tag wiki-auth-test docker/gotrue
+          docker run --rm wiki-auth-test cat hack/init_postgres.sql | PGPASSWORD=root psql -v ON_ERROR_STOP=1 -h localhost -U postgres
+          docker run --rm --network host wiki-auth-test sh -ec 'make migrate_dev && go test -count=1 ./internal/api -run "^TestExternal$/^TestWikiSingleOwner$"'
+
   pilot:
-    needs: [permissions, compatibility]
+    needs: [permissions, compatibility, owner-login]
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
@@ -117,6 +140,8 @@ jobs:
         env:
           WIKI_GOOGLE_CLIENT_ID: test.apps.googleusercontent.com
           WIKI_GOOGLE_CLIENT_SECRET: disposable-fixture
+          WIKI_ALLOWED_GOOGLE_EMAIL: wiki-owner@example.test
+          WIKI_ALLOWED_GOOGLE_SUBJECT: '100000000000000000001'
         run: |
           bash deploy/wiki/ci-start-stack.sh docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml -f deploy/wiki/compose.kit.yml
           node deploy/wiki/smoke-google.mjs
@@ -151,6 +176,8 @@ jobs:
         env:
           WIKI_GOOGLE_CLIENT_ID: test.apps.googleusercontent.com
           WIKI_GOOGLE_CLIENT_SECRET: disposable-fixture
+          WIKI_ALLOWED_GOOGLE_EMAIL: wiki-owner@example.test
+          WIKI_ALLOWED_GOOGLE_SUBJECT: '100000000000000000001'
         run: |
           docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml down --volumes
           cd "$RUNNER_TEMP/wiki-kit"

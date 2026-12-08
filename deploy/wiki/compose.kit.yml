@@ -17,7 +17,10 @@ services:
       GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: https://wiki.walkup.studio/gotrue/callback
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "false"
       GOTRUE_MAILER_AUTOCONFIRM: "false"
-      # First sign-in is available to the Internal audience of the Google client.
+      GOTRUE_WIKI_OWNER_ENABLED: "true"
+      GOTRUE_WIKI_OWNER_EMAIL: ${WIKI_ALLOWED_GOOGLE_EMAIL:?Set the single verified Google email}
+      GOTRUE_WIKI_OWNER_SUBJECT: ${WIKI_ALLOWED_GOOGLE_SUBJECT:?Set the single Google OIDC subject}
+      # First sign-in must match both Google identity values before a user is created.
       GOTRUE_DISABLE_SIGNUP: "false"
       GOTRUE_ADMIN_EMAIL: ""
       GOTRUE_ADMIN_PASSWORD: ""
