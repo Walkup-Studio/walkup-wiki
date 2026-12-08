@@ -17,6 +17,22 @@ permissions:
   contents: read
 
 jobs:
+  permissions:
+    runs-on: ubuntu-24.04
+    env:
+      SQLX_OFFLINE: "true"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Test workspace role changes and revocation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y protobuf-compiler
+          cargo test --locked --lib -p access-control workspace_role_replacement_revokes_previous_grants
+
   pilot:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
@@ -89,7 +105,20 @@ jobs:
           for service in appflowy_cloud appflowy_worker gotrue appflowy_web; do
             images+=("walkup-wiki/$service:$WIKI_IMAGE_TAG")
           done
-          docker save "${images[@]}" | gzip -1 > "$RUNNER_TEMP/wiki-kit/images.tar.gz"
+          set -o pipefail
+          archive="$RUNNER_TEMP/wiki-kit"
+          echo 'services:' > "$archive/compose.runtime.yml"
+          for service in gateway postgres redis minio; do
+            container=$(docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml ps -q "$service")
+            image_id=$(docker inspect --format '{{.Image}}' "$container")
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image_id")
+            [[ "$digest" =~ ^[a-zA-Z0-9._:/-]+@sha256:[a-f0-9]{64}$ ]]
+            printf '  %s:\n    image: %s\n' "$service" "$digest" >> "$archive/compose.runtime.yml"
+          done
+          for service in appflowy_cloud appflowy_worker gotrue appflowy_web; do
+            printf '  %s:\n    build: !reset null\n    pull_policy: never\n' "$service" >> "$archive/compose.runtime.yml"
+          done
+          docker save "${images[@]}" | gzip -1 > "$archive/images.tar.gz"
           cp deploy/wiki/{compose.yml,compose.kit.yml,nginx.conf,auth-pilot.inc,auth-kit.inc} "$RUNNER_TEMP/wiki-kit/"
           cd "$RUNNER_TEMP/wiki-kit"
           echo "$WIKI_IMAGE_TAG" > REVISION

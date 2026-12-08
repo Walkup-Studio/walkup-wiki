@@ -19,7 +19,7 @@ sqlx = { workspace = true, default-features = false, features = [
 ], optional = true }
 validator = { workspace = true, optional = true }
 url = { version = "2.5.0" }
-actix-web = { version = "4.4.1", optional = true }
+actix-web = { workspace = true, optional = true }
 reqwest.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, optional = true }

@@ -26,9 +26,7 @@ appflowy-ai-client = { workspace = true, default-features = false, features = [
 ] }
 pin-project = "1.1.5"
 
-actix-web = { version = "4.4.1", default-features = false, features = [
-  "http2",
-], optional = true }
+actix-web = { workspace = true, optional = true }
 validator = { workspace = true, features = ["validator_derive", "derive"] }
 futures = "0.3.30"
 bytes.workspace = true

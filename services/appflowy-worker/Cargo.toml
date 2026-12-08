@@ -45,10 +45,7 @@ sqlx = { workspace = true, default-features = false, features = [
   "migrate",
 ] }
 secrecy = { workspace = true, features = ["serde"] }
-aws-sdk-s3 = { version = "1.88.0", features = [
-  "behavior-version-latest",
-  "rt-tokio",
-] }
+aws-sdk-s3.workspace = true
 tokio-util = { version = "0.7.12", features = ["compat"] }
 async_zip = { version = "0.0.17", features = ["full"] }
 mime_guess = "2.0"

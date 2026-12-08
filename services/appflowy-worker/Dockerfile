@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM lukemathwalker/cargo-chef:latest-rust-1.86 as chef
+FROM lukemathwalker/cargo-chef:latest-rust-1.94@sha256:d5a1cca12f21de999e5b221b5c6ff5635080f4b8d5e58053241ff169e0fc60f6 AS chef
 
 # Set the initial working directory
 WORKDIR /app
@@ -34,9 +34,9 @@ COPY . .
 
 WORKDIR /app/services/appflowy-worker
 RUN if [ "$PROFILE" = "release" ]; then \
-      cargo build --release --bin appflowy_worker; \
+      cargo build --locked --release --bin appflowy_worker; \
     else \
-      cargo build --bin appflowy_worker; \
+      cargo build --locked --bin appflowy_worker; \
     fi
 
 FROM debian:bookworm-slim AS runtime

@@ -1,4 +1,4 @@
-use actix_web::cookie::{time::Duration, Cookie, SameSite};
+use actix_web::cookie_0_18::{time::Duration, Cookie, SameSite};
 use actix_web::error::{ErrorForbidden, ErrorServiceUnavailable, ErrorUnauthorized};
 use actix_web::http::header::{AUTHORIZATION, CACHE_CONTROL, ORIGIN};
 use actix_web::{web::Data, FromRequest, HttpRequest, HttpResponse, Result};
@@ -14,7 +14,7 @@ const COOKIE_PATH: &str = "/api/file_storage";
 const MAX_SESSION_SECONDS: i64 = 300;
 
 fn session_id(req: &HttpRequest) -> Option<Uuid> {
-  Uuid::parse_str(req.cookie(COOKIE_NAME)?.value()).ok()
+  Uuid::parse_str(req.cookie_0_18(COOKIE_NAME)?.value()).ok()
 }
 
 fn key(session: Uuid) -> String {
@@ -44,13 +44,13 @@ fn check_origin(req: &HttpRequest, state: &AppState) -> Result<bool> {
 }
 
 fn cookie(value: String, secure: bool, seconds: i64) -> Cookie<'static> {
-  Cookie::build(COOKIE_NAME, value)
+  Cookie::build((COOKIE_NAME, value))
     .path(COOKIE_PATH)
     .http_only(true)
     .secure(secure)
     .same_site(SameSite::Strict)
     .max_age(Duration::seconds(seconds))
-    .finish()
+    .build()
 }
 
 pub(super) async fn start(
@@ -83,7 +83,7 @@ pub(super) async fn start(
   Ok(
     HttpResponse::NoContent()
       .insert_header((CACHE_CONTROL, "no-store"))
-      .cookie(cookie(id.to_string(), secure, ttl))
+      .cookie_0_18(cookie(id.to_string(), secure, ttl))
       .finish(),
   )
 }
@@ -101,7 +101,7 @@ pub(super) async fn end(req: HttpRequest, state: Data<AppState>) -> Result<HttpR
   Ok(
     HttpResponse::NoContent()
       .insert_header((CACHE_CONTROL, "no-store"))
-      .cookie(cookie(String::new(), secure, 0))
+      .cookie_0_18(cookie(String::new(), secure, 0))
       .finish(),
   )
 }

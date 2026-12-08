@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Using cargo-chef to manage Rust build cache effectively
-FROM lukemathwalker/cargo-chef:latest-rust-1.86 as chef
+FROM lukemathwalker/cargo-chef:latest-rust-1.94@sha256:d5a1cca12f21de999e5b221b5c6ff5635080f4b8d5e58053241ff169e0fc60f6 AS chef
 
 WORKDIR /app
 RUN apt update && apt install lld clang -y
@@ -37,9 +37,9 @@ ENV SQLX_OFFLINE true
 # Build the project
 RUN echo "Building with profile: ${PROFILE}, features: ${FEATURES}, "
 RUN if [ "$PROFILE" = "release" ]; then \
-      cargo build --release --features "${FEATURES}" --bin appflowy_cloud; \
+      cargo build --locked --release --features "${FEATURES}" --bin appflowy_cloud; \
     else \
-      cargo build --features "${FEATURES}" --bin appflowy_cloud; \
+      cargo build --locked --features "${FEATURES}" --bin appflowy_cloud; \
     fi
 
 FROM debian:bookworm-slim AS runtime
