@@ -44,7 +44,8 @@ RUN if [ "$PROFILE" = "release" ]; then \
       cargo build --locked --features "${FEATURES}" --bin appflowy_cloud; \
     fi
 
-FROM debian:bookworm-slim AS runtime
+# Match the Debian release used by the Rust builder for libc and OpenSSL.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 WORKDIR /app
 RUN apt-get update -y \
   && apt-get install -y --no-install-recommends openssl ca-certificates curl \
@@ -63,6 +64,10 @@ RUN if [ "$PROFILE" = "release" ]; then \
       echo "Using debug binary"; \
     fi
 COPY --from=builder /app/target/$PROFILE/appflowy_cloud /usr/local/bin/appflowy_cloud
+RUN status=0; \
+    output="$(LC_ALL=C ldd /usr/local/bin/appflowy_cloud 2>&1)" || status=$?; \
+    printf '%s\n' "$output"; \
+    test "$status" -eq 0 && ! printf '%s\n' "$output" | grep -Fq 'not found'
 ENV APP_ENVIRONMENT production
 ENV RUST_BACKTRACE 1
 
