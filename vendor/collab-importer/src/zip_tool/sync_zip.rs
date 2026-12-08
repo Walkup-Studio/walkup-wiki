@@ -34,21 +34,21 @@ pub fn sync_unzip(
   let default_file_name = default_file_name.map(|name| import_folder_name(&name));
 
   // Determine the root directory if the first entry is a directory
-  if let Ok(entry) = archive.by_index(0) {
-    if entry.is_dir() {
-      let filename = entry.name().map_err(|_| ImporterError::InvalidPathFormat)?;
-      let relative = archive_relative_path(&filename)?;
-      root_dir = archive_root_name(&relative);
-    }
+  if let Ok(entry) = archive.by_index(0)
+    && entry.is_dir()
+  {
+    let filename = entry.name().map_err(|_| ImporterError::InvalidPathFormat)?;
+    let relative = archive_relative_path(&filename)?;
+    root_dir = archive_root_name(&relative);
   }
 
-  if root_dir.is_none() {
-    if let Some(default_name) = &default_file_name {
-      out_dir = out_dir.join(default_name);
-      if !out_dir.exists() {
-        fs::create_dir_all(&out_dir)
-          .map_err(|e| ImporterError::Internal(anyhow!("Failed to create dir: {:?}", e)))?;
-      }
+  if root_dir.is_none()
+    && let Some(default_name) = &default_file_name
+  {
+    out_dir = out_dir.join(default_name);
+    if !out_dir.exists() {
+      fs::create_dir_all(&out_dir)
+        .map_err(|e| ImporterError::Internal(anyhow!("Failed to create dir: {:?}", e)))?;
     }
   }
 
@@ -180,12 +180,12 @@ fn unzip_single_file(
       }
     } else {
       // Ensure parent directories exist
-      if let Some(parent) = path.parent() {
-        if !parent.exists() {
-          fs::create_dir_all(parent).map_err(|e| {
-            ImporterError::Internal(anyhow!("Failed to create parent directory: {:?}", e))
-          })?;
-        }
+      if let Some(parent) = path.parent()
+        && !parent.exists()
+      {
+        fs::create_dir_all(parent).map_err(|e| {
+          ImporterError::Internal(anyhow!("Failed to create parent directory: {:?}", e))
+        })?;
       }
 
       // Create and write the file

@@ -397,9 +397,10 @@ pub struct ViewIcon {
   pub value: String,
 }
 
-#[derive(Eq, PartialEq, Debug, Hash, Clone, Serialize_repr, Deserialize_repr)]
+#[derive(Eq, PartialEq, Debug, Default, Hash, Clone, Serialize_repr, Deserialize_repr)]
 #[repr(u8)]
 pub enum ViewLayout {
+  #[default]
   Document = 0,
   Grid = 1,
   Board = 2,
@@ -417,12 +418,6 @@ impl std::fmt::Display for ViewLayout {
       ViewLayout::Chat => "Chat",
     };
     write!(f, "{}", s)
-  }
-}
-
-impl Default for ViewLayout {
-  fn default() -> Self {
-    Self::Document
   }
 }
 

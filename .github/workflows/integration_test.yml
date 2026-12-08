@@ -30,7 +30,6 @@ env:
   POSTGRES_PASSWORD: password
   DATABASE_URL: postgres://postgres:password@localhost:5432/postgres
   SQLX_OFFLINE: true
-  RUST_TOOLCHAIN: "1.86.0"
   APPFLOWY_AI_VERSION: "0.9.38-amd64"
 
 jobs:
@@ -54,7 +53,7 @@ jobs:
         run: |
           export DOCKER_DEFAULT_PLATFORM=linux/amd64
           cp deploy.env .env
-          docker compose build \
+          docker compose -f docker-compose-ci.yml build \
             --parallel \
             --build-arg BUILDKIT_INLINE_CACHE=1 \
             --build-arg PROFILE=debug \
@@ -62,6 +61,7 @@ jobs:
 
       - name: Save Docker Images
         run: |
+          set -o pipefail
           docker save appflowyinc/appflowy_cloud:latest | gzip > appflowy_cloud.tar.gz
           docker save appflowyinc/appflowy_worker:latest | gzip > appflowy_worker.tar.gz
           docker save appflowyinc/admin_frontend:latest | gzip > admin_frontend.tar.gz
@@ -94,11 +94,7 @@ jobs:
             test_cmd: "-p admin_frontend"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          workspaces: "AppFlowy-Cloud"
 
       - name: Download Docker Images
         uses: actions/download-artifact@v4

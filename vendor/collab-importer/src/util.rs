@@ -81,12 +81,11 @@ pub async fn unzip_from_path_or_memory(
       Ok(unzip_single_file(file, &out, None).await?.unzip_dir_path)
     },
     Either::Right(data) => {
-      if data.len() >= 4 {
-        if let Ok(first_4_bytes) = data[..4].try_into() {
-          if is_multi_part_zip_file(first_4_bytes) {
-            warn!("This test does not support multi-part zip files");
-          }
-        }
+      if data.len() >= 4
+        && let Ok(first_4_bytes) = data[..4].try_into()
+        && is_multi_part_zip_file(first_4_bytes)
+      {
+        warn!("This test does not support multi-part zip files");
       }
 
       let zip_reader = ZipFileReader::new(data.as_slice());

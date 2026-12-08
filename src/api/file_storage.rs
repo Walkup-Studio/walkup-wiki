@@ -666,8 +666,7 @@ async fn get_all_workspace_blob_metadata_handler(
   )
 }
 fn payload_to_async_read(payload: Payload) -> Pin<Box<dyn AsyncRead>> {
-  let mapped =
-    payload.map(|chunk| chunk.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)));
+  let mapped = payload.map(|chunk| chunk.map_err(std::io::Error::other));
   let reader = StreamReader::new(mapped);
   Box::pin(reader)
 }

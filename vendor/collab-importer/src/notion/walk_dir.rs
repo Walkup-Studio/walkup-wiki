@@ -39,16 +39,15 @@ pub(crate) fn collect_entry_resources(
       .filter_map(|e| e.ok()) // Ignore invalid entries
       .for_each(|entry| {
         let path = entry.path();
-        if path.is_file() {
-          if let Some(ext) = path.extension().and_then(|ext| ext.to_str()) {
+        if path.is_file()
+          && let Some(ext) = path.extension().and_then(|ext| ext.to_str()) {
             match fs::metadata(path).map(|file| file.len()) {
               Ok(len) => {
                 let mut path_buf = path.to_path_buf();
-                if let Some(rel_path) = relative_path {
-                  if let Ok(stripped) = path.strip_prefix(rel_path) {
+                if let Some(rel_path) = relative_path
+                  && let Ok(stripped) = path.strip_prefix(rel_path) {
                     path_buf = stripped.to_path_buf();
                   }
-                }
                 let ext_lower = ext.to_lowercase();
                 if image_extensions.contains(&ext_lower.as_str()) {
                   image_paths.push((path_buf, len));
@@ -61,8 +60,7 @@ pub(crate) fn collect_entry_resources(
               }
             }
 
-          }
-        }});
+          }});
 
   // Prepare the result
   let mut resources = Vec::new();
@@ -202,43 +200,43 @@ fn process_csv_dir(
           for row in csv_file.rows.iter() {
             // when page name equal to the first cell of the row. It means it's a database row document
             if page.notion_name.starts_with(&row[0]) {
-              if let Some(file_path) = page.notion_file.file_path() {
-                if let Ok(md_content) = fs::read_to_string(file_path) {
-                  if md_content.is_empty() {
-                    continue;
-                  }
+              if let Some(file_path) = page.notion_file.file_path()
+                && let Ok(md_content) = fs::read_to_string(file_path)
+              {
+                if md_content.is_empty() {
+                  continue;
+                }
 
-                  // In Notion, each database row is represented as a markdown file.
-                  // The content between the first-level heading (H1) and the second empty line
-                  // contains key-value pairs corresponding to the columns/cells of that row.
-                  //
-                  // Example:
-                  //  # Row page name
-                  //                           <- first empty line
-                  //  Status: Not started
-                  //  Multi-select: [Not started]
-                  //  Text: ...
-                  //                           <- second empty line
-                  //  Content
-                  if process_row_md_content(md_content, file_path).is_ok() {
-                    // remove page's children that can be found in the csv_relation
-                    page.children.retain(|child| {
-                      if let Some(file_path) = child.notion_file.file_path() {
-                        if let Ok(file_name) = file_name_from_path(file_path) {
-                          return notion_export
-                            .csv_relation
-                            .get(&file_name.to_lowercase())
-                            .is_none();
-                        }
-                      }
-                      true
-                    });
+                // In Notion, each database row is represented as a markdown file.
+                // The content between the first-level heading (H1) and the second empty line
+                // contains key-value pairs corresponding to the columns/cells of that row.
+                //
+                // Example:
+                //  # Row page name
+                //                           <- first empty line
+                //  Status: Not started
+                //  Multi-select: [Not started]
+                //  Text: ...
+                //                           <- second empty line
+                //  Content
+                if process_row_md_content(md_content, file_path).is_ok() {
+                  // remove page's children that can be found in the csv_relation
+                  page.children.retain(|child| {
+                    if let Some(file_path) = child.notion_file.file_path()
+                      && let Ok(file_name) = file_name_from_path(file_path)
+                    {
+                      return notion_export
+                        .csv_relation
+                        .get(&file_name.to_lowercase())
+                        .is_none();
+                    }
+                    true
+                  });
 
-                    // When importing a Notion database, there is no direct link between the database and its views.
-                    // If a document in a database row references a database view, we cannot determine which database it belongs to.
-                    // We use file csv relation to determine the relation between the database and its views.
-                    row_documents.push(ImportedRowDocument { page });
-                  }
+                  // When importing a Notion database, there is no direct link between the database and its views.
+                  // If a document in a database row references a database view, we cannot determine which database it belongs to.
+                  // We use file csv relation to determine the relation between the database and its views.
+                  row_documents.push(ImportedRowDocument { page });
                 }
               }
 
@@ -646,10 +644,8 @@ fn notion_file_from_path(path: &Path, no_subpages: bool) -> Option<NotionFile> {
   match extension {
     "md" => {
       let mut resources = vec![];
-      if no_subpages {
-        if let Some(parent_path) = path.parent() {
-          resources = collect_entry_resources(parent_path, None);
-        }
+      if no_subpages && let Some(parent_path) = path.parent() {
+        resources = collect_entry_resources(parent_path, None);
       }
 
       Some(NotionFile::Markdown {

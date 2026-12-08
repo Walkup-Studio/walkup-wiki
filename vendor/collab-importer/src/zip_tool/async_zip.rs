@@ -62,12 +62,12 @@ where
             .with_context(|| format!("Failed to create directory: {}", output_path.display()))?;
         } else {
           // Ensure parent directories exist
-          if let Some(parent) = output_path.parent() {
-            if !parent.exists() {
-              fs::create_dir_all(parent).await.with_context(|| {
-                format!("Failed to create parent directory: {}", parent.display())
-              })?;
-            }
+          if let Some(parent) = output_path.parent()
+            && !parent.exists()
+          {
+            fs::create_dir_all(parent).await.with_context(|| {
+              format!("Failed to create parent directory: {}", parent.display())
+            })?;
           }
 
           // Write file contents
@@ -75,15 +75,14 @@ where
             let mut buffer = vec![];
             match entry_reader.read_to_end(&mut buffer).await {
               Ok(_) => {
-                if buffer.len() >= 4 {
-                  if let Ok(four_bytes) = buffer[..4].try_into() {
-                    if is_multi_part_zip_signature(four_bytes) {
-                      if let Some(file_name) = relative.file_stem().and_then(|s| s.to_str()) {
-                        root_dir = Some(import_folder_name(&remove_part_suffix(file_name)));
-                      }
-                      parts.push(output_path.clone());
-                    }
+                if buffer.len() >= 4
+                  && let Ok(four_bytes) = buffer[..4].try_into()
+                  && is_multi_part_zip_signature(four_bytes)
+                {
+                  if let Some(file_name) = relative.file_stem().and_then(|s| s.to_str()) {
+                    root_dir = Some(import_folder_name(&remove_part_suffix(file_name)));
                   }
+                  parts.push(output_path.clone());
                 }
 
                 outfile.write_all(&buffer).await.with_context(|| {
@@ -249,10 +248,10 @@ pub async fn unzip_single_file(
     } else {
       // Creates parent directories. They may not exist if iteration is out of order
       // or the archive does not contain directory entries.
-      if let Some(parent) = path.parent() {
-        if !parent.is_dir() {
-          create_dir_all(parent).await?;
-        }
+      if let Some(parent) = path.parent()
+        && !parent.is_dir()
+      {
+        create_dir_all(parent).await?;
       }
       let writer = OpenOptions::new()
         .write(true)

@@ -475,10 +475,10 @@ fn are_rows_contained(parent_rows: &[HashSet<String>], child_rows: &[HashSet<Str
 fn extract_file_name_from_view_ref(input: &str) -> String {
   // Regex to match text before the parentheses
   let re = Regex::new(r"^(.*?)\s*\(").unwrap();
-  if let Ok(Some(captures)) = re.captures(input) {
-    if let Some(name) = captures.get(1) {
-      return name.as_str().trim().to_string();
-    }
+  if let Ok(Some(captures)) = re.captures(input)
+    && let Some(name) = captures.get(1)
+  {
+    return name.as_str().trim().to_string();
   }
   input.to_string()
 }
@@ -486,13 +486,13 @@ fn extract_file_name_from_view_ref(input: &str) -> String {
 fn extract_file_name(input: &str) -> String {
   let normalized = input.trim().to_lowercase();
   let re = Regex::new(r"(?:.*/)?([^/()]+(?:\.[a-zA-Z0-9]+)?)").unwrap();
-  if let Ok(Some(captures)) = re.captures(&normalized) {
-    if let Some(path) = captures.get(1) {
-      return PathBuf::from(path.as_str())
-        .file_name()
-        .map(|os_str| os_str.to_string_lossy().to_string())
-        .unwrap_or(normalized);
-    }
+  if let Ok(Some(captures)) = re.captures(&normalized)
+    && let Some(path) = captures.get(1)
+  {
+    return PathBuf::from(path.as_str())
+      .file_name()
+      .map(|os_str| os_str.to_string_lossy().to_string())
+      .unwrap_or(normalized);
   }
 
   normalized

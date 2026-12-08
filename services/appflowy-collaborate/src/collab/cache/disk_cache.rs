@@ -785,10 +785,6 @@ async fn batch_get_collab_from_s3(
   not_found
 }
 
-fn collab_key_prefix(workspace_id: &Uuid, object_id: &Uuid) -> String {
-  format!("collabs/{}/{}/", workspace_id, object_id)
-}
-
 fn collab_key(workspace_id: &Uuid, object_id: &Uuid) -> String {
   format!(
     "collabs/{}/{}/encoded_collab.v1.zstd",

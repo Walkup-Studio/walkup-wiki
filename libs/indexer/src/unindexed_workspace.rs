@@ -128,7 +128,7 @@ async fn stream_unindexed_collabs(
   workspace_id: Uuid,
   storage: Arc<dyn CollabStore>,
   limit: i64,
-) -> BoxStream<Result<UnindexedCollab, anyhow::Error>> {
+) -> BoxStream<'_, Result<UnindexedCollab, anyhow::Error>> {
   let cloned_storage = storage.clone();
   stream_collabs_without_embeddings(conn, workspace_id, limit)
     .await

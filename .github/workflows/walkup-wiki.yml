@@ -94,16 +94,6 @@ jobs:
           docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml -f deploy/wiki/compose.kit.yml up --detach --no-build --wait --wait-timeout 180
           node deploy/wiki/smoke-google.mjs
 
-      - name: Install the dependency scanner
-        uses: taiki-e/install-action@3d36addfaf2da3693f98adde65f3f040f0bcdf73 # cargo-deny installer
-        with:
-          tool: cargo-deny
-
-      - name: Check the release lockfile against RustSec advisories
-        run: |
-          cargo deny --locked --workspace --all-features check advisories
-          git diff --exit-code -- Cargo.lock
-
       - name: Package the verified Kit images
         run: |
           mkdir -p "$RUNNER_TEMP/wiki-kit"
@@ -145,6 +135,16 @@ jobs:
           docker load --input images.tar.gz
           "${kit[@]}" up --detach --no-build --wait --wait-timeout 180
           node "$GITHUB_WORKSPACE/deploy/wiki/smoke-google.mjs"
+
+      - name: Install the dependency scanner
+        uses: taiki-e/install-action@3d36addfaf2da3693f98adde65f3f040f0bcdf73 # cargo-deny installer
+        with:
+          tool: cargo-deny
+
+      - name: Check the release lockfile against RustSec advisories
+        run: |
+          cargo deny --locked --workspace --all-features check advisories
+          git diff --exit-code -- Cargo.lock
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

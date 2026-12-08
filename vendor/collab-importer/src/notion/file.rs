@@ -105,12 +105,13 @@ pub fn remove_text_between_first_h1_and_second_empty_line(md_content: &str) -> S
   // Traverse the AST to find the first H1
   if let Node::Root(root) = &ast {
     for node in &root.children {
-      if let Node::Heading(heading) = node {
-        if heading.depth == 1 && start_line.is_none() {
-          // Mark the start line of the H1 block
-          start_line = heading.position.as_ref().map(|pos| pos.start.line);
-          break;
-        }
+      if let Node::Heading(heading) = node
+        && heading.depth == 1
+        && start_line.is_none()
+      {
+        // Mark the start line of the H1 block
+        start_line = heading.position.as_ref().map(|pos| pos.start.line);
+        break;
       }
     }
   }

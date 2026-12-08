@@ -117,10 +117,10 @@ impl NotionPage {
   pub fn get_view(&self, id: &str) -> Option<NotionPage> {
     fn search_view(views: &[NotionPage], id: &str) -> Option<NotionPage> {
       for view in views {
-        if let Some(notion_id) = &view.notion_id {
-          if notion_id == id {
-            return Some(view.clone());
-          }
+        if let Some(notion_id) = &view.notion_id
+          && notion_id == id
+        {
+          return Some(view.clone());
         }
         if let Some(child_view) = search_view(&view.children, id) {
           return Some(child_view);
@@ -237,27 +237,25 @@ impl NotionPage {
     O: Future<Output = Option<String>> + Send + 'a,
   {
     // Process the current block
-    if let Some((block_type, mut block_data)) = document.get_block_data(block_id) {
-      if matches!(block_type, BlockType::Image) {
-        if let Some(image_url) = block_data
-          .get(URL_FIELD)
-          .and_then(|v| v.as_str())
-          .and_then(|s| percent_decode_str(s).decode_utf8().ok())
-        {
-          let full_image_url = parent_path.join(image_url.to_string());
-          let pos = resources.iter().position(|r| r == &full_image_url);
-          if let Some(pos) = pos {
-            if let Some(url) = file_url_builder(&self.view_id, full_image_url).await {
-              document_resources.insert(resources[pos].clone());
-              block_data.insert(URL_FIELD.to_string(), json!(url));
-              if let Err(err) = document.update_block(block_id, block_data) {
-                error!(
-                  "Failed to update block when trying to replace image. error:{:?}",
-                  err
-                );
-              }
-            }
-          }
+    if let Some((block_type, mut block_data)) = document.get_block_data(block_id)
+      && matches!(block_type, BlockType::Image)
+      && let Some(image_url) = block_data
+        .get(URL_FIELD)
+        .and_then(|v| v.as_str())
+        .and_then(|s| percent_decode_str(s).decode_utf8().ok())
+    {
+      let full_image_url = parent_path.join(image_url.to_string());
+      let pos = resources.iter().position(|r| r == &full_image_url);
+      if let Some(pos) = pos
+        && let Some(url) = file_url_builder(&self.view_id, full_image_url).await
+      {
+        document_resources.insert(resources[pos].clone());
+        block_data.insert(URL_FIELD.to_string(), json!(url));
+        if let Err(err) = document.update_block(block_id, block_data) {
+          error!(
+            "Failed to update block when trying to replace image. error:{:?}",
+            err
+          );
         }
       }
     }
@@ -344,13 +342,13 @@ impl NotionPage {
       delta_resources.extend(block_deltas_result.delta_resources);
 
       // Update document deltas if new ones are created
-      if let Some(new_deltas) = block_deltas_result.new_deltas {
-        if let Err(err) = document.set_block_delta(block_id, new_deltas) {
-          error!(
-            "Failed to set block delta when trying to replace ref link. error: {:?}",
-            err
-          );
-        }
+      if let Some(new_deltas) = block_deltas_result.new_deltas
+        && let Err(err) = document.set_block_delta(block_id, new_deltas)
+      {
+        error!(
+          "Failed to set block delta when trying to replace ref link. error: {:?}",
+          err
+        );
       }
 
       // Insert new image blocks if any are created
@@ -407,29 +405,29 @@ impl NotionPage {
     for delta in deltas.iter_mut() {
       if let TextDelta::Inserted(v, attrs) = delta.clone() {
         // If there are any href in the attrs, we will try to replace with the corresponding view id
-        if let Some(attrs) = &attrs {
-          if let Some(href_value) = attrs.get("href") {
-            let delta_str = href_value.to_string();
+        if let Some(attrs) = &attrs
+          && let Some(href_value) = attrs.get("href")
+        {
+          let delta_str = href_value.to_string();
 
-            // Replace links in the deltas with the corresponding view IDs
-            if let Ok(links) = extract_external_links(&delta_str) {
-              for link in &links {
-                if let Some(view) = external_link_views.get(&link.id) {
-                  if v == link.name {
-                    is_changed = true;
-                    *delta = mention_block_delta(&view.view_id);
-                  }
-                }
+          // Replace links in the deltas with the corresponding view IDs
+          if let Ok(links) = extract_external_links(&delta_str) {
+            for link in &links {
+              if let Some(view) = external_link_views.get(&link.id)
+                && v == link.name
+              {
+                is_changed = true;
+                *delta = mention_block_delta(&view.view_id);
               }
-
-              self.update_paragraph_block(
-                document,
-                block_id,
-                &block_type,
-                &links,
-                external_link_views,
-              );
             }
+
+            self.update_paragraph_block(
+              document,
+              block_id,
+              &block_type,
+              &links,
+              external_link_views,
+            );
           }
         }
 
@@ -438,15 +436,15 @@ impl NotionPage {
           debug_assert!(attrs.is_none(), "attrs should be None for image link");
           let full_image_url = parent_path.join(delta_link.link);
           let pos = resources.iter().position(|r| r == &full_image_url);
-          if let Some(pos) = pos {
-            if let Some(url) = file_url_builder(&self.view_id, full_image_url).await {
-              delta_resources.insert(resources[pos].clone());
+          if let Some(pos) = pos
+            && let Some(url) = file_url_builder(&self.view_id, full_image_url).await
+          {
+            delta_resources.insert(resources[pos].clone());
 
-              // replace the inserted image link with empty string
-              *delta = TextDelta::Inserted("".to_string(), None);
-              // generate a block for given image
-              new_delta_image_blocks.push(url);
-            }
+            // replace the inserted image link with empty string
+            *delta = TextDelta::Inserted("".to_string(), None);
+            // generate a block for given image
+            new_delta_image_blocks.push(url);
           }
         }
       }
@@ -474,17 +472,16 @@ impl NotionPage {
     links: &[ExternalLink],
     external_link_views: &HashMap<String, NotionPage>,
   ) {
-    if let Some(last_link) = links.last() {
-      if let Some(view) = external_link_views.get(&last_link.id) {
-        if matches!(block_type, BlockType::Paragraph) {
-          let data = mention_block_data(&view.view_id, &self.view_id);
-          if let Err(err) = document.update_block(block_id, data) {
-            error!(
-              "Failed to update block when trying to replace ref link. error: {:?}",
-              err
-            );
-          }
-        }
+    if let Some(last_link) = links.last()
+      && let Some(view) = external_link_views.get(&last_link.id)
+      && matches!(block_type, BlockType::Paragraph)
+    {
+      let data = mention_block_data(&view.view_id, &self.view_id);
+      if let Err(err) = document.update_block(block_id, data) {
+        error!(
+          "Failed to update block when trying to replace ref link. error: {:?}",
+          err
+        );
       }
     }
   }
@@ -537,15 +534,15 @@ impl NotionPage {
             .await;
           for row_cell in row_cells {
             for row_document in row_documents.iter_mut() {
-              if let Some(text) = row_cell.text() {
-                if row_document.page.notion_name == text {
-                  row_document.set_row_document_id(&row_cell.row_id);
-                  database
-                    .update_row_meta(&row_cell.row_id, |meta| {
-                      meta.update_is_document_empty(false);
-                    })
-                    .await;
-                }
+              if let Some(text) = row_cell.text()
+                && row_document.page.notion_name == text
+              {
+                row_document.set_row_document_id(&row_cell.row_id);
+                database
+                  .update_row_meta(&row_cell.row_id, |meta| {
+                    meta.update_is_document_empty(false);
+                  })
+                  .await;
               }
             }
           }
@@ -599,17 +596,17 @@ impl NotionPage {
 
         let mut row_document_ids = vec![];
         for row_document in content.row_documents {
-          if let Ok((document, resource)) = row_document.page.as_document().await {
-            if let Ok(encoded_collab) = document.encode_collab() {
-              resources.push(resource);
-              let imported_collab = ImportedCollab {
-                object_id: row_document.page.view_id.clone(),
-                collab_type: CollabType::Document,
-                encoded_collab,
-              };
-              imported_collabs.push(imported_collab);
-              row_document_ids.push(row_document.page.view_id.clone())
-            }
+          if let Ok((document, resource)) = row_document.page.as_document().await
+            && let Ok(encoded_collab) = document.encode_collab()
+          {
+            resources.push(resource);
+            let imported_collab = ImportedCollab {
+              object_id: row_document.page.view_id.clone(),
+              collab_type: CollabType::Document,
+              encoded_collab,
+            };
+            imported_collabs.push(imported_collab);
+            row_document_ids.push(row_document.page.view_id.clone())
           }
 
           for child in row_document.page.children {
