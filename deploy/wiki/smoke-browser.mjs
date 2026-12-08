@@ -91,7 +91,49 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, credentials },
   }
 }
 
-export async function verifyEditorInBrowser({ savedText, verifySaved, ...browser }) {
+async function browserCanReadAttachment(session, asset) {
+  return session('POST', '/execute/async', {
+    script: `const [path, done] = arguments;
+      fetch(path, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
+        .then(response => done(response.ok && response.headers.get('content-type') === 'image/jpeg'))
+        .catch(() => done(false));`,
+    args: [asset],
+  });
+}
+
+async function verifyCallbackReturn({ session, find, documentUrl, browser, asset }) {
+  assert.equal(await browserCanReadAttachment(session, asset), false, 'A prior attachment session survived sign-out');
+  const issued = await fetch(new URL('/gotrue/token?grant_type=password', browser.origin), {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(browser.credentials), redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  assert.equal(issued.status, 200, 'GoTrue did not issue the dedicated callback fixture');
+  const grant = await issued.json();
+  assert.ok(grant.access_token && grant.refresh_token && grant.user?.id, 'Incomplete callback fixture');
+
+  // A real OAuth click saves the local destination before leaving for the provider.
+  await session('POST', '/execute/sync', {
+    script: 'localStorage.setItem("redirectTo", arguments[0]);', args: [documentUrl.href],
+  });
+  const callback = new URL('/auth/callback', browser.origin);
+  callback.hash = new URLSearchParams({
+    access_token: grant.access_token, refresh_token: grant.refresh_token,
+    token_type: 'bearer', expires_in: String(grant.expires_in),
+  }).toString();
+  await session('POST', '/url', { url: callback.href });
+  await find(`#editor-${browser.viewId}[contenteditable="true"]`);
+  // Assertions never print the current URL or a token-bearing response.
+  assert.ok(await session('POST', '/execute/sync', {
+    script: `const token = JSON.parse(localStorage.getItem('token') || 'null');
+      return location.href === arguments[0] && localStorage.getItem('redirectTo') === null &&
+        token?.user?.id === arguments[1] && Boolean(token.access_token && token.refresh_token) &&
+        token.expires_at > Date.now() / 1000;`,
+    args: [documentUrl.href, grant.user.id],
+  }), 'The callback did not return to the saved document with a refreshed session');
+  assert.equal(await browserCanReadAttachment(session, asset), true, 'The callback session could not read the protected attachment');
+}
+
+export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...browser }) {
   await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
     const { viewId } = browser;
     const editor = await find(`#editor-${viewId}[contenteditable="true"]`);
@@ -132,6 +174,7 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, ...browser
     });
     assert.equal(expired.status, 400, 'The signed-out browser could still refresh');
     assert.equal((await expired.json()).error, 'invalid_grant');
+    await verifyCallbackReturn({ session, find, documentUrl, browser, asset });
   });
 }
 

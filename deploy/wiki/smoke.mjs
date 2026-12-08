@@ -336,6 +336,7 @@ assert.ok(JSON.stringify(savedContent.collab).includes(editorText), 'The saved p
 if (process.env.WIKI_BROWSER_SMOKE === '1') {
   await verifyEditorInBrowser({
     origin,
+    asset,
     workspaceId: blogId,
     viewId: editorPage.view_id,
     credentials: otherCredentials,
@@ -349,7 +350,7 @@ if (process.env.WIKI_BROWSER_SMOKE === '1') {
       return false;
     },
   });
-  console.log('Browser password sign-in and persisted editor input verified');
+  console.log('Browser password sign-in, saved editing, logout, and OAuth callback return verified');
 }
 
 const privateSpace = await appData(`/api/workspace/${blogId}/space`, json('POST', {
