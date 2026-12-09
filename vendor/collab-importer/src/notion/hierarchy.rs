@@ -76,6 +76,24 @@ fn is_full_csv(path: &Path) -> bool {
 }
 
 impl Source {
+  pub(super) fn links_to_sibling(&self, path: &Path, target: &Path) -> bool {
+    let Some(parent) = path.parent() else {
+      return false;
+    };
+    target.parent() == Some(parent)
+      && self.links.iter().any(|link| {
+        let encoded = link.split(['#', '?']).next().unwrap_or("");
+        let Ok(relative) = percent_decode_str(encoded).decode_utf8() else {
+          return false;
+        };
+        let relative = Path::new(relative.as_ref());
+        relative
+          .components()
+          .all(|c| matches!(c, Component::CurDir | Component::Normal(_)))
+          && parent.join(relative) == target
+      })
+  }
+
   fn read(path: &Path, root: &Path, workspace: &str) -> Result<Self> {
     let (name, id) = name_and_id_from_path(path)?;
     let mut heading = None;
@@ -492,6 +510,18 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
       wrappers.insert(id, p);
     }
   }
+  // A row can itself contain a full database. Row documents live on native
+  // records, so the nested database is shown beneath the outer table in the
+  // folder and the row's own Markdown links directly to its nested view.
+  let nested_tables: HashMap<_, _> = tables
+    .keys()
+    .filter_map(|table| {
+      let wrapper = wrappers.get(sources[table].id.as_deref()?)?;
+      db_of_row
+        .contains_key(*wrapper)
+        .then(|| ((**wrapper).clone(), table.clone()))
+    })
+    .collect();
   let mut parents = BTreeMap::new();
   let mut pages = BTreeMap::new();
   for (p, s) in &sources {
@@ -532,7 +562,10 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
       && let Some(wrapper) = s.id.as_deref().and_then(|id| wrappers.get(id))
       && wrapper.parent() == p.parent()
     {
-      parents.insert(p.clone(), (*wrapper).clone());
+      parents.insert(
+        p.clone(),
+        db_of_row.get(*wrapper).unwrap_or(*wrapper).clone(),
+      );
       continue;
     }
     let mut child = p.clone();
@@ -541,7 +574,11 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
         break;
       }
       if let Some(o) = owner.get(&dir) {
-        parents.insert(child, db_of_row.get(o).unwrap_or(o).clone());
+        let parent = nested_tables
+          .get(o)
+          .or_else(|| db_of_row.get(o))
+          .unwrap_or(o);
+        parents.insert(child, parent.clone());
         break;
       }
       parents.insert(child, dir.clone());

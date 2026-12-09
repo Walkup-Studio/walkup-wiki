@@ -133,10 +133,15 @@ pub(super) fn match_documents(
             anyhow::bail!("Row identity manifest contradicts a discriminating row property");
           }
         }
-        ensure!(
-          !database_ids.contains(&id),
-          "A database landing page cannot be used as a row document"
-        );
+        if database_ids.contains(&id) {
+          let nested = *by_id
+            .get(&(id.as_str(), Some(std::ffi::OsStr::new("csv"))))
+            .context("Missing nested row database")?;
+          ensure!(
+            nested != path && sources[doc].links_to_sibling(doc, nested),
+            "Nested row database requires an exact source link to its sibling CSV"
+          );
+        }
         assignments.insert((path.clone(), i), doc.clone());
       }
     }
