@@ -83,15 +83,20 @@ jobs:
     needs: setup
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         include:
           - test_service: "appflowy_cloud"
+            premium: true
             test_cmd: "--workspace --exclude appflowy-ai-client --features ai-test-enabled"
           - test_service: "appflowy_cloud_new_sync"
+            premium: true
             test_cmd: "--features sync-v2 --test main collab"
           - test_service: "appflowy_worker"
+            premium: false
             test_cmd: "-p appflowy-worker"
           - test_service: "admin_frontend"
+            premium: false
             test_cmd: "-p admin_frontend"
     steps:
       - uses: actions/checkout@v4
@@ -143,6 +148,8 @@ jobs:
         run: sed -i 's/http:\/\/127\.0\.0\.1:8000/http:\/\/127.0.0.1/g' nginx/nginx.conf
 
       - name: Log in to Docker Hub
+        # Only the premium AI image needs credentials.
+        if: matrix.premium
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
@@ -154,7 +161,13 @@ jobs:
           export APPFLOWY_CLOUD_VERSION=latest
           export APPFLOWY_ADMIN_FRONTEND_VERSION=latest
           export APPFLOWY_AI_VERSION=${{ env.APPFLOWY_AI_VERSION }}
-          docker compose -f docker-compose-ci.yml up -d
+          if [[ "${{ matrix.premium }}" == "true" ]]; then
+            docker compose -f docker-compose-ci.yml up --no-build -d
+          else
+            # Worker and admin tests need the database, cache, storage and auth stack, not the AI service.
+            docker compose -f docker-compose-ci.yml up --no-build -d \
+              nginx postgres redis minio gotrue appflowy_cloud appflowy_worker admin_frontend
+          fi
           docker ps -a
 
       - name: Wait for services to be ready
@@ -179,6 +192,6 @@ jobs:
           docker compose -f docker-compose-ci.yml logs
 
       - name: AI Logs
-        if: failure()
+        if: failure() && matrix.premium
         run: |
           docker logs appflowy-cloud-ai-1
