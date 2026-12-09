@@ -400,3 +400,79 @@ fn equal_table_names_keep_distinct_row_documents_and_nested_pages() {
     assert_eq!(discover(root, "", "w").is_ok(), ok);
   }
 }
+
+#[tokio::test]
+async fn verified_row_can_open_its_own_nested_database() {
+  let tmp = tempfile::tempdir().unwrap();
+  let root = tmp.path();
+  fs::create_dir_all(root.join("Outer/Nested")).unwrap();
+  let outer_csv = b"Name\nNested\n";
+  fs::write(root.join(format!("Outer {DB}_all.csv")), outer_csv).unwrap();
+  let note = root.join("Outer").join(format!("Nested {DOC_A}.md"));
+  fs::write(
+    root.join("Outer").join(format!("Nested {DOC_A}_all.csv")),
+    "Name\nOne\n",
+  )
+  .unwrap();
+  fs::write(
+    root.join("Outer/Nested").join(format!("One {DOC_B}.md")),
+    "# One\n\nInner row content",
+  )
+  .unwrap();
+  fs::write(root.join("Outer/Nested/Readme.md"), "# Readme\n\nReference").unwrap();
+  add_map(root, json!([DOC_A]), hex::encode(Sha256::digest(outer_csv)));
+  fs::write(
+    &note,
+    format!("# Nested\n\n[Wrong](../Outer%20{DB}_all.csv)"),
+  )
+  .unwrap();
+  assert!(
+    discover(root, "", "w")
+      .unwrap_err()
+      .to_string()
+      .contains("exact source link")
+  );
+  fs::write(
+    &note,
+    format!("# Nested\n\n[Open database](Nested%20{DOC_A}_all.csv)"),
+  )
+  .unwrap();
+  let pages = discover(root, "https://offline.invalid", "w").unwrap();
+  assert_eq!(pages.len(), 1);
+  let outer = &pages[0];
+  let NotionFile::CSV {
+    row_documents: outer_rows,
+    ..
+  } = &outer.notion_file
+  else {
+    panic!()
+  };
+  assert_eq!(outer_rows.len(), 1);
+  assert_eq!(outer.children.len(), 1);
+  let inner = &outer.children[0];
+  let row = &outer_rows[0].page;
+  assert_eq!(row.notion_id.as_deref(), Some(DOC_A));
+  assert_eq!(inner.notion_id, row.notion_id);
+  assert_ne!(row.view_id, inner.view_id);
+  let (doc, _) = row.as_document().await.unwrap();
+  let data = doc.get_document_data().unwrap();
+  assert!(
+    data
+      .meta
+      .text_map
+      .unwrap()
+      .values()
+      .any(|text| text.contains(&inner.view_id))
+  );
+  let NotionFile::CSV {
+    row_documents: inner_rows,
+    ..
+  } = &inner.notion_file
+  else {
+    panic!()
+  };
+  assert_eq!(inner_rows.len(), 1);
+  assert_eq!(inner_rows[0].page.notion_id.as_deref(), Some(DOC_B));
+  assert_eq!(inner.children.len(), 1);
+  assert_eq!(inner.children[0].notion_name, "Readme");
+}
