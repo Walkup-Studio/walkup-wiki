@@ -1,16 +1,3 @@
-diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
-index a209e1d14d95be7d5007d8c8a06878409d004d0e..cafe5da815e4a2c3460ebf774d8d45650a206239 100644
---- a/src/application/services/js-services/http/http_api.ts
-+++ b/src/application/services/js-services/http/http_api.ts
-@@ -350,7 +350,7 @@ export async function getUserWorkspaceInfo(): Promise<{
-       visiting_workspace: AFWorkspace;
-       workspaces: AFWorkspace[];
-     };
--  }>(url);
-+  }>(url, { timeout: 10000 });
-
-   const data = response?.data;
-
 diff --git a/src/application/session/token.ts b/src/application/session/token.ts
 index dd08f1c5f26c83473f3d693df0a17bb924ef068a..043f9dda180b41275e3003e75aec74a121a582af 100644
 --- a/src/application/session/token.ts
@@ -25,7 +12,7 @@ index dd08f1c5f26c83473f3d693df0a17bb924ef068a..043f9dda180b41275e3003e75aec74a1
        return request();
      })
 diff --git a/src/components/app/layers/AppAuthLayer.tsx b/src/components/app/layers/AppAuthLayer.tsx
-index 8be8a461a0549cbde3a6a0313ef7569419f6ac0a..d0a77f63170ce2101aae43fc2743bfe8700bdf13 100644
+index 8be8a461a0549cbde3a6a0313ef7569419f6ac0a..f9c083b5442be6e21789fb30e974b0ce9eb46e03 100644
 --- a/src/components/app/layers/AppAuthLayer.tsx
 +++ b/src/components/app/layers/AppAuthLayer.tsx
 @@ -8,6 +8,7 @@ import { UserWorkspaceInfo } from '@/application/types';
@@ -36,7 +23,21 @@ index 8be8a461a0549cbde3a6a0313ef7569419f6ac0a..d0a77f63170ce2101aae43fc2743bfe8
 
  interface AppAuthLayerProps {
    children: React.ReactNode;
-@@ -77,14 +78,16 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+@@ -49,9 +50,12 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+
+   // Load user workspace information
+   const loadUserWorkspaceInfo = useCallback(async () => {
++    const userId = getTokenParsed()?.user?.id;
+     if (!service) return;
+     try {
+-      const res = await service?.getUserWorkspaceInfo();
++      const res = await service.getUserWorkspaceInfo();
++      const activeToken = getTokenParsed();
++      if (!activeToken || activeToken.user?.id !== userId) return;
+
+       setUserWorkspaceInfo(res);
+       return res;
+@@ -77,14 +81,16 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
      [navigate, service, userWorkspaceInfo, loadUserWorkspaceInfo]
    );
 
@@ -57,7 +58,7 @@ index 8be8a461a0549cbde3a6a0313ef7569419f6ac0a..d0a77f63170ce2101aae43fc2743bfe8
      }
      if (attempt !== attachmentAttempt.current) return;
 
-@@ -147,7 +150,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+@@ -147,7 +153,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
        </div>
      );
    }
@@ -158,3 +159,24 @@ index 0000000000000000000000000000000000000000..f4f7b825e73a2debb7c43cbdd0285482
 +  await act(async () => finishWorkspaceRequest());
 +  expect(await screen.findByText('Saved wiki page')).toBeTruthy();
 +});
+diff --git a/src/components/app/workspaces/WorkspaceList.tsx b/src/components/app/workspaces/WorkspaceList.tsx
+index 143c47c8025615b93f637196b231b1787a66f590..f69f95ffb1a296b66b44619a17cce02b1e3c2dcf 100644
+--- a/src/components/app/workspaces/WorkspaceList.tsx
++++ b/src/components/app/workspaces/WorkspaceList.tsx
+@@ -25,13 +25,14 @@ function WorkspaceList({
+   onLeave?: (workspace: Workspace) => void;
+ }) {
+   const service = useService();
+-  const [workspaces, setWorkspaces] = useState<Workspace[]>(defaultWorkspaces || []);
++  const [fetchedWorkspaces, setFetchedWorkspaces] = useState<Workspace[]>();
++  const workspaces = fetchedWorkspaces ?? defaultWorkspaces ?? [];
+   const fetchWorkspaces = useCallback(async () => {
+     if (!service) return;
+     try {
+       const workspaces = await service.getWorkspaces();
+
+-      setWorkspaces(workspaces);
++      setFetchedWorkspaces(workspaces);
+     } catch (e) {
+       console.error(e);
+     }
