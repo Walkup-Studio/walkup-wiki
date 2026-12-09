@@ -66,8 +66,50 @@ struct CollabGroupState {
   shutdown: CancellationToken,
   last_activity: ArcSwap<Instant>,
   seq_no: AtomicU32,
-  /// The most recent state vector from a redis update.
-  state_vector: RwLock<StateVector>,
+  observed_state: RwLock<ObservedState>,
+}
+
+struct ObservedState {
+  contiguous: StateVector,
+  latest: StateVector,
+}
+
+impl ObservedState {
+  fn new(state_vector: StateVector) -> Self {
+    Self {
+      contiguous: state_vector.clone(),
+      latest: state_vector,
+    }
+  }
+
+  fn advance(&mut self, update: &Update) {
+    let mut insertions = DeleteSet::from(update.insertions(true));
+    insertions.squash();
+    for (&client, blocks) in insertions.iter() {
+      let previous_clock = self.contiguous.get(&client);
+      let mut contiguous_clock = previous_clock;
+      for block in blocks.iter() {
+        self.latest.set_max(client, block.end);
+        if block.start <= contiguous_clock {
+          contiguous_clock = contiguous_clock.max(block.end);
+        }
+      }
+      if contiguous_clock > previous_clock {
+        self.contiguous.set_max(client, contiguous_clock);
+      }
+    }
+  }
+
+  fn known_contiguous(&self) -> Option<&StateVector> {
+    // Replay Redis before comparing client state if we saw an insertion beyond a gap.
+    (self.contiguous == self.latest).then_some(&self.contiguous)
+  }
+
+  fn confirm_materialized(&mut self, state_vector: &StateVector) {
+    if state_vector == &self.latest {
+      self.contiguous = state_vector.clone();
+    }
+  }
 }
 
 impl Drop for CollabGroup {
@@ -114,7 +156,7 @@ impl CollabGroup {
       persister,
       last_activity: ArcSwap::new(Instant::now().into()),
       seq_no: AtomicU32::new(0),
-      state_vector: state_vector.into(),
+      observed_state: ObservedState::new(state_vector).into(),
     });
 
     /*
@@ -212,26 +254,17 @@ impl CollabGroup {
     let sender = update.sender.clone();
     match update.into_update() {
       Ok(update) => {
-        let mut update_sv = StateVector::default();
-        let insertions = update.insertions(true);
-        let del_set = DeleteSet::from(insertions);
-        for (&client, blocks) in del_set.iter() {
-          if blocks.is_empty() {
-            continue;
-          }
-          let upper = blocks.iter().map(|b| b.end).max().unwrap();
-          update_sv.set_max(client, upper);
+        {
+          let mut observed = state.observed_state.write().await;
+          observed.advance(&update);
+          trace!(
+            "receive inbound {}/{} update {:#?}, server state vector: {:#?}",
+            state.object_id,
+            state.collab_type,
+            update,
+            observed.contiguous,
+          );
         }
-
-        trace!(
-          "receive inbound {}/{} update {:#?}, state vector: {:#?}, server state vector: {:#?}",
-          state.object_id,
-          state.collab_type,
-          update,
-          update_sv,
-          state.state_vector.read().await,
-        );
-        state.state_vector.write().await.merge(update_sv);
 
         let seq_num = state.seq_no.fetch_add(1, Ordering::SeqCst) + 1;
         let payload = Message::Sync(SyncMessage::Update(update.encode_v1())).encode_v1();
@@ -358,8 +391,11 @@ impl CollabGroup {
   ) -> Result<Vec<u8>, RealtimeError> {
     {
       // first check if we need to send any updates
-      let collab_sv = self.state.state_vector.read().await;
-      if *collab_sv <= state_vector {
+      let observed = self.state.observed_state.read().await;
+      if observed
+        .known_contiguous()
+        .is_some_and(|current| current <= &state_vector)
+      {
         return Ok(vec![]);
       }
     }
@@ -674,7 +710,8 @@ impl CollabGroup {
     state: &CollabGroupState,
     client_sv: &StateVector,
   ) -> Result<Option<Vec<u8>>, RTProtocolError> {
-    if let Ok(sv) = state.state_vector.try_read() {
+    if let Ok(observed) = state.observed_state.try_read() {
+      let sv = &observed.contiguous;
       trace!(
         "Sync step1: {}/{} server state vector: {:#?}, client state vector: {:#?}",
         state.object_id,
@@ -684,7 +721,10 @@ impl CollabGroup {
       );
       // we optimistically try to obtain state vector lock for a fast track:
       // if we remote sv is up-to-date with current one, we don't need to do anything
-      match sv.partial_cmp(client_sv) {
+      match observed
+        .known_contiguous()
+        .and_then(|sv| sv.partial_cmp(client_sv))
+      {
         Some(std::cmp::Ordering::Equal) => {
           trace!(
             "Sync step1: {}/{} client and server are synced, no need to send anything",
@@ -726,7 +766,15 @@ impl CollabGroup {
     let tx = snapshot.collab.transact();
     let doc_state = tx.encode_diff_v1(client_sv);
     let local_sv = tx.state_vector();
+    let complete = tx.store().pending_update().is_none() && tx.store().pending_ds().is_none();
     drop(tx);
+    if complete {
+      state
+        .observed_state
+        .write()
+        .await
+        .confirm_materialized(&local_sv);
+    }
 
     // Retrieve the latest document state from the client after they return online from offline editing.
     tracing::trace!("sending missing data to client ({} bytes)", doc_state.len());
@@ -765,7 +813,8 @@ impl CollabGroup {
       .observe(start.elapsed().as_millis() as f64);
 
     let (should_apply_update, missing_updates) = {
-      let current_sv = state.state_vector.read().await;
+      let observed = state.observed_state.read().await;
+      let current_sv = &observed.contiguous;
       let update_sv = decoded_update.state_vector_lower();
       trace!(
         "Sync step2: {}/{} new update: {:#?}, state vector: {:#?}, server state vector: {:#?}",
@@ -792,7 +841,7 @@ impl CollabGroup {
           )
         },
         Some(std::cmp::Ordering::Less) => {
-          if !decoded_update.extends(&current_sv) {
+          if !decoded_update.extends(current_sv) {
             // server is behind client, but the update doesn't extend current server state
             // which means that we must have missed some updates, that must be integrated
             // before current update can be fully applied
@@ -1285,4 +1334,49 @@ pub struct CollabSnapshot {
   pub collab: Collab,
   pub rid: Rid,
   pub applied_messages: Vec<MessageId>,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use yrs::{Doc, Text, Transact};
+
+  #[test]
+  fn observed_state_does_not_claim_a_missing_edit() {
+    let client = 42;
+    let doc = Doc::with_client_id(client);
+    let text = doc.get_or_insert_text("text-id");
+    let first = {
+      let mut tx = doc.transact_mut();
+      text.insert(&mut tx, 0, "first");
+      Update::decode_v1(&tx.encode_update_v1()).unwrap()
+    };
+    let second = {
+      let mut tx = doc.transact_mut();
+      text.insert(&mut tx, 5, "second");
+      Update::decode_v1(&tx.encode_update_v1()).unwrap()
+    };
+
+    let mut observed = ObservedState::new(StateVector::default());
+    observed.advance(&second);
+    assert_eq!(
+      observed.contiguous.get(&client),
+      0,
+      "the first edit is missing"
+    );
+    assert!(observed.known_contiguous().is_none());
+
+    observed.advance(&first);
+    assert_eq!(observed.contiguous.get(&client), 5);
+    assert!(
+      observed.known_contiguous().is_none(),
+      "the later Redis update still needs replay"
+    );
+
+    observed.confirm_materialized(&StateVector::default());
+    assert!(observed.known_contiguous().is_none());
+    let materialized = doc.transact().state_vector();
+    observed.confirm_materialized(&materialized);
+    assert_eq!(observed.known_contiguous(), Some(&materialized));
+  }
 }
