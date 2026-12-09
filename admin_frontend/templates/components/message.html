@@ -1,44 +1,34 @@
-<div id="message"></div>
+<div id="message" role="status" aria-live="polite"></div>
 
 <script>
-  function displayMessage(message, afColor) {
-    var top_message_box = document.createElement("div");
-    top_message_box.className = "message";
-    top_message_box.innerHTML = message;
-    top_message_box.style.display = "block";
-    top_message_box.style.backgroundColor = afColor;
-    document.body.appendChild(top_message_box);
-    top_message_box.classList.add("slideIn");
+  function displayMessage(message, kind) {
+    const box = document.createElement("div");
+    box.className = "message " + (kind || "");
+    box.setAttribute("role", kind === "fail" ? "alert" : "status");
+    box.innerHTML = message;
+    box.style.display = "block";
+    document.body.appendChild(box);
+    box.classList.add("slideIn");
     setTimeout(function () {
-      top_message_box.remove();
-    }, 2500);
-  }
-
-  // e.g. color_name: "--af-red"
-  function getAfColor(color_name) {
-    const rootStyle = getComputedStyle(document.documentElement);
-    return rootStyle.getPropertyValue(color_name).trim();
+      box.remove();
+    }, kind === "fail" ? 4000 : 2500);
   }
 
   function displayHttpStatusAndPayload(response) {
     response.text().then((text) => {
-      displayFail(`
-      <b>${response.status}: ${response.statusText}</b>
-      <br>${text}`);
+      displayFail(`<b>${response.status} ${response.statusText}</b>${text}`);
     });
   }
 
   function displayHttpFail(statusCode, statusText, responseText) {
-    displayFail(`
-      <b>${statusCode}: ${statusText}</b>
-      <br>${responseText}`);
+    displayFail(`<b>${statusCode} ${statusText}</b>${responseText}`);
   }
 
   function displaySuccess(message) {
-    displayMessage(message, getAfColor("--af-dark-cyan"));
+    displayMessage(message, "success");
   }
 
   function displayFail(message) {
-    displayMessage(message, getAfColor("--af-dark-red"));
+    displayMessage(message, "fail");
   }
 </script>

@@ -1,58 +1,70 @@
-<div id="sidebar">
-  <div
+<nav class="navigation" aria-label="Main">
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../web/components/user/navigate"
     data-section="navigate"
+    data-heading="Wiki"
+    aria-current="page"
   >
-    Navigate
-  </div>
-  <div
+    Overview
+  </button>
+  <button
+    type="button"
+    class="sidebar-item"
+    hx-target="#sidebar-content"
+    hx-get="../web/components/user/user"
+    data-section="account"
+    data-heading="Account"
+  >
+    Account
+  </button>
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../web/components/user/change-password"
     data-section="change-password"
+    data-heading="Password"
   >
-    Change Password
-  </div>
-  <div
+    Password
+  </button>
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../web/components/user/invite"
     data-section="invite"
+    data-heading="Sharing"
   >
-    Invite
-  </div>
-  <div
+    Sharing
+  </button>
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../web/components/user/user-usage"
     data-section="user-usage"
+    data-heading="Usage"
   >
-    User Usage
-  </div>
-  <div
+    Usage
+  </button>
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../web/components/user/workspace-usage"
     data-section="workspace-usage"
+    data-heading="Workspaces"
   >
-    Workspace Usage
-  </div>
-</div>
+    Workspaces
+  </button>
+  <span class="index">Internal / Wiki</span>
+  {% if is_admin %}
+  <a href="../web/admin/home">Admin</a>
+  {% endif %}
+  <button type="button" id="logoutBtn" hx-post="../web-api/logout">Sign out</button>
+</nav>
 
-<script>
-  document.addEventListener("DOMContentLoaded", (event) => {
-    const frag = window.location.href.split("#");
-    if (frag.length > 1) {
-      const section = frag[1];
-      const sidebarItems = document.querySelectorAll(".sidebar-item");
-
-      sidebarItems.forEach((item) => {
-        if (item.getAttribute("data-section") === section) {
-          item.click();
-        }
-      });
-    }
-  });
-</script>
+{% include "components/navigation_script.html" %}

@@ -1,20 +1,26 @@
-<div>
-  <table class="red-table table">
-    <thead>
-      <tr>
-        <th>Workspace Name</th>
-        <th>Members</th>
-        <th>Document Storage</th>
-        <th>Object Storage</th>
-      </tr>
-    </thead>
-
-    {% for workspace_usage in workspace_usages %}
-      <tr>
-        <td> {{ workspace_usage.name|escape }} </td>
-        <td> {{ workspace_usage.member_count|escape }} </td>
-        <td> {{ workspace_usage.total_doc_size|escape }} </td>
-        <td> {{ workspace_usage.total_blob_size|escape }} </td>
-      </tr>
-    {% endfor %}
-</div>
+<section class="section">
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Workspace</th>
+          <th class="num">Members</th>
+          <th class="num">Documents</th>
+          <th class="num">Files</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for workspace_usage in workspace_usages %}
+        <tr>
+          <td>{{ workspace_usage.name|escape }}</td>
+          <td class="num">{{ workspace_usage.member_count|escape }}</td>
+          <td class="num">{{ workspace_usage.total_doc_size|escape }}</td>
+          <td class="num">{{ workspace_usage.total_blob_size|escape }}</td>
+        </tr>
+        {% else %}
+        <tr class="empty"><td colspan="4">No workspaces yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

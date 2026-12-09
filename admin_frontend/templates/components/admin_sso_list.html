@@ -1,35 +1,41 @@
 <div id="sso-list">
-  <table>
-    <tr>
-      <th>Entity ID</th>
-      <th>Created At</th>
-      <th>Actions</th>
-    </tr>
-
-    {% for sso_provider in sso_providers %}
-    <tr>
-      <td>{{ sso_provider.saml.entity_id|escape }}</td>
-      <td>{{ sso_provider.created_at|escape }}</td>
-
-      <td>
-        <button
-          class="button cyan"
-          hx-target="#sso-list"
-          hx-get="../../web/components/admin/sso/{{ sso_provider.id|escape }}"
-        >
-          More Info
-        </button>
-        <button
-          class="deleteUserBtn button red"
-          hx-delete="../../web-api/admin/sso/{{ sso_provider.id|escape }}"
-          hx-confirm="Are you sure?"
-          hx-target="closest tr"
-          hx-swap="delete"
-        >
-          Delete
-        </button>
-      </td>
-    </tr>
-    {% endfor %}
-  </table>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Entity ID</th>
+          <th>Created</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sso_provider in sso_providers %}
+        <tr>
+          <td>{{ sso_provider.saml.entity_id|escape }}</td>
+          <td class="muted">{{ sso_provider.created_at|escape }}</td>
+          <td class="actions-cell">
+            <button
+              class="button"
+              hx-target="#sso-list"
+              hx-get="../../web/components/admin/sso/{{ sso_provider.id|escape }}"
+            >
+              Details
+            </button>
+            <button
+              class="deleteUserBtn button danger"
+              hx-delete="../../web-api/admin/sso/{{ sso_provider.id|escape }}"
+              hx-confirm="Delete this SSO provider? This cannot be undone."
+              hx-target="closest tr"
+              hx-swap="delete"
+            >
+              Delete
+            </button>
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty"><td colspan="3">No SSO providers configured.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>

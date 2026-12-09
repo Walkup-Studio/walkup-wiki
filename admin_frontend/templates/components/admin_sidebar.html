@@ -1,39 +1,58 @@
-<div class="sidebar"></div>
-
-<div id="sidebar">
-  <div
+<nav class="navigation" aria-label="Administration">
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../../web/components/admin/navigate"
+    data-section="services"
+    data-heading="Administration"
+    aria-current="page"
   >
-    Navigate
-  </div>
-  <div
+    Services
+  </button>
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../../web/components/admin/users"
+    data-section="users"
+    data-heading="Users"
   >
-    List Users
-  </div>
-  <div
+    Users
+  </button>
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../../web/components/admin/users/create"
+    data-section="create-user"
+    data-heading="New user"
   >
-    Create User
-  </div>
-  <div
+    New user
+  </button>
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../../web/components/admin/sso"
+    data-section="sso"
+    data-heading="Single sign-on"
   >
-    List SSO
-  </div>
-  <div
+    SSO
+  </button>
+  <button
+    type="button"
     class="sidebar-item"
     hx-target="#sidebar-content"
     hx-get="../../web/components/admin/sso/create"
+    data-section="create-sso"
+    data-heading="New SSO provider"
   >
-    Create SSO
-  </div>
-</div>
+    New SSO
+  </button>
+  <span class="index">Internal / Wiki Admin</span>
+  <a href="{{ path_prefix }}/web/home">Wiki</a>
+  <button type="button" id="logoutBtn" hx-post="../../web-api/logout">Sign out</button>
+</nav>
+
+{% include "components/navigation_script.html" %}

@@ -1,10 +1,13 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/png" sizes="512x512" href="{{ path_prefix }}/assets/favicon.png" />
+    <link rel="apple-touch-icon" href="{{ path_prefix }}/assets/favicon.png" />
     <link href="{{ path_prefix }}/assets/base.css" rel="stylesheet" />
-    <link href="{{ path_prefix }}/assets/message.css" rel="stylesheet" />
-    <title>{% block title %}{{ title|escape }}{% endblock %}</title>
+    <title>{% block title %}Wiki{% endblock %} | Walkup Studio</title>
     <script
       src="https://unpkg.com/htmx.org@1.9.6"
       integrity="sha384-FhXw7b6AlE/jyjlZH5iHa/tTe9EpJ1Y55RjcgPbjeWMskSxZt1v9qkxLJWNJaGni"
@@ -16,45 +19,54 @@
     <!-- prettier-ignore -->
     {% include "components/message.html" %}
 
+    <header class="masthead">
+      <a class="wordmark" href="{{ path_prefix }}/web/home" aria-label="Walkup Studio">
+        <img src="{{ path_prefix }}/assets/walkup-studio.svg" width="184" height="22" alt="Walkup Studio" />
+      </a>
+      <div class="meta">{% block meta %}Wiki<br />Staff access{% endblock %}</div>
+    </header>
+
     <div id="content">{% block content %}{% endblock %}</div>
+
+    <footer class="footer">
+      <span>Walkup Studio / Wiki</span>
+      <p>Studio knowledge base and workspaces.</p>
+      {% block footer_actions %}<span></span>{% endblock %}
+    </footer>
 
     <!-- place for htmx result that are not updating document -->
     <!-- hx-target="#none" -->
     <div id="none" style="display: none"></div>
+
+    <script>
+      function findButton(event) {
+        const button = event.target.querySelector(".button");
+        return button || event.target.closest(".button");
+      }
+
+      document.body.addEventListener("htmx:beforeRequest", function (event) {
+        const button = findButton(event);
+        if (button) {
+          button.classList.add("loading-button");
+          button.disabled = true;
+        }
+      });
+
+      document.body.addEventListener("htmx:afterRequest", function (event) {
+        const button = findButton(event);
+        if (button) {
+          button.classList.remove("loading-button");
+          button.disabled = false;
+        }
+
+        const detail = event.detail;
+        if (detail.failed) {
+          const xhr = detail.xhr;
+          displayHttpFail(xhr.status, xhr.statusText, xhr.responseText);
+        } else if (detail.target.id === "none") {
+          displaySuccess(JSON.parse(detail.xhr.responseText).message);
+        }
+      });
+    </script>
   </body>
 </html>
-
-<script>
-  function findButton(event) {
-    let button = event.target.querySelector(".button");
-    if (button) {
-      return button;
-    } else {
-      return event.target.closest(".button");
-    }
-  }
-
-  document.body.addEventListener("htmx:beforeRequest", function (event) {
-    const closeButton = findButton(event);
-    if (closeButton) {
-      closeButton.classList.add("loading-button");
-      closeButton.disabled = true;
-    }
-  });
-
-  document.body.addEventListener("htmx:afterRequest", function (event) {
-    const closeButton = findButton(event);
-    if (closeButton) {
-      closeButton.classList.remove("loading-button");
-      closeButton.disabled = false;
-    }
-
-    const detail = event.detail;
-    if (detail.failed) {
-      const xhr = detail.xhr;
-      displayHttpFail(xhr.status, xhr.statusText, xhr.responseText);
-    } else if (detail.target.id === "none") {
-      displaySuccess(JSON.parse(detail.xhr.responseText).message);
-    }
-  });
-</script>

@@ -2,7 +2,23 @@
 <html>
   <head>
     <meta charset="utf-8">
-    <title>AppFlowy</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Opening Wiki | Walkup Studio</title>
+    <style>
+      :root{color-scheme:light;--paper:#fff;--ink:#000;--muted:#626262}
+      @media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#141414;--ink:#f5f5f5;--muted:#b3b3b3}}
+      body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);font:13px/1.5 Arial,Helvetica,sans-serif}
+      header{min-height:76px;padding:24px 32px;border-bottom:1px solid var(--ink);display:flex;align-items:center;justify-content:space-between;font:11px/1.5 "SFMono-Regular","SF Mono",Consolas,monospace}
+      header strong{font:normal 22px/1 "Times New Roman",Times,serif;letter-spacing:-.3px}
+      main{flex:1;max-width:1360px;width:100%;margin:0 auto;padding:48px 32px}
+      h1{font:normal 72px/1 "Times New Roman",Times,serif;letter-spacing:-2px;margin:0 0 32px}
+      p{max-width:520px;margin:0 0 16px;padding-top:16px;border-top:1px solid var(--ink)}
+      p+p{border-top-color:var(--muted)}
+      a{color:inherit;text-underline-offset:3px}
+      footer{min-height:44px;padding:0 32px;border-top:1px solid var(--ink);display:flex;align-items:center;font:9px/1.4 "SFMono-Regular","SF Mono",Consolas,monospace}
+      @media(max-width:700px){header,main,footer{padding-left:20px;padding-right:20px}h1{font-size:44px;letter-spacing:-1px}}
+    </style>
   </head>
   <body>
     <script>
@@ -118,8 +134,12 @@
       });
     </script>
 
-    <h1>Opening AppFlowy</h1>
-    <p>If AppFlowy does not open, you can click <a id="open-appflowy" href="#">here</a> to launch the app.</p>
-    <p>If AppFlowy is not installed, you can <a id="download-link" href="#">download AppFlowy manually</a>.</p>
+    <header><strong>Walkup Studio</strong><span>Wiki</span></header>
+    <main>
+      <h1>Opening the wiki.</h1>
+      <p>If the app does not open, <a id="open-appflowy" href="#">launch it here</a>.</p>
+      <p>Not installed yet? <a id="download-link" href="#">Download the app</a>.</p>
+    </main>
+    <footer>Walkup Studio / Wiki</footer>
   </body>
 </html>
