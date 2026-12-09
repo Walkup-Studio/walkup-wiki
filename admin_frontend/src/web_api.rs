@@ -127,14 +127,26 @@ async fn open_app_handler(
   Ok(htmx_redirect(&app_sign_in_url).into_response())
 }
 
-/// Delete the user account and all associated data.
+/// Delete the user account and all associated data, end the session and
+/// send the browser to the sign-in page.
 async fn delete_account_handler(
-  state: State<AppState>,
+  State(state): State<AppState>,
   session: UserSession,
+  jar: CookieJar,
 ) -> Result<axum::response::Response, WebApiError<'static>> {
   delete_current_user(&session.token.access_token, &state.appflowy_cloud_url).await?;
+  state
+    .session_store
+    .del_user_session(&session.session_id)
+    .await?;
   let redirect_url = state.prepend_with_path_prefix("/web/login");
-  Ok(Redirect::to(&redirect_url).into_response())
+  Ok(
+    (
+      jar.remove(Cookie::from("session_id")),
+      htmx_redirect(&redirect_url),
+    )
+      .into_response(),
+  )
 }
 
 // Invite another user, this will trigger email sending

@@ -1,112 +1,137 @@
-<div id="invite-user">
-  <section class="section">
-    <h2 class="panel-title">Invite someone to the wiki</h2>
-    <form class="form" hx-post="../web-api/invite" hx-target="#none">
-      <div class="field">
-        <label for="invite-email">Email</label>
+<div class="pg">
+  <div class="eb">Settings</div>
+  <h1 class="ttl" tabindex="-1">Invite people</h1>
+  <p class="pd">
+    Add colleagues to workspaces you own. They sign in with their Walkup Studio Google account.
+  </p>
+
+  <section class="sec" aria-labelledby="invite-send">
+    <div class="sech">
+      <h2 id="invite-send">Invite to a workspace</h2>
+      {% if owned.len() == 1 %}
+      {% if let Some(only) = owned.first() %}<span class="nt">To {{ only.workspace.name }}</span>{% endif %}
+      {% endif %}
+    </div>
+    {% if let Some(first) = owned.first() %}
+    <form
+      class="form"
+      hx-post="{{ path_prefix }}/web-api/workspace/{{ first.workspace.id }}/invite"
+      {% if owned.len() > 1 %}data-path-template="{{ path_prefix }}/web-api/workspace/{id}/invite"{% endif %}
+      hx-swap="none"
+      data-done="Invitation sent."
+      data-reset
+    >
+      <div class="fl">
+        <label class="flab" for="invite-email">Email</label>
         <input
-          class="input"
+          class="input h40"
           type="email"
           id="invite-email"
           name="email"
-          placeholder="name@example.com"
+          placeholder="name@walkup.studio"
+          autocomplete="off"
           required
         />
       </div>
-      <div class="form-actions">
-        <button class="button primary" type="submit">Send invite</button>
+      {% if owned.len() > 1 %}
+      <div class="fl sm">
+        <label class="flab" for="invite-workspace">Workspace</label>
+        <select class="input h40" id="invite-workspace" name="workspace">
+          {% for item in owned %}
+          <option value="{{ item.workspace.id }}">{{ item.workspace.name }}</option>
+          {% endfor %}
+        </select>
       </div>
+      {% endif %}
+      <button class="btn pr h40" type="submit">Send invite</button>
     </form>
+    <p class="hint">
+      The wiki doesn't email them. They'll find the invitation here, under Invite people, the next
+      time they sign in.
+    </p>
+    {% else %}
+    <p class="empty">
+      You don't own a workspace, so there's nobody you can invite yet. Ask a workspace's owner.
+    </p>
+    {% endif %}
   </section>
 
-  <section class="section">
-    <h2 class="panel-title">Workspaces shared with you</h2>
-    <div
-      hx-get="../web/components/user/shared-workspaces"
-      hx-trigger="workspaceInvitationAccepted from:body"
-      hx-swap="innerHTML"
-    >
-      {% include "shared_workspaces.html" %}
+  {% for item in owned %}
+  <section class="sec" aria-label="People in {{ item.workspace.name }}">
+    <div class="sech">
+      <h2>People in {{ item.workspace.name }}</h2>
+      <span class="nt">{{ item.members.len() }}</span>
     </div>
-  </section>
-
-  <section class="section">
-    <h2 class="panel-title">Your workspaces</h2>
-    <div class="table-wrap">
-      <table class="table">
+    <div class="tw">
+      <table class="tbl">
         <thead>
           <tr>
-            <th>Workspace</th>
-            <th>Members</th>
-            <th>Invite</th>
+            <th scope="col">Person</th>
+            <th scope="col">Role</th>
           </tr>
         </thead>
         <tbody>
-          {% for owned_workspace in owned_workspaces %}
+          {% for member in item.members %}
           <tr>
-            <td>{{ owned_workspace.workspace.workspace_name|escape }}</td>
             <td>
-              {% for member in owned_workspace.members %}
-              <span class="muted">{{ member.email|escape }}</span><br />
-              {% endfor %}
+              <span class="cell">
+                <span class="av {{ member.tone }}" aria-hidden="true">{{ member.initials }}</span>
+                <span>
+                  <span class="n">{{ member.name }}</span>
+                  <span class="em">{{ member.email }}</span>
+                </span>
+              </span>
             </td>
-            <td>
-              <form
-                class="inline-form"
-                hx-post="../web-api/workspace/{{ owned_workspace.workspace.workspace_id|escape }}/invite"
-                hx-target="#none"
-              >
-                <input
-                  class="input"
-                  type="email"
-                  name="email"
-                  placeholder="name@example.com"
-                  aria-label="Email to invite to {{ owned_workspace.workspace.workspace_name|escape }}"
-                  required
-                />
-                <button class="button primary" type="submit">Invite</button>
-              </form>
-            </td>
+            <td>{{ member.role }}</td>
           </tr>
-          {% else %}
-          <tr class="empty"><td colspan="3">You don't own any workspaces yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   </section>
+  {% endfor %}
 
-  <section class="section">
-    <h2 class="panel-title">Pending invitations</h2>
-    <div class="table-wrap">
-      <table class="table">
+  <section class="sec" aria-labelledby="invite-waiting">
+    <div class="sech">
+      <h2 id="invite-waiting">Waiting for you</h2>
+      <span class="nt">{{ invitations.len() }}</span>
+    </div>
+    {% if invitations.is_empty() %}
+    <p class="empty">No invitations are waiting for you.</p>
+    {% else %}
+    <div class="tw">
+      <table class="tbl">
         <thead>
           <tr>
-            <th>Workspace</th>
-            <th>From</th>
-            <th></th>
+            <th scope="col">Workspace</th>
+            <th scope="col">From</th>
+            <th scope="col" class="sm-hide">Sent</th>
+            <th scope="col"><span class="vh">Accept</span></th>
           </tr>
         </thead>
         <tbody>
-          {% for pending_workspace_invitation in pending_workspace_invitations %}
-          <tr>
-            <td>{{ pending_workspace_invitation.workspace_name|default("")|escape }}</td>
-            <td>{{ pending_workspace_invitation.inviter_email|default("")|escape }}</td>
-            <td class="actions-cell">
-              <form
-                hx-post="../web-api/invite/{{ pending_workspace_invitation.invite_id|escape }}/accept"
-                hx-target="closest tr"
-                hx-swap="delete"
+          {% for invitation in invitations %}
+          <tr id="inv-{{ invitation.id }}">
+            <td><span class="n">{{ invitation.workspace }}</span></td>
+            <td>{{ invitation.from }}</td>
+            <td class="mono sm-hide">{{ invitation.date }}</td>
+            <td class="r">
+              <button
+                class="btn pr"
+                type="button"
+                hx-post="{{ path_prefix }}/web-api/invite/{{ invitation.id }}/accept"
+                hx-swap="none"
+                data-remove="#inv-{{ invitation.id }}"
+                data-done="You joined {{ invitation.workspace }}."
               >
-                <button class="button primary" type="submit">Accept</button>
-              </form>
+                Accept
+              </button>
             </td>
           </tr>
-          {% else %}
-          <tr class="empty"><td colspan="3">No pending invitations.</td></tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    {% endif %}
   </section>
 </div>

@@ -1,4 +1,3 @@
-mod askama_entities;
 mod config;
 mod error;
 mod ext;
@@ -6,6 +5,7 @@ mod models;
 mod response;
 mod session;
 mod templates;
+mod view;
 mod web_api;
 mod web_app;
 

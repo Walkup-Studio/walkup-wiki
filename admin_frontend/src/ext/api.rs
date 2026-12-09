@@ -4,25 +4,11 @@ use shared_entity::dto::{auth_dto::SignInTokenResponse, workspace_dto::Workspace
 use super::{
   check_response,
   entities::{
-    UserProfile, UserUsageLimit, WorkspaceBlobUsage, WorkspaceDocUsage, WorkspaceMember,
-    WorkspaceUsageLimits,
+    UserProfile, WorkspaceBlobUsage, WorkspaceDocUsage, WorkspaceMember, WorkspaceUsageLimits,
   },
   error::Error,
   from_json_response,
 };
-
-pub async fn get_user_owned_workspaces(
-  access_token: &str,
-  appflowy_cloud_base_url: &str,
-) -> Result<Vec<AFWorkspace>, Error> {
-  let user_profile = get_user_profile(access_token, appflowy_cloud_base_url).await?;
-  let owned_workspaces = get_user_workspaces(access_token, appflowy_cloud_base_url)
-    .await?
-    .into_iter()
-    .filter(|w| w.owner_uid == user_profile.uid)
-    .collect::<Vec<_>>();
-  Ok(owned_workspaces)
-}
 
 pub async fn get_user_workspaces(
   access_token: &str,
@@ -38,58 +24,37 @@ pub async fn get_user_workspaces(
   from_json_response(resp).await
 }
 
-pub async fn get_user_workspace_limit(
+/// How much a workspace holds and how many people are in it.
+pub async fn get_workspace_usage(
+  workspace: &AFWorkspace,
   access_token: &str,
   appflowy_cloud_base_url: &str,
-) -> Result<UserUsageLimit, Error> {
-  let http_client = reqwest::Client::new();
-  let resp = http_client
-    .get(format!("{}/api/user/limit", appflowy_cloud_base_url))
-    .header("Authorization", format!("Bearer {}", access_token))
-    .send()
-    .await?;
+) -> Result<WorkspaceUsageLimits, Error> {
+  let workspace_id = workspace.workspace_id.to_string();
+  let members = get_workspace_members(&workspace_id, access_token, appflowy_cloud_base_url).await?;
+  let total_blob_size =
+    get_user_workspace_blob_usage(&workspace_id, access_token, appflowy_cloud_base_url)
+      .await
+      .map(|u| human_bytes::human_bytes(u.consumed_capacity as f64))
+      .unwrap_or_else(|err| {
+        tracing::error!("Error getting user workspace blob usage: {:?}", err);
+        "0".to_owned()
+      });
+  let total_doc_size =
+    get_user_workspace_doc_usage(&workspace_id, access_token, appflowy_cloud_base_url)
+      .await
+      .map(|u| human_bytes::human_bytes(u.total_document_size as f64))
+      .unwrap_or_else(|err| {
+        tracing::error!("Error getting user workspace doc usage: {:?}", err);
+        "0".to_owned()
+      });
 
-  from_json_response(resp).await
-}
-
-pub async fn get_user_workspace_usages(
-  access_token: &str,
-  appflowy_cloud_base_url: &str,
-) -> Result<Vec<WorkspaceUsageLimits>, Error> {
-  let user_workspaces = get_user_owned_workspaces(access_token, appflowy_cloud_base_url).await?;
-
-  let mut workspace_usages: Vec<WorkspaceUsageLimits> = Vec::with_capacity(user_workspaces.len());
-  for user_workspace in user_workspaces {
-    let workspace_id = user_workspace.workspace_id.to_string();
-    let members =
-      get_workspace_members(&workspace_id, access_token, appflowy_cloud_base_url).await?;
-    let total_blob_size =
-      get_user_workspace_blob_usage(&workspace_id, access_token, appflowy_cloud_base_url)
-        .await
-        .map(|u| human_bytes::human_bytes(u.consumed_capacity as f64))
-        .unwrap_or_else(|err| {
-          tracing::error!("Error getting user workspace blob usage: {:?}", err);
-          "0".to_owned()
-        });
-    let total_doc_size = {
-      get_user_workspace_doc_usage(&workspace_id, access_token, appflowy_cloud_base_url)
-        .await
-        .map(|u| human_bytes::human_bytes(u.total_document_size as f64))
-        .unwrap_or_else(|err| {
-          tracing::error!("Error getting user workspace doc usage: {:?}", err);
-          "0".to_owned()
-        })
-    };
-
-    workspace_usages.push(WorkspaceUsageLimits {
-      name: user_workspace.workspace_name,
-      member_count: members.len(),
-      total_doc_size,
-      total_blob_size,
-    });
-  }
-
-  Ok(workspace_usages)
+  Ok(WorkspaceUsageLimits {
+    name: workspace.workspace_name.clone(),
+    member_count: members.len(),
+    total_doc_size,
+    total_blob_size,
+  })
 }
 
 pub async fn get_workspace_members(

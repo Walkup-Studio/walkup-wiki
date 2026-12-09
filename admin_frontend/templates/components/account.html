@@ -1,0 +1,175 @@
+<div class="pg">
+  <div class="eb">Settings</div>
+  <h1 class="ttl" tabindex="-1">Account</h1>
+  <p class="pd">
+    {% if me.google %}
+    Your name, photo and email come from your Google account. Change them in Google and the wiki
+    picks them up the next time you sign in.
+    {% else %}
+    Your account as the wiki knows it.
+    {% endif %}
+  </p>
+
+  <section class="sec" aria-labelledby="account-profile">
+    <div class="sech">
+      <h2 id="account-profile">Profile</h2>
+      {% if me.google %}<span class="nt">From Google</span>{% endif %}
+    </div>
+    <div class="srow">
+      <span class="av a56 {{ me.tone }}" aria-hidden="true">{{ me.initials }}</span>
+      <div class="tx">
+        <div class="big">{{ me.name }}</div>
+        <div class="em" style="margin-top: 6px">{{ me.email }}</div>
+      </div>
+      {% if me.google %}
+      <a class="lnk" href="https://myaccount.google.com/personal-info" target="_blank" rel="noopener">
+        Edit in Google<svg class="i s14" aria-hidden="true"><use href="#i-ext" /></svg>
+        <span class="vh">(opens in a new tab)</span>
+      </a>
+      {% endif %}
+    </div>
+    <div class="srow">
+      <div class="tx">
+        <div class="tt">Signed in with {{ me.method }}</div>
+        <div class="ds">
+          {% if me.google %}
+          There's no wiki password: Google checks it's you.
+          {% else %}
+          You sign in with your email address.
+          {% endif %}
+        </div>
+      </div>
+      {% if me.google %}
+      <span class="st">
+        <svg width="16" height="16" aria-hidden="true"><use href="#i-google" /></svg>Google
+      </span>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if can_change_password %}
+  <section class="sec" aria-labelledby="account-password">
+    <div class="sech"><h2 id="account-password">Password</h2></div>
+    <form
+      class="form"
+      hx-post="{{ path_prefix }}/web-api/change-password"
+      hx-swap="none"
+      data-done="Password changed."
+      data-reset
+    >
+      <div class="fl">
+        <label class="flab" for="new_password">New password</label>
+        <input
+          class="input"
+          type="password"
+          id="new_password"
+          name="new_password"
+          autocomplete="new-password"
+          required
+        />
+      </div>
+      <div class="fl">
+        <label class="flab" for="confirm_password">Type it again</label>
+        <input
+          class="input"
+          type="password"
+          id="confirm_password"
+          name="confirm_password"
+          autocomplete="new-password"
+          required
+        />
+      </div>
+      <button class="btn pr h36" type="submit">Change password</button>
+    </form>
+  </section>
+  {% endif %}
+
+  <section class="sec" aria-labelledby="account-session">
+    <div class="sech"><h2 id="account-session">Session</h2></div>
+    <div class="srow">
+      <span class="gt" aria-hidden="true"><svg class="i"><use href="#i-monitor" /></svg></span>
+      <div class="tx">
+        <div class="tt">This browser</div>
+        <div class="ds">
+          Signing out here closes these settings. The wiki and the desktop app stay signed in.
+        </div>
+      </div>
+      <div class="ctl">
+        <button
+          class="btn q h36"
+          type="button"
+          hx-post="{{ path_prefix }}/web-api/logout"
+          hx-swap="none"
+        >
+          Sign out
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="account-apps">
+    <div class="sech"><h2 id="account-apps">Appearance and apps</h2></div>
+    <div class="srow">
+      <div class="tx">
+        <div class="tt" id="theme-label">Theme</div>
+        <div class="ds">For these settings in this browser. Auto follows your computer.</div>
+      </div>
+      <div class="ctl">
+        <div class="seg" role="group" aria-labelledby="theme-label">
+          <button type="button" data-theme-choice="light" aria-pressed="false">
+            <svg class="i s14" aria-hidden="true"><use href="#i-sun" /></svg>Light
+          </button>
+          <button type="button" data-theme-choice="dark" aria-pressed="false">
+            <svg class="i s14" aria-hidden="true"><use href="#i-moon" /></svg>Dark
+          </button>
+          <button type="button" data-theme-choice="auto" aria-pressed="true">
+            <svg class="i s14" aria-hidden="true"><use href="#i-auto" /></svg>Auto
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="srow">
+      <div class="tx">
+        <div class="tt">Desktop app</div>
+        <div class="ds">
+          Open the wiki in the AppFlowy desktop app, already signed in as you.
+          <a href="https://appflowy.io/download" target="_blank" rel="noopener">Get the app</a>
+        </div>
+      </div>
+      <div class="ctl">
+        <button
+          class="btn q h36"
+          type="button"
+          hx-post="{{ path_prefix }}/web-api/open_app"
+          hx-swap="none"
+        >
+          Open the desktop app
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="account-delete">
+    <div class="sech"><h2 id="account-delete">Delete account</h2></div>
+    <div class="srow">
+      <div class="tx">
+        <div class="tt">Delete your wiki account</div>
+        <div class="ds">
+          Removes your private pages and your place in shared workspaces.
+          {% if me.google %}Your Google account isn't affected.{% endif %}
+        </div>
+      </div>
+      <div class="ctl">
+        <button
+          class="btn dg h36"
+          type="button"
+          hx-delete="{{ path_prefix }}/web-api/delete-account"
+          hx-swap="none"
+          hx-confirm="Delete your wiki account? Your private pages go with it, and this can't be undone."
+        >
+          Delete account…
+        </button>
+      </div>
+    </div>
+  </section>
+</div>
