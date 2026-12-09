@@ -54,7 +54,7 @@ async function ok(path, options) {
 async function appData(path, options) {
   const response = await ok(path, options);
   const payload = await response.json();
-  assert.equal(payload.code, 0, 'The pilot returned an AppFlowy error');
+  assert.equal(payload.code, 0, 'The pilot returned a Wiki API error');
   return payload.data;
 }
 

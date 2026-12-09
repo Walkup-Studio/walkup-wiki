@@ -9,16 +9,16 @@ async fn query_collab_embedding_after_create_test() {
   let object_id = Uuid::new_v4();
   let mut editor = empty_document_editor(&object_id);
   let contents = vec![
-    "AppFlowy is an open-source project.",
-    "It is an alternative to tools like Notion.",
-    "AppFlowy provides full control of your data.",
-    "The project is built using Flutter for the frontend.",
-    "Rust powers AppFlowy's backend for safety and performance.",
-    "AppFlowy supports both personal and collaborative workflows.",
-    "It is customizable and self-hostable.",
-    "Users can create documents, databases, and workflows with AppFlowy.",
-    "The community contributes actively to AppFlowy's development.",
-    "AppFlowy aims to be fast, reliable, and feature-rich.",
+    "A shared wiki gives teams a place for reference material.",
+    "The workspace keeps project notes in one place.",
+    "Contributors update the pages they work on.",
+    "A browser opens the workspace on desktop and mobile.",
+    "Teams keep critical procedures close to the work.",
+    "The wiki supports personal and collaborative workflows.",
+    "Each team can organize an area for its projects.",
+    "Users can create documents, databases, and workflows.",
+    "Contributors can review and update old pages.",
+    "Good page titles help everyone find shared information.",
   ];
   editor.insert_paragraphs(contents.into_iter().map(|s| s.to_string()).collect());
 
@@ -56,23 +56,23 @@ async fn document_full_sync_then_search_test() {
     .insert_view_to_general_space(
       &workspace_id,
       &object_id.to_string(),
-      "AppFlowy",
+      "Workflow notes",
       collab_folder::ViewLayout::Document,
       uid,
     )
     .await;
 
   let contents = vec![
-    "AppFlowy is an open-source project.",
-    "It is an alternative to tools like Notion.",
-    "AppFlowy provides full control of your data.",
-    "The project is built using Flutter for the frontend.",
-    "Rust powers AppFlowy's backend for safety and performance.",
-    "AppFlowy supports both personal and collaborative workflows.",
-    "It is customizable and self-hostable.",
-    "Users can create documents, databases, and workflows with AppFlowy.",
-    "The community contributes actively to AppFlowy's development.",
-    "AppFlowy aims to be fast, reliable, and feature-rich.",
+    "A shared wiki gives teams a place for reference material.",
+    "The workspace keeps project notes in one place.",
+    "Contributors update the pages they work on.",
+    "A browser opens the workspace on desktop and mobile.",
+    "Teams keep critical procedures close to the work.",
+    "The wiki supports personal and collaborative workflows.",
+    "Each team can organize an area for its projects.",
+    "Users can create documents, databases, and workflows.",
+    "Contributors can review and update old pages.",
+    "Good page titles help everyone find shared information.",
   ];
   local_document.insert_paragraphs(contents.into_iter().map(|s| s.to_string()).collect());
   let encode_collab = local_document.encode_collab();
@@ -102,5 +102,5 @@ async fn document_full_sync_then_search_test() {
     .await
     .unwrap();
   assert_eq!(items.len(), 1);
-  assert_eq!(items[0].preview, Some("AppFlowy is an open-source project.It is an alternative to tools like Notion.AppFlowy provides full control of your data.The project is built using Flutter for the frontend.Rust powers AppFlowy's back".to_string()));
+  assert_eq!(items[0].preview, Some("A shared wiki gives teams a place for reference material.The workspace keeps project notes in one place.Contributors update the pages they work on.A browser opens the workspace on desktop and mobile.T".to_string()));
 }

@@ -57,7 +57,7 @@ check_database_tables() {
         return 1
     fi
 
-    # Check for essential AppFlowy tables
+    # Check for essential Wiki tables
     local required_tables=(
         "af_workspace"
         "af_collab"

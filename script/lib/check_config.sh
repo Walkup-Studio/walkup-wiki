@@ -488,20 +488,20 @@ check_smtp_configuration() {
         print_verbose "  Used for: Authentication emails (signup, password reset, magic links)"
     fi
 
-    # Check if APPFLOWY MAILER SMTP is configured
+    # Check the Wiki mailer SMTP settings
     if [[ -n "$wiki_smtp_host" && -n "$wiki_smtp_port" ]]; then
         has_wiki_smtp=true
-        print_success "APPFLOWY_MAILER SMTP configured: $wiki_smtp_host:$wiki_smtp_port"
+        print_success "Wiki mailer SMTP configured: $wiki_smtp_host:$wiki_smtp_port"
         print_verbose "  Used for: Workspace invitations, sharing notifications"
     fi
 
-    # Critical check: GOTRUE configured but APPFLOWY not configured
+    # Check whether GoTrue SMTP is configured without the Wiki mailer
     if [[ "$has_gotrue_smtp" == "true" && "$has_wiki_smtp" == "false" ]]; then
         print_error "SMTP Configuration Incomplete (CRITICAL for workspace sharing)"
-        print_error "  Issue: GOTRUE_SMTP is configured but APPFLOWY_MAILER_SMTP is not"
+        print_error "  Issue: GoTrue SMTP is configured but the Wiki mailer SMTP settings are missing"
         print_error "  Impact: Users CANNOT share workspaces or send invitations"
         print_error "  GOTRUE_SMTP is only for auth emails (signup, password reset)"
-        print_error "  APPFLOWY_MAILER_SMTP is required for workspace invitations"
+        print_error "  The Wiki mailer SMTP settings are required for workspace invitations"
         print_error ""
         print_error "  Fix: Add these to .env file:"
         print_error "    APPFLOWY_MAILER_SMTP_HOST=$gotrue_smtp_host"

@@ -225,12 +225,12 @@ else
   docker compose -f docker-compose-ci.yml pull
 
   if $BUILD_CLOUD; then
-    echo "appflowy_cloud image version:"
+    echo "Wiki server image version:"
     docker images appflowyinc/appflowy_cloud --format "{{.Repository}}:{{.Tag}} ({{.CreatedSince}}, {{.Size}})"
   fi
 
   if $BUILD_WORKER; then
-    echo "appflowy_worker image version:"
+    echo "Wiki worker image version:"
     docker images appflowyinc/appflowy_worker --format "{{.Repository}}:{{.Tag}} ({{.CreatedSince}}, {{.Size}})"
   fi
 

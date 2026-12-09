@@ -309,7 +309,7 @@ pub enum MediaUploadType {
   Local = 0,
   /// Network means file is external http URL
   Network = 1,
-  /// Cloud means file stored in appflowy cloud
+  /// Cloud denotes an attachment stored by the server.
   Cloud = 2,
 }
 

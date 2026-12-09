@@ -182,3 +182,51 @@ pub struct PageMentionNotificationMailerParam {
   pub mentioned_page_url: String,
   pub mentioned_at: String,
 }
+
+#[cfg(test)]
+mod tests {
+  use super::{
+    Mailer, PageMentionNotificationMailerParam, WikiMailer, PAGE_MENTION_NOTIFICATION_TEMPLATE_NAME,
+  };
+
+  #[tokio::test]
+  async fn page_mention_uses_the_mentioned_page_url() {
+    let mailer = Mailer::new(
+      "test".into(),
+      "test@example.test".into(),
+      "test".to_string().into(),
+      "127.0.0.1",
+      25,
+      "none",
+    )
+    .await
+    .unwrap();
+    let wiki_mailer = WikiMailer::new(mailer).await.unwrap();
+
+    for (url, expected_href) in [
+      (
+        "https://wiki.example.test/app/workspace/page",
+        "https://wiki.example.test/app/workspace/page",
+      ),
+      (
+        "https://wiki.example.test/app/workspace/page?blockId=mentioned-block",
+        "https://wiki.example.test/app/workspace/page?blockId&#x3D;mentioned-block",
+      ),
+    ] {
+      let params = PageMentionNotificationMailerParam {
+        workspace_name: "Fixture workspace".into(),
+        mentioned_page_name: "Fixture page".into(),
+        mentioner_icon_url: "https://wiki.example.test/wiki.svg".into(),
+        mentioner_name: "Fixture user".into(),
+        mentioned_page_url: url.into(),
+        mentioned_at: "Dec 9, 2026, 4:00 PM (UTC)".into(),
+      };
+      let html = wiki_mailer
+        .0
+        .render(PAGE_MENTION_NOTIFICATION_TEMPLATE_NAME, &params)
+        .unwrap();
+      assert!(html.contains(&format!("href=\"{expected_href}\"")));
+      assert!(html.contains("Go to page"));
+    }
+  }
+}

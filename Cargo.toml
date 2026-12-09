@@ -332,7 +332,7 @@ collab-user = { path = "vendor/collab/collab-user" }
 
 [features]
 history = []
-# Some AI test features are not available for self-hosted AppFlowy Cloud. Therefore, AI testing is disabled by default.
+# Some AI tests require the external AI service. AI tests are disabled by default.
 ai-test-enabled = ["client-api-test/ai-test-enabled"]
 # Enable Debugging for Tokio Runtime with Tokio Console
 # Reference: https://github.com/tokio-rs/console
