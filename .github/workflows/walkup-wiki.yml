@@ -56,6 +56,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y protobuf-compiler
+      - name: Check the seeded workspace template
+        run: cargo test --locked --lib -p workspace-template
       - name: Check archived realtime frames and persisted collaboration records
         run: cargo test --locked -p collab-rt-entity -p database-entity --lib --test serde_test
       - name: Check PostgreSQL timestamps, imports and time zones
@@ -132,7 +134,7 @@ jobs:
         id: start_stack
         run: bash deploy/wiki/ci-start-stack.sh docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml
 
-      - name: Test a public Notion export
+      - name: Test the starter workspace and public Notion exports
         run: WIKI_BROWSER_SMOKE=1 node deploy/wiki/smoke.mjs
 
       - name: Verify the Kit Google-only gateway
