@@ -169,6 +169,16 @@ async function importWorkspace(token, fixture, name) {
   assert.fail('Notion import did not complete within 150 seconds');
 }
 
+async function verifyImportedRowAttachment({ owner, other, workspaceId, documentId, content, bytes }) {
+  const hash = createHash('sha256').update(bytes).digest('base64').replaceAll('/', '_').replaceAll('+', '-');
+  const assetPath = `/api/file_storage/${workspaceId}/v1/blob/${documentId}/${hash}.pdf`;
+  assert.ok(decodeURIComponent(content).includes(assetPath), 'Missing file link on the imported row document');
+  const ownerFile = await ok(assetPath, json('GET', undefined, owner));
+  assert.deepEqual(Buffer.from(await ownerFile.arrayBuffer()), bytes);
+  assert.equal((await request(assetPath)).status, 401);
+  assert.equal((await request(assetPath, json('GET', undefined, other))).status, 403);
+}
+
 async function verifyModernNotionImport(owner, other, credentials) {
   const generator = fileURLToPath(new URL('../../tests/workspace/asset/modern_notion.py', import.meta.url));
   const archive = execFileSync('python3', [generator]);
@@ -183,7 +193,13 @@ async function verifyModernNotionImport(owner, other, credentials) {
   const rows = await get(rowPath);
   assert.equal(rows.length, 2);
   const details = await get(`${rowPath}/detail?${new URLSearchParams({ ids: rows.map((row) => row.id).join(',') })}`);
-  const doc = async (objectId) => JSON.stringify((await get(`/api/workspace/v1/${id}/collab/${objectId}/json?collab_type=0`)).collab);
+  const collabPath = (objectId) => `/api/workspace/v1/${id}/collab/${objectId}`;
+  const doc = async (objectId) => JSON.stringify((await get(`${collabPath(objectId)}/json?collab_type=0`)).collab);
+  // The JSON representation flattens formatted text and omits link attributes.
+  const hasStoredLink = async (objectId, path) => {
+    const { doc_state: state } = await get(`${collabPath(objectId)}?collab_type=0`);
+    return Buffer.from(state).includes(Buffer.from(new URL(path, origin).href));
+  };
   for (const code of ['First', 'Second']) {
     const row = details.find((item) => item.cells.Code === code);
     assert.ok(row?.has_doc, `Missing page for ${code} record`);
@@ -191,13 +207,7 @@ async function verifyModernNotionImport(owner, other, credentials) {
     const content = await doc(documentId);
     assert.ok(content.includes(`Body of the ${code.toLowerCase()} record.`), 'The imported row opened the wrong page');
     const bytes = Buffer.from(`%PDF-1.4\n${code} private attachment\n%%EOF\n`);
-    const hash = createHash('sha256').update(bytes).digest('base64').replaceAll('/', '_').replaceAll('+', '-');
-    const assetPath = `/api/file_storage/${id}/v1/blob/${documentId}/${hash}.pdf`;
-    assert.ok(decodeURIComponent(content).includes(assetPath), 'Missing file link on the imported row document');
-    const ownerFile = await ok(assetPath, json('GET', undefined, owner));
-    assert.deepEqual(Buffer.from(await ownerFile.arrayBuffer()), bytes);
-    assert.equal((await request(assetPath)).status, 401);
-    assert.equal((await request(assetPath, json('GET', undefined, other))).status, 403);
+    await verifyImportedRowAttachment({ owner, other, workspaceId: id, documentId, content, bytes });
   }
   const pending = [await folder(owner, id)];
   let index;
@@ -208,17 +218,50 @@ async function verifyModernNotionImport(owner, other, credentials) {
   }
   assert.ok(index, 'Missing index page');
   const second = details.find((row) => row.cells.Code === 'Second');
-  assert.ok((await doc(index.view_id)).includes(`/app/${id}/${view.view_id}?r=${second.id}`),
+  assert.ok(await hasStoredLink(index.view_id, `/app/${id}/${view.view_id}?r=${second.id}`),
     'The index did not link to the correct duplicate-title row');
-  const [indexAddress, reviewsAddress] = await Promise.all([
+
+  const followUps = tables.find((database) => database.views.some((item) => item.name === 'Follow-ups'));
+  assert.ok(followUps, 'The nested Follow-ups database is missing from the workspace catalog');
+  const childGrid = followUps.views.find((item) => item.name === 'Follow-ups' && item.layout === 1);
+  assert.ok(childGrid, 'The nested Follow-ups database has no registered Grid');
+  assert.ok(await hasStoredLink(rowDocumentId(second.id), `/app/${id}/${childGrid.view_id}`),
+    'The second record did not link to its nested Grid');
+  const childRowPath = `${api}/${followUps.id}/row`;
+  const childRows = await get(childRowPath);
+  assert.equal(childRows.length, 1);
+  const [childRow] = childRows;
+  const [checklist] = await get(`${childRowPath}/detail?${new URLSearchParams({ ids: childRow.id })}`);
+  assert.equal(checklist?.cells.Name, 'Checklist');
+  assert.equal(checklist?.cells.Code, 'Child');
+  assert.ok(checklist?.has_doc, 'The nested Checklist row has no native page');
+  const childPage = await get(`/api/workspace/${id}/page-view/${childGrid.view_id}`);
+  assert.equal(childPage.view.view_id, childGrid.view_id);
+  assert.equal(childPage.view.layout, 1);
+  assert.ok(childPage.data.encoded_collab.length > 0, 'The nested Grid has no readable collab');
+  assert.deepEqual(Object.keys(childPage.data.row_data), [childRow.id]);
+  const childDocumentId = rowDocumentId(childRow.id);
+  const childContent = await doc(childDocumentId);
+  assert.ok(childContent.includes('Body of the follow-up record.'), 'The Checklist row did not retain its source Markdown');
+  await verifyImportedRowAttachment({
+    owner, other, workspaceId: id, documentId: childDocumentId, content: childContent,
+    bytes: Buffer.from('%PDF-1.4\nChild private attachment\n%%EOF\n'),
+  });
+
+  const [indexAddress, reviewsAddress, childAddress] = await Promise.all([
     resolveWikiPath(owner, id, index.view_id),
     resolveWikiPath(owner, id, view.view_id),
+    resolveWikiPath(owner, id, childGrid.view_id),
   ]);
   const canonicalPath = readablePagePath(indexAddress);
   const canonicalDatabasePath = readablePagePath(reviewsAddress);
+  const canonicalChildPath = readablePagePath(childAddress);
   assert.match(canonicalPath, /^\/app\/wiki-linked-records-fixture(?:-[0-9]+)?\/index$/);
   assert.equal(canonicalDatabasePath, `/app/${indexAddress.workspace_slug}/reviews`);
-  for (const [address, pageId] of [[indexAddress, index.view_id], [reviewsAddress, view.view_id]]) {
+  assert.equal(canonicalChildPath, `/app/${indexAddress.workspace_slug}/follow-ups`);
+  for (const [address, pageId] of [
+    [indexAddress, index.view_id], [reviewsAddress, view.view_id], [childAddress, childGrid.view_id],
+  ]) {
     const reopened = await resolveWikiPath(owner, address.workspace_slug, address.page_slug);
     assert.equal(reopened.workspace_id, id);
     assert.equal(reopened.page_id, pageId);
@@ -229,7 +272,8 @@ async function verifyModernNotionImport(owner, other, credentials) {
       canonicalPath, canonicalDatabasePath,
       rowId: second.id, documentId: rowDocumentId(second.id),
       pdfBytes: Buffer.from('%PDF-1.4\nSecond private attachment\n%%EOF\n'),
-    }), 'The Index link opened the Second record at its readable URL and its PDF downloaded with the original bytes');
+      nestedDatabase: { path: canonicalChildPath, linkTitle: 'Open follow-up table', rowTitle: 'Checklist' },
+    }), 'The Index link opened the Second record, preserved its PDF bytes, and opened its nested Follow-ups Grid');
   }
 }
 

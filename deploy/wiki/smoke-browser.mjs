@@ -305,7 +305,7 @@ async function hover(session, element) {
   });
 }
 
-async function followRowLink(session, element, expected) {
+async function followBrowserLink(session, element, expected, message) {
   const initial = new Set(await session('GET', '/window/handles'));
   await session('POST', `${element}/click`, {});
   let switched = false;
@@ -321,10 +321,27 @@ async function followRowLink(session, element, expected) {
     if (await session('GET', '/url') === expected.href) return;
     await wait(250);
   }
-  assert.fail('Clicking the Index link did not open the readable Reviews URL for the Second record');
+  assert.fail(message);
 }
 
-export async function verifyImportedRowInBrowser({ canonicalDatabasePath, rowId, documentId, pdfBytes, ...browser }) {
+async function findVisibleText(session, selector, expected, message) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const element = await session('POST', '/execute/sync', {
+      script: `const [selector, expected] = arguments;
+        return [...document.querySelectorAll(selector)].find(element =>
+          element.getClientRects().length > 0 && element.innerText.trim() === expected
+        ) ?? null;`,
+      args: [selector, expected],
+    });
+    if (element?.[elementKey]) return `/element/${element[elementKey]}`;
+    await wait(250);
+  }
+  assert.fail(message);
+}
+
+export async function verifyImportedRowInBrowser({
+  canonicalDatabasePath, rowId, documentId, pdfBytes, nestedDatabase, ...browser
+}) {
   const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
   try {
     await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
@@ -337,7 +354,8 @@ export async function verifyImportedRowInBrowser({ canonicalDatabasePath, rowId,
       );
       const target = new URL(canonicalDatabasePath, browser.origin);
       target.searchParams.set('r', rowId);
-      await followRowLink(session, link, target);
+      await followBrowserLink(session, link, target,
+        'Clicking the Index link did not open the readable Reviews URL for the Second record');
 
       const selector = `#editor-${documentId}[contenteditable="true"]`;
       const editor = await find(selector);
@@ -357,17 +375,27 @@ export async function verifyImportedRowInBrowser({ canonicalDatabasePath, rowId,
       await hover(session, element);
       const download = await find(`${file} button[aria-label="Download"]`);
       await session('POST', `${download}/click`, {});
+      let downloaded;
       for (let attempt = 0; attempt < 80; attempt += 1) {
         try {
-          const bytes = await readFile(join(downloads, 'Second file.pdf'));
-          assert.deepEqual(bytes, pdfBytes, 'The file downloaded from the row has unexpected bytes');
-          return;
+          downloaded = await readFile(join(downloads, 'Second file.pdf'));
+          break;
         } catch (error) {
           if (error.code !== 'ENOENT') throw error;
         }
         await wait(250);
       }
-      assert.fail('The signed-in browser did not download the row PDF from its file toolbar');
+      assert.ok(downloaded, 'The signed-in browser did not download the row PDF from its file toolbar');
+      assert.deepEqual(downloaded, pdfBytes, 'The file downloaded from the row has unexpected bytes');
+
+      if (nestedDatabase) {
+        const nestedLink = await findVisibleText(session, `${selector} [data-slate-string]`, nestedDatabase.linkTitle,
+          'The outer row editor did not show its nested database link');
+        await followBrowserLink(session, nestedLink, new URL(nestedDatabase.path, browser.origin),
+          'Clicking the outer row link did not open its nested database at the readable URL');
+        await findVisibleText(session, '[data-row-id][data-index] .text-cell', nestedDatabase.rowTitle,
+          'The opened nested Grid did not show the imported child row');
+      }
     });
   } finally {
     await rm(downloads, { recursive: true, force: true });
