@@ -91,12 +91,12 @@ index 58a8777..677d43b 100644
  }
 diff --git a/src/components/app/hooks/__tests__/useWikiPath.test.tsx b/src/components/app/hooks/__tests__/useWikiPath.test.tsx
 new file mode 100644
-index 0000000..c0c760a
+index 0000000..3b4620c
 --- /dev/null
 +++ b/src/components/app/hooks/__tests__/useWikiPath.test.tsx
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,213 @@
 +import type { AxiosInstance } from 'axios';
-+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
++import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 +import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 +import { useWikiPath } from '../useWikiPath';
 +
@@ -121,6 +121,8 @@ index 0000000..c0c760a
 +    <div data-testid='status' data-failure={failure}>{status}</div>
 +    <output data-testid='identity'>{status === 'ready' || status === 'native' ? [workspaceId, viewId].join('/') : ''}</output>
 +    <output data-testid='address'>{location.pathname + location.search + location.hash}</output>
++    {status === 'ready' && <input aria-label='Page editor' defaultValue='' />}
++    <button onClick={() => navigate('/app/home/other-notes')}>Other page</button>
 +    <button onClick={() => navigate(-1)}>Back</button>
 +    <button onClick={() => navigate(1)}>Forward</button>
 +    <button onClick={retry}>Retry</button>
@@ -133,6 +135,9 @@ index 0000000..c0c760a
 +    <Routes><Route path='/app/:space/:page' element={<Consumer client={client} subject={subject} />} /></Routes>
 +  </MemoryRouter>;
 +}
++
++const nativeTransportFailure = { isAxiosError: true, code: 'ERR_NETWORK' };
++const activeWorkspace = { data: { code: 0, data: { workspace_id: workspace, workspace_slug: 'home' } } };
 +
 +const http = (post: jest.Mock, get?: jest.Mock) => ({ post, get }) as unknown as AxiosInstance;
 +const status = () => screen.getByTestId('status').textContent;
@@ -147,18 +152,19 @@ index 0000000..c0c760a
 +  expect(post.mock.calls.map((call) => call[1])).toEqual([{ workspace, page: database }]);
 +});
 +
-+test('a later navigation with the same named page performs fresh authorization and preserves the new row', async () => {
-+  let decide: (result: { data: { code: number } }) => void = () => undefined;
-+  const post = jest.fn().mockResolvedValueOnce(resolved).mockImplementationOnce(() => new Promise((resolve) => { decide = resolve; }));
-+  render(route(`/app/${workspace}/${database}?r=${rows[0]}`, http(post)));
-+  await waitFor(() => expect(screen.getByTestId('address').textContent).toBe(canonical + '?r=' + rows[0]));
-+  fireEvent.click(screen.getByText('Other row'));
-+  expect(status()).toBe('pending');
-+  await act(async () => decide({ data: { code: -2 } }));
-+  expect(status()).toBe('missing');
-+  expect(screen.getByTestId('identity').textContent).toBe('');
-+  expect(screen.getByTestId('address').textContent).toBe(canonical + '?r=' + rows[1] + '#next');
-+  expect(post).toHaveBeenCalledTimes(2);
++test('leaving the page discards its previous success and a fresh denial on return closes the editor', async () => {
++  const other = { data: { code: 0, data: { ...resolved.data.data, page_id: rows[0], page_slug: 'other-notes' } } };
++  const post = jest.fn().mockResolvedValueOnce(resolved).mockResolvedValueOnce(other).mockResolvedValueOnce({ data: { code: -2 } });
++  const first = canonical + '?r=' + rows[0] + '#original';
++  render(route(first, http(post)));
++  await waitFor(() => expect(status()).toBe('ready'));
++  fireEvent.click(screen.getByText('Other page'));
++  await waitFor(() => expect(screen.getByTestId('identity').textContent).toBe(workspace + '/' + rows[0]));
++  fireEvent.click(screen.getByText('Back'));
++  await waitFor(() => expect(status()).toBe('missing'));
++  expect(screen.queryByRole('textbox', { name: 'Page editor' })).toBeNull();
++  expect(screen.getByTestId('address').textContent).toBe(first);
++  expect(post.mock.calls.map((call) => call[1].page)).toEqual(['meeting-notes', 'other-notes', 'meeting-notes']);
 +});
 +
 +test.each(['subject', 'client'])('never reuses the previous readable path decision after a %s change', async (change) => {
@@ -205,21 +211,26 @@ index 0000000..c0c760a
 +  expect(screen.getByTestId('status').getAttribute('data-failure')).toBe(category);
 +  expect(screen.getByTestId('identity').textContent).toBe('');
 +  expect(screen.queryByText('private server detail')).toBeNull();
++  expect(post).toHaveBeenCalledTimes(1);
 +});
 +
-+test('back and forward restore the exact row and fragment after fresh independent decisions', async () => {
++test('row switches and back/forward keep the same mounted page editor, its draft and its authorization', async () => {
 +  const post = jest.fn().mockResolvedValue(resolved);
 +  const original = canonical + '?r=' + rows[0] + '#original';
 +  render(route(original, http(post)));
 +  await waitFor(() => expect(status()).toBe('ready'));
++  const editor = screen.getByRole('textbox', { name: 'Page editor' });
++  fireEvent.change(editor, { target: { value: 'Unsaved draft' } });
 +  for (const [button, address] of [
 +    ['Other row', canonical + '?r=' + rows[1] + '#next'], ['Back', original], ['Forward', canonical + '?r=' + rows[1] + '#next'],
 +  ]) {
 +    fireEvent.click(screen.getByText(button));
 +    await waitFor(() => expect(screen.getByTestId('address').textContent).toBe(address));
-+    await waitFor(() => expect(status()).toBe('ready'));
++    expect(status()).toBe('ready');
++    expect(screen.getByRole('textbox', { name: 'Page editor' })).toBe(editor);
++    expect((editor as HTMLInputElement).value).toBe('Unsaved draft');
 +  }
-+  expect(post).toHaveBeenCalledTimes(4);
++  expect(post).toHaveBeenCalledTimes(1);
 +});
 +
 +test.each([
@@ -238,19 +249,20 @@ index 0000000..c0c760a
 +test.each([
 +  ['named', canonical, 'error'], ['native', `/app/${workspace}/${database}`, 'native'],
 +])('exhausted transport retry on %s URL preserves native authorization boundaries', async (_kind, path, expected) => {
-+  const post = jest.fn().mockRejectedValue({ isAxiosError: true, code: 'ERR_NETWORK' });
++  const post = jest.fn().mockRejectedValueOnce(nativeTransportFailure).mockRejectedValueOnce(nativeTransportFailure).mockResolvedValueOnce(activeWorkspace);
 +  const get = jest.fn().mockResolvedValue({ data: { code: 0, data: { view_id: database } } });
 +  render(route(path + '?r=' + rows[0], http(post, get)));
 +  expect(status()).toBe('pending');
 +  await waitFor(() => expect(status()).toBe(expected));
 +  if (expected === 'native') {
++    expect(post.mock.calls[2][1]).toEqual({ workspace });
 +    expect(get).toHaveBeenCalledWith('/api/workspace/' + workspace + '/folder', expect.objectContaining({
 +      params: { root_view_id: database, depth: 0 }, signal: expect.anything(),
 +    }));
 +  } else {
 +    expect(get).not.toHaveBeenCalled();
 +  }
-+  expect(post).toHaveBeenCalledTimes(2);
++  expect(post).toHaveBeenCalledTimes(expected === 'native' ? 3 : 2);
 +  expect(screen.getByTestId('identity').textContent).toBe(expected === 'native' ? workspace + '/' + database : '');
 +});
 +
@@ -267,19 +279,41 @@ index 0000000..c0c760a
 +  [{ data: { code: -2 } }, 'missing'],
 +  [{ data: { code: 0, data: { view_id: rows[0] } } }, 'error'],
 +])('native UUID fallback requires fresh authorization of the exact original page', async (response, state) => {
-+  const post = jest.fn().mockRejectedValue({ isAxiosError: true, code: 'ERR_NETWORK' });
++  const post = jest.fn().mockRejectedValueOnce(nativeTransportFailure).mockRejectedValueOnce(nativeTransportFailure).mockResolvedValueOnce(activeWorkspace);
 +  const get = jest.fn().mockResolvedValue(response);
 +  render(route(`/app/${workspace}/${database}?r=${rows[1]}`, http(post, get)));
 +  await waitFor(() => expect(status()).toBe(state));
 +  expect(get).toHaveBeenCalledTimes(1);
 +  expect(screen.getByTestId('identity').textContent).toBe('');
 +});
++
++test.each([
++  [{ data: { code: -2 } }, 'missing'],
++  [{ data: { code: 0, data: { workspace_id: rows[0], workspace_slug: 'other' } } }, 'error'],
++  [resolved, 'error'],
++])('native fallback rejects an unavailable, different or page-scoped workspace result before the folder read', async (scope, state) => {
++  const post = jest.fn().mockRejectedValueOnce(nativeTransportFailure).mockRejectedValueOnce(nativeTransportFailure).mockResolvedValueOnce(scope);
++  const get = jest.fn();
++  render(route(`/app/${workspace}/${database}`, http(post, get)));
++  await waitFor(() => expect(status()).toBe(state));
++  expect(get).not.toHaveBeenCalled();
++  expect(screen.getByTestId('identity').textContent).toBe('');
++});
++
++test('the workspace root is never treated as a page', async () => {
++  const post = jest.fn();
++  const get = jest.fn();
++  render(route(`/app/${workspace}/${workspace}`, http(post, get)));
++  await waitFor(() => expect(status()).toBe('missing'));
++  expect(post).not.toHaveBeenCalled();
++  expect(get).not.toHaveBeenCalled();
++});
 diff --git a/src/components/app/hooks/useWikiPath.ts b/src/components/app/hooks/useWikiPath.ts
 new file mode 100644
-index 0000000..dbeb93d
+index 0000000..b69e1bb
 --- /dev/null
 +++ b/src/components/app/hooks/useWikiPath.ts
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,196 @@
 +import { isAxiosError, type AxiosInstance } from 'axios';
 +import { useEffect, useRef, useState } from 'react';
 +import { useLocation, useNavigate } from 'react-router-dom';
@@ -306,6 +340,10 @@ index 0000000..dbeb93d
 +  failure?: string;
 +};
 +
++function samePage(lookup: Lookup | undefined, client: AxiosInstance | null | undefined, subject?: string, workspace?: string, page?: string) {
++  return !!lookup && lookup.client === client && lookup.subject === subject && lookup.workspace === workspace && lookup.page === page;
++}
++
 +function matchesSegment(segment: string, id: string | undefined, slug: string | undefined) {
 +  return typeof id === 'string' && isUuid(id) && typeof slug === 'string' && !!slug && (isUuid(segment) ? id.toLowerCase() === segment.toLowerCase() : slug === segment);
 +}
@@ -314,6 +352,7 @@ index 0000000..dbeb93d
 +  const location = useLocation();
 +  const navigate = useNavigate();
 +  const [lookup, setLookup] = useState<Lookup>();
++  const mountedPage = useRef<Lookup>();
 +  const replacing = useRef<{ source: Lookup; url: string }>();
 +  const [attempt, setAttempt] = useState(0);
 +  const native = !!workspace && isUuid(workspace) && (!page || isUuid(page));
@@ -324,24 +363,39 @@ index 0000000..dbeb93d
 +    const hop = replacing.current;
 +
 +    replacing.current = undefined;
++    // Row, database-view and fragment switches keep the same authorized page
++    // mounted. The row itself is still read through its protected native APIs.
++    if (subject && samePage(mountedPage.current, client, subject, workspace, page)) return;
++    mountedPage.current = undefined;
 +    if (!client || !workspace) {
 +      setLookup(undefined);
 +      return;
 +    }
 +
 +    // Only the replace issued below may inherit this exact entry's authorization.
-+    // A reload, history navigation, retry or identity change resolves independently.
++    // A reload, a different page, a retry or an identity change resolves independently.
 +    if (hop && hop.source.client === client && hop.source.subject === subject &&
 +      hop.source.entry === originKey && hop.url === url) {
-+      setLookup({ ...hop.source, entry: location.key, workspace, page });
++      const entered = { ...hop.source, entry: location.key, workspace, page };
++
++      mountedPage.current = entered;
++      setLookup(entered);
 +      return;
 +    }
 +
 +    const request = new AbortController();
 +    const finish = (result: Lookup['result'], failure?: string) => {
-+      if (!request.signal.aborted) setLookup({ client, subject, entry: location.key, workspace, page, result, failure });
++      if (request.signal.aborted) return;
++      const current = { client, subject, entry: location.key, workspace, page, result, failure };
++
++      mountedPage.current = typeof result === 'object' ? current : undefined;
++      setLookup(current);
 +    };
 +
++    if (page && workspace.toLowerCase() === page.toLowerCase() && native) {
++      finish('missing');
++      return;
++    }
 +    let retryTimer: number | undefined;
 +    let retried = false;
 +
@@ -385,6 +439,19 @@ index 0000000..dbeb93d
 +          // Native document reads can use an existing local cache. First prove
 +          // current access to this exact workspace/view through its protected API.
 +          try {
++            // The folder API does not exclude a soft-deleted workspace by itself.
++            // The workspace-only resolver verifies current membership and deletion
++            // without fetching a page folder.
++            const scope = await client.post<{ code: number; data?: WikiPath }>(
++              '/api/wiki/path', { workspace }, { signal: request.signal },
++            );
++            if (request.signal.aborted) return;
++            const active = scope.data?.data;
++            if (scope.data?.code !== 0 || !active || !matchesSegment(workspace, active.workspace_id, active.workspace_slug) ||
++              active.page_id !== undefined || active.page_slug !== undefined) {
++              finish(scope.data?.code === -2 ? 'missing' : 'error', 'native-workspace-unavailable');
++              return;
++            }
 +            const { data } = await client.get<{ code: number; data?: { view_id: string } }>(
 +              `/api/workspace/${workspace}/folder`,
 +              { params: { root_view_id: page, depth: 0 }, signal: request.signal, headers: { 'Cache-Control': 'no-cache' } },
@@ -411,8 +478,8 @@ index 0000000..dbeb93d
 +    return () => { request.abort(); window.clearTimeout(retryTimer); };
 +  }, [attempt, client, location.key, native, originKey, page, subject, url, workspace]);
 +
-+  const sameRequest = lookup && lookup.client === client && lookup.subject === subject &&
-+    lookup.entry === location.key && lookup.workspace === workspace && lookup.page === page;
++  const sameRequest = lookup && samePage(lookup, client, subject, workspace, page) &&
++    (lookup.entry === location.key || Boolean(subject && lookup === mountedPage.current));
 +  const hop = replacing.current;
 +  const inherited = hop && hop.source.client === client && hop.source.subject === subject &&
 +    hop.source.entry === originKey && hop.url === url ? hop.source : undefined;
@@ -437,6 +504,7 @@ index 0000000..dbeb93d
 +    workspaceId: path?.workspace_id || (native && status === 'native' ? workspace : undefined),
 +    viewId: path?.page_id || (native && status === 'native' ? page : undefined),
 +    retry: () => {
++      mountedPage.current = undefined;
 +      setLookup(undefined);
 +      setAttempt((count) => count + 1);
 +    },
