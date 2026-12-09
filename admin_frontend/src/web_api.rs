@@ -7,14 +7,14 @@ use crate::models::{AppState, WebApiLoginRequest};
 use crate::models::{
   LoginParams, OAuthRedirect, OAuthRedirectToken, WebApiAdminCreateUserRequest,
   WebApiChangePasswordRequest, WebApiCreateSSOProviderRequest, WebApiInviteUserRequest,
-  WebApiPutUserRequest,
+  WebApiPutUserRequest, WebApiSetRoleRequest,
 };
 use crate::response::WebApiResponse;
 use crate::session::{self, new_session_cookie, CodeSession, UserSession};
 use axum::extract::{Path, Query};
 use axum::http::{status, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Redirect, Result};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, put};
 use axum::Form;
 use axum::{extract::State, routing::post, Router};
 use axum_extra::extract::cookie::Cookie;
@@ -56,6 +56,7 @@ pub fn router() -> Router<AppState> {
       "/admin/user/:user_uuid",
       delete(admin_delete_user_handler).put(admin_update_user_handler),
     )
+    .route("/admin/user/:user_uuid/role", put(admin_set_role_handler))
     .route(
       "/admin/user/:email/generate-link",
       post(post_user_generate_link_handler),
@@ -277,6 +278,38 @@ async fn admin_update_user_handler(
     )
     .await?;
   Ok(res.into())
+}
+
+async fn admin_set_role_handler(
+  State(state): State<AppState>,
+  session: UserSession,
+  Path(user_uuid): Path<String>,
+  Form(param): Form<WebApiSetRoleRequest>,
+) -> Result<WebApiResponse<()>, WebApiError<'static>> {
+  // Taking admin away from yourself could leave the wiki with no admin.
+  if session.token.user.id == user_uuid {
+    return Err(WebApiError::new(
+      status::StatusCode::BAD_REQUEST,
+      "You can't change your own role. Ask another admin.",
+    ));
+  }
+  let role = if param.admin {
+    "supabase_admin"
+  } else {
+    "authenticated"
+  };
+  state
+    .gotrue_client
+    .admin_update_user(
+      &session.token.access_token,
+      &user_uuid,
+      &AdminUserParams {
+        role: role.to_owned(),
+        ..Default::default()
+      },
+    )
+    .await?;
+  Ok(WebApiResponse::<()>::from_str("Role changed".into()))
 }
 
 async fn post_user_generate_link_handler(

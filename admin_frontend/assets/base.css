@@ -977,6 +977,12 @@ textarea.input {
   flex: 1;
   min-width: 0;
 }
+.pkd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .pks {
   margin-top: 28px;
 }

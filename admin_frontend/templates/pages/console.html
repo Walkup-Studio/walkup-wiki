@@ -286,7 +286,7 @@
     document.body.addEventListener("wiki:done", function (event) {
       var elt = event.detail.elt;
       if (elt.hasAttribute("data-close-peek-after")) closePeek(false);
-      if (elt.hasAttribute("data-reload") && current) load(current, false);
+      if (elt.hasAttribute("data-reload") && current) load(current, true);
       countPeople();
       // The button that was used went with its row: keep focus in the page.
       var focused = document.activeElement;
