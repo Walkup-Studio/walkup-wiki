@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
-import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
+import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyImportedRowInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
@@ -152,7 +152,7 @@ async function importWorkspace(token, fixture, name) {
   assert.fail('Notion import did not complete within 150 seconds');
 }
 
-async function verifyModernNotionImport(owner, other) {
+async function verifyModernNotionImport(owner, other, credentials) {
   const generator = fileURLToPath(new URL('../../tests/workspace/asset/modern_notion.py', import.meta.url));
   const archive = execFileSync('python3', [generator]);
   const id = await importWorkspace(owner, archive, 'Wiki linked records fixture');
@@ -193,6 +193,13 @@ async function verifyModernNotionImport(owner, other) {
   const second = details.find((row) => row.cells.Code === 'Second');
   assert.ok((await doc(index.view_id)).includes(`/app/${id}/${view.view_id}?r=${second.id}`),
     'The index did not link to the correct duplicate-title row');
+  if (process.env.WIKI_BROWSER_SMOKE === '1') {
+    await recordBrowserCheck(verifyImportedRowInBrowser({
+      origin, credentials, workspaceId: id, viewId: index.view_id, databaseViewId: view.view_id,
+      rowId: second.id, documentId: rowDocumentId(second.id),
+      pdfBytes: Buffer.from('%PDF-1.4\nSecond private attachment\n%%EOF\n'),
+    }), 'The Index link opened the Second record and its PDF downloaded with the original bytes');
+  }
 }
 
 async function folder(token, workspaceId) {
@@ -275,7 +282,7 @@ await verifyStarterToDos(owner);
 const otherCredentials = userCredentials();
 const { email: otherEmail } = otherCredentials;
 const other = await newUser(otherCredentials);
-await verifyModernNotionImport(owner, other);
+await verifyModernNotionImport(owner, other, ownerCredentials);
 const projectId = await importWorkspace(owner, 'project&task.zip', 'Wiki project fixture');
 const projectFolder = await folder(owner, projectId);
 const projectPage = projectFolder.children.find((space) => space.name === 'Imported Space')

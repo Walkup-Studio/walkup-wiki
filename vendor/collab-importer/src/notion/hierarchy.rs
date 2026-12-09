@@ -296,20 +296,47 @@ fn local_child(source: &Path, link: &str) -> Option<PathBuf> {
   (target.parent()?.parent() == source.parent()).then_some(target)
 }
 
+// Notion uses the first and last four hex digits of the ID to distinguish
+// sibling folders when two pages have the same display name. In that layout
+// the unsuffixed sibling belongs to a different source.
+pub(super) fn companion_directories(path: &Path, source: &Source) -> Vec<PathBuf> {
+  let mut specific = Vec::new();
+  let stem = path
+    .file_stem()
+    .unwrap()
+    .to_str()
+    .unwrap()
+    .trim_end_matches("_all");
+  if let Some(id) = &source.id {
+    let full = path.with_file_name(stem);
+    let short = path.with_file_name(format!("{} {}-{}", source.name, &id[..4], &id[28..]));
+    for dir in [full, short] {
+      if dir.is_dir() {
+        specific.push(dir);
+      }
+    }
+  }
+  if source.id.is_none() && stem != source.name {
+    let physical = path.with_file_name(stem);
+    if physical.is_dir() {
+      specific.push(physical);
+    }
+  }
+  if specific.is_empty() {
+    let compact = path.with_file_name(&source.name);
+    if compact.is_dir() {
+      specific.push(compact);
+    }
+  }
+  specific
+}
+
 fn owners(sources: &BTreeMap<PathBuf, Source>) -> HashMap<PathBuf, PathBuf> {
   let mut names: HashMap<PathBuf, BTreeSet<PathBuf>> = HashMap::new();
   let mut linked: HashMap<PathBuf, BTreeSet<PathBuf>> = HashMap::new();
   for (p, s) in sources {
-    let stem = p
-      .file_stem()
-      .unwrap()
-      .to_str()
-      .unwrap()
-      .trim_end_matches("_all");
-    for dir in [p.with_file_name(stem), p.with_file_name(&s.name)] {
-      if dir.is_dir() {
-        names.entry(dir).or_default().insert(p.clone());
-      }
+    for dir in companion_directories(p, s) {
+      names.entry(dir).or_default().insert(p.clone());
     }
     for link in &s.links {
       if let Some(target) = local_child(p, link)
@@ -448,7 +475,8 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
     );
     db_of_row.insert(doc.clone(), db.clone());
   }
-  let links = ExportLinks::new(root.clone(), targets, assets)?;
+  let links = ExportLinks::new(root.clone(), targets, assets)?
+    .require_local_targets(root.join(SIDECAR).try_exists()?);
   let source_paths = sources.keys().cloned().collect::<Vec<_>>();
   let unlinked = links.unreferenced(&source_paths)?;
   relation

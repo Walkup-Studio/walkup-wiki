@@ -21,6 +21,7 @@ impl ImportTarget {
 
 #[derive(Debug)]
 pub(crate) struct ExportLinks {
+  require_local_targets: bool,
   source_root: PathBuf,
   root: PathBuf,
   pages: HashMap<PathBuf, ImportTarget>,
@@ -32,6 +33,7 @@ pub(super) enum Destination<'a> {
   Page(&'a ImportTarget),
   Asset(&'a PathBuf),
   External,
+  Blocked,
   Missing,
 }
 
@@ -108,12 +110,32 @@ impl ExportLinks {
       safe_assets.insert(full);
     }
     Ok(Self {
+      require_local_targets: false,
       source_root,
       root,
       pages: safe_pages,
       ids,
       assets: safe_assets,
     })
+  }
+
+  pub(crate) fn require_local_targets(mut self, required: bool) -> Self {
+    self.require_local_targets = required;
+    self
+  }
+
+  pub(super) fn checked_target(
+    &self,
+    source: &Path,
+    url: &str,
+  ) -> Result<Destination<'_>, ImporterError> {
+    let destination = self.resolve(source, url);
+    if self.require_local_targets && matches!(destination, Destination::Missing) {
+      return Err(ImporterError::InvalidFileType(
+        "Verified Notion export has an unresolved archive-local link".into(),
+      ));
+    }
+    Ok(destination)
   }
 
   pub(super) fn resolve(&self, source: &Path, value: &str) -> Destination<'_> {
@@ -142,7 +164,7 @@ impl ExportLinks {
       return if matches!(lower.as_str(), "mailto" | "tel") {
         Destination::External
       } else {
-        Destination::Missing
+        Destination::Blocked
       };
     }
     if value.starts_with('#') {
@@ -211,6 +233,42 @@ impl ExportLinks {
       .collect()
   }
 
+  pub(super) fn check_csv_links(&self, source: &Path, cell: &str) -> Result<(), ImporterError> {
+    if !self.require_local_targets || self.csv_assets(source, cell).is_some() {
+      return Ok(());
+    }
+    // Notion CSV has no field schema. Titles and comments can be literal
+    // filenames. Validate destination syntax and members of a known file list,
+    // without guessing that an ordinary word or number names an attachment.
+    let parts: Vec<_> = cell.split(", ").collect();
+    let has_asset = parts
+      .iter()
+      .any(|piece| matches!(self.resolve(source, piece), Destination::Asset(_)));
+    for piece in parts {
+      let named = piece
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once(" ("))
+        .map(|(_, path)| path)
+        .or_else(|| {
+          piece
+            .strip_prefix('[')?
+            .strip_suffix(')')?
+            .rsplit_once("](")
+            .map(|(_, path)| path)
+        });
+      let path = named.unwrap_or(piece).trim();
+      let decoded = percent_decode_str(split_url(path)).decode_utf8_lossy();
+      let has_extension = Path::new(decoded.as_ref()).extension().is_some();
+      let exported_path =
+        !path.chars().any(char::is_whitespace) && decoded.contains('/') && has_extension;
+      if has_asset || exported_path || (named.is_some() && (has_extension || decoded.contains('/')))
+      {
+        self.checked_target(source, path)?;
+      }
+    }
+    Ok(())
+  }
+
   pub(super) fn markdown_links(
     &self,
     source: &Path,
@@ -241,21 +299,38 @@ impl ExportLinks {
         Some("md") => {
           let text = std::fs::read_to_string(file)?;
           for link in self.markdown_links(file, &text)? {
-            if let Destination::Asset(path) = self.resolve(file, &link.url) {
+            if let Destination::Asset(path) = self.checked_target(file, &link.url)? {
               missing.remove(path);
             }
           }
         },
         Some("csv") => {
           let mut reader = csv::Reader::from_path(file).map_err(anyhow::Error::from)?;
+          // Only non-primary columns containing exclusively local attachments
+          // become clickable media cells. Files used only in a mixed text
+          // column also need an open action on the private attachments page.
+          let column_count = reader.headers().map_err(anyhow::Error::from)?.len();
+          let mut media_columns = vec![Some(HashSet::new()); column_count];
           for record in reader.records() {
-            for cell in record.map_err(anyhow::Error::from)?.iter() {
+            let record = record.map_err(anyhow::Error::from)?;
+            for (index, (column, cell)) in media_columns.iter_mut().zip(record.iter()).enumerate() {
+              self.check_csv_links(file, cell)?;
+              if index == 0 {
+                continue;
+              }
+              let Some(files) = column else { continue };
+              if cell.is_empty() {
+                continue;
+              }
               if let Some(paths) = self.csv_assets(file, cell) {
-                for path in paths {
-                  missing.remove(path);
-                }
+                files.extend(paths);
+              } else {
+                *column = None;
               }
             }
+          }
+          for path in media_columns.into_iter().flatten().flatten() {
+            missing.remove(path);
           }
         },
         _ => {},

@@ -1,4 +1,4 @@
-use super::hierarchy::{Source, source_id};
+use super::hierarchy::{Source, companion_directories, source_id};
 
 use anyhow::{Context, Result, ensure};
 use csv::StringRecord;
@@ -53,16 +53,6 @@ impl Table {
 type RowKey = (PathBuf, usize);
 pub(super) type RowPages = HashMap<RowKey, PathBuf>;
 
-fn table_directories(path: &Path, source: &Source) -> Vec<PathBuf> {
-  let name = path
-    .file_stem()
-    .unwrap()
-    .to_str()
-    .unwrap()
-    .trim_end_matches("_all");
-  vec![path.with_file_name(name), path.with_file_name(&source.name)]
-}
-
 pub(super) fn match_documents(
   root: &Path,
   sources: &BTreeMap<PathBuf, Source>,
@@ -109,7 +99,7 @@ pub(super) fn match_documents(
         "Row identity manifest does not match the source CSV"
       );
       authoritative_tables.insert(path.clone());
-      let dirs = table_directories(path, &sources[path]);
+      let dirs = companion_directories(path, &sources[path]);
       for (i, id) in entry.row_pages.into_iter().enumerate() {
         let Some(id) = id else { continue };
         let doc = *by_id
@@ -169,7 +159,7 @@ pub(super) fn match_documents(
     if authoritative_tables.contains(path) {
       continue;
     }
-    let dirs: HashSet<_> = table_directories(path, &sources[path])
+    let dirs: HashSet<_> = companion_directories(path, &sources[path])
       .into_iter()
       .collect();
     let docs: Vec<_> = dirs

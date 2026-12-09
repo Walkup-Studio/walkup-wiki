@@ -29,6 +29,14 @@ const BLOB_SEGMENT: &AsciiSet = &CONTROLS
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+enum LinkLayout {
+  Inline,
+  Standalone,
+  CodePreview(String),
+  CalloutImage,
+}
 
 pub(super) struct MdLink {
   pub url: String,
@@ -36,16 +44,23 @@ pub(super) struct MdLink {
   label: String,
   label_span: Option<Range<usize>>,
   image: bool,
-  standalone: bool,
-  preview: bool,
+  layout: LinkLayout,
+}
+
+fn notion_markdown() -> MDImporter {
+  let mut importer = MDImporter::new(None);
+  // Notion exports equations with double dollars. A single dollar belongs to
+  // currency or ordinary prose, even when another amount follows in the line.
+  importer.parse_options.math_text_single_dollar = false;
+  importer
 }
 
 pub(super) fn markdown_links(
   text: &str,
   is_local_image: impl Fn(&str) -> bool,
 ) -> Result<Vec<MdLink>, ImporterError> {
-  let ast = to_mdast(text, &MDImporter::new(None).parse_options)
-    .map_err(ImporterError::ParseMarkdownError)?;
+  let ast =
+    to_mdast(text, &notion_markdown().parse_options).map_err(ImporterError::ParseMarkdownError)?;
   fn definitions<'a>(node: &'a Node, out: &mut HashMap<&'a str, &'a str>) {
     if let Node::Definition(d) = node {
       out.entry(&d.identifier).or_insert(&d.url);
@@ -72,7 +87,20 @@ pub(super) fn markdown_links(
     }
     Some(children.first()?.position()?.start.offset..children.last()?.position()?.end.offset)
   }
-  fn walk(node: &Node, single: bool, defs: &HashMap<&str, &str>, out: &mut Vec<MdLink>) {
+  fn walk(
+    node: &Node,
+    text: &str,
+    single: bool,
+    defs: &HashMap<&str, &str>,
+    out: &mut Vec<MdLink>,
+  ) {
+    if let Node::Html(_) = node
+      && let Some(pos) = node.position()
+      && let Some(link) = callout_image(&text[pos.start.offset..pos.end.offset], pos.start.offset)
+    {
+      out.push(link);
+      return;
+    }
     let result = match node {
       Node::Link(x) => Some((x.url.as_str(), node.to_string(), false)),
       Node::Image(x) => Some((x.url.as_str(), x.alt.clone(), true)),
@@ -92,8 +120,11 @@ pub(super) fn markdown_links(
         label,
         label_span: label_span(node),
         image,
-        standalone: single,
-        preview: false,
+        layout: if single {
+          LinkLayout::Standalone
+        } else {
+          LinkLayout::Inline
+        },
         span: pos.start.offset..pos.end.offset,
       });
       return;
@@ -101,58 +132,112 @@ pub(super) fn markdown_links(
     if let Some(children) = node.children() {
       let alone = matches!(node, Node::Paragraph(_)) && children.len() == 1;
       for child in children {
-        walk(child, alone, defs, out);
+        walk(child, text, alone, defs, out);
       }
     }
   }
   let mut defs = HashMap::new();
   definitions(&ast, &mut defs);
   let mut links = Vec::new();
-  walk(&ast, false, &defs, &mut links);
+  walk(&ast, text, false, &defs, &mut links);
   // Some exports indent standalone image lines as Markdown code. Retain the code
   // verbatim and provide a preview only when every line is an archived image.
-  if let Node::Root(root) = &ast {
-    for child in &root.children {
-      let Node::Code(code) = child else { continue };
-      let Some(pos) = &code.position else { continue };
-      let original = &text[pos.start.offset..pos.end.offset];
-      if !original.starts_with("    ") || !code.value.trim_start().starts_with("![") {
-        continue;
-      }
-      let previews: Option<Vec<_>> = code
-        .value
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-          let Node::Root(root) =
-            to_mdast(line.trim(), &MDImporter::new(None).parse_options).ok()?
-          else {
-            return None;
-          };
-          let [Node::Paragraph(paragraph)] = root.children.as_slice() else {
-            return None;
-          };
-          let [Node::Image(image)] = paragraph.children.as_slice() else {
-            return None;
-          };
-          is_local_image(&image.url).then(|| MdLink {
-            url: image.url.clone(),
-            label: image.alt.clone(),
-            label_span: None,
-            span: pos.end.offset..pos.end.offset,
-            image: true,
-            standalone: true,
-            preview: true,
-          })
-        })
-        .collect();
-      if let Some(previews) = previews {
-        links.extend(previews);
+  fn code_blocks<'a>(node: &'a Node, out: &mut Vec<&'a markdown::mdast::Code>) {
+    if let Node::Code(code) = node {
+      out.push(code);
+    }
+    if let Some(children) = node.children() {
+      for child in children {
+        code_blocks(child, out);
       }
     }
-    links.sort_by_key(|link| link.span.start);
   }
+  let mut codes = Vec::new();
+  code_blocks(&ast, &mut codes);
+  for code in codes {
+    let Some(pos) = &code.position else { continue };
+    let original = &text[pos.start.offset..pos.end.offset];
+    if !original.starts_with("    ") || !code.value.trim_start().starts_with("![") {
+      continue;
+    }
+    // Keep previews in the same list item or blockquote as the source block.
+    let start = text[..pos.start.offset].rfind('\n').map_or(0, |i| i + 1);
+    let prefix = text[start..pos.start.offset]
+      .chars()
+      .map(|ch| if matches!(ch, '>' | '\t') { ch } else { ' ' })
+      .collect::<String>();
+    let previews: Option<Vec<_>> = code
+      .value
+      .lines()
+      .filter(|line| !line.trim().is_empty())
+      .map(|line| {
+        let Node::Root(root) = to_mdast(line.trim(), &notion_markdown().parse_options).ok()? else {
+          return None;
+        };
+        let [Node::Paragraph(paragraph)] = root.children.as_slice() else {
+          return None;
+        };
+        let [Node::Image(image)] = paragraph.children.as_slice() else {
+          return None;
+        };
+        is_local_image(&image.url).then(|| MdLink {
+          url: image.url.clone(),
+          label: image.alt.clone(),
+          label_span: None,
+          span: pos.end.offset..pos.end.offset,
+          image: true,
+          layout: LinkLayout::CodePreview(prefix.clone()),
+        })
+      })
+      .collect();
+    if let Some(previews) = previews {
+      links.extend(previews);
+    }
+  }
+  links.sort_by_key(|link| link.span.start);
   Ok(links)
+}
+
+// Notion can start a callout with a raw <aside><img> followed by prose. Keep
+// unknown HTML inert. Only the image's HTTP(S) address becomes a user-opened link.
+fn callout_image(html: &str, offset: usize) -> Option<MdLink> {
+  use fancy_regex::Regex;
+  static TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)^<aside>\s*<img((?:\s+[a-z][a-z0-9_-]*\s*=\s*(?:"[^"]*"|'[^']*'))+)\s*/?>"#)
+      .unwrap()
+  });
+  static ATTR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\s+([a-z][a-z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap()
+  });
+  let tag = TAG.captures(html).ok()??;
+  let mut url = None;
+  let mut alt = None;
+  for attribute in ATTR.captures_iter(tag.get(1)?.as_str()) {
+    let attribute = attribute.ok()?;
+    let value = attribute.get(2).or_else(|| attribute.get(3))?.as_str();
+    let attribute_name = attribute.get(1)?.as_str();
+    if attribute_name.eq_ignore_ascii_case("src") && url.replace(value).is_some() {
+      return None;
+    }
+    if attribute_name.eq_ignore_ascii_case("alt") && alt.replace(value).is_some() {
+      return None;
+    }
+  }
+  let url = url?;
+  if !url.starts_with("https://") && !url.starts_with("http://") {
+    return None;
+  }
+  Some(MdLink {
+    url: url.replace("&amp;", "&"),
+    label: alt
+      .unwrap_or("Image")
+      .replace("&amp;", "&")
+      .replace("&quot;", "\""),
+    label_span: None,
+    span: offset..offset + tag.get(0)?.end(),
+    image: true,
+    layout: LinkLayout::CalloutImage,
+  })
 }
 
 fn escape_label(value: &str) -> String {
@@ -171,6 +256,8 @@ fn escape_label(value: &str) -> String {
 
 fn href(label: &str, url: &str) -> String {
   let url = url
+    .replace('\\', "\\\\")
+    .replace('&', "&amp;")
     .replace('<', "%3C")
     .replace('>', "%3E")
     .replace('\n', "%0A")
@@ -275,7 +362,7 @@ impl ExportLinks {
         .as_ref()
         .map(|span| content[span.clone()].to_owned())
         .unwrap_or_else(|| escape_label(label));
-      let next = match self.resolve(path, &link.url) {
+      let next = match self.checked_target(path, &link.url)? {
         Destination::Asset(asset) => {
           let name = asset
             .file_name()
@@ -289,7 +376,10 @@ impl ExportLinks {
             url
           };
           files.insert(asset.clone());
-          if link.standalone {
+          if matches!(
+            link.layout,
+            LinkLayout::Standalone | LinkLayout::CodePreview(_)
+          ) {
             let marker = format!("appflowy-import-{}", uuid::Uuid::new_v4());
             markers.insert(
               marker.clone(),
@@ -305,16 +395,28 @@ impl ExportLinks {
           &target.url(host.trim_end_matches('/'), workspace),
         ),
         Destination::External => href(&formatted, &link.url),
-        Destination::Missing => format!("{} (not included in export)", escape_label(label)),
+        Destination::Blocked | Destination::Missing => {
+          format!("{} (not included in export)", escape_label(label))
+        },
       };
-      if link.preview {
-        rewritten.push_str("\n\n");
+      if let LinkLayout::CodePreview(ref prefix) = link.layout {
+        rewritten.push('\n');
+        rewritten.push_str(prefix);
+        rewritten.push('\n');
+        rewritten.push_str(prefix);
       }
       rewritten.push_str(&next);
+      if matches!(link.layout, LinkLayout::CalloutImage) {
+        rewritten.push_str("\n\n");
+      }
       cursor = link.span.end;
     }
     rewritten.push_str(&content[cursor..]);
-    let mut data = MDImporter::new(None).import(owner, rewritten)?;
+    // The first pass resolved autolinks explicitly. Do not let GFM turn an
+    // ordinary URL-shaped label into a nested link that overrides its href.
+    let mut importer = notion_markdown();
+    importer.parse_options.constructs.gfm_autolink_literal = false;
+    let mut data = importer.import(owner, rewritten)?;
     for block in data.blocks.values_mut() {
       if block.ty == BlockType::Image.to_string()
         && let Some(marker) = block.data.get("url").and_then(|v| v.as_str())

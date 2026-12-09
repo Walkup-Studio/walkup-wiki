@@ -50,7 +50,7 @@ async fn markdown_keeps_scoped_files_rows_and_relative_pages() {
   ));
   assert!(matches!(
     links.resolve(&page, "file:///etc/passwd"),
-    Destination::Missing
+    Destination::Blocked
   ));
   assert_eq!(
     links.unreferenced(std::slice::from_ref(&page)).unwrap(),
@@ -363,4 +363,214 @@ async fn native_types_require_a_lossless_whole_column() {
       assert_eq!(text, raw);
     }
   }
+}
+
+#[tokio::test]
+async fn previews_stay_inside_their_nested_list_and_url_labels_keep_the_authored_target() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let file = root.join("Index.md");
+  let image = root.join("original.png");
+  fs::write(&image, b"synthetic image").unwrap();
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::from([image])).unwrap();
+  let md = "- Alpha\n\n      ![one](original.png)\n\n  - Beta\n\n        ![two](original.png)\n\n    Continued\n\nA [https://example.net/shown](https://example.org/target?a=1&b=2), plus https://example.test/direct.\n\n[https://example.org/a_b?one=1&two=2#here](https://example.org/a_b?one=1&two=2#here)";
+  fs::write(&file, md).unwrap();
+  assert!(
+    links
+      .unreferenced(std::slice::from_ref(&file))
+      .unwrap()
+      .is_empty()
+  );
+  let (doc, resources) = links
+    .render_markdown(&file, md, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  assert_eq!(resources.files.len(), 1);
+  let data = doc.get_document_data().unwrap();
+  let previews: Vec<_> = data.blocks.values().filter(|b| b.ty == "image").collect();
+  assert_eq!(previews.len(), 2);
+  for block in previews {
+    let parent = &data.blocks[&block.parent];
+    let children = &data.meta.children_map[&parent.children];
+    let i = children.iter().position(|id| id == &block.id).unwrap();
+    assert!(
+      i > 0 && data.blocks[&children[i - 1]].ty == "code",
+      "Preview should follow the original code at the same depth"
+    );
+  }
+  let values: Vec<serde_json::Value> = data
+    .meta
+    .text_map
+    .unwrap()
+    .into_values()
+    .flat_map(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).unwrap())
+    .collect();
+  assert!(
+    values
+      .iter()
+      .any(|v| v["insert"] == "https://example.net/shown"
+        && v["attributes"]["href"] == "https://example.org/target?a=1&b=2")
+  );
+  assert!(
+    values
+      .iter()
+      .any(|v| v["attributes"]["href"] == "https://example.test/direct")
+  );
+  let punctuated = "https://example.org/a_b?one=1&two=2#here";
+  assert!(
+    values
+      .iter()
+      .any(|v| v["insert"] == punctuated && v["attributes"]["href"] == punctuated)
+  );
+  assert!(values.iter().any(|v| v["insert"] == "Continued"));
+}
+
+#[test]
+fn files_only_in_mixed_text_cells_get_a_native_download_on_the_attachment_page() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let csv = root.join("Records.csv");
+  let md = root.join("Index.md");
+  let loose = root.join("mixed.txt");
+  let linked = root.join("linked.pdf");
+  let native = root.join("media.png");
+  for file in [&loose, &linked, &native] {
+    fs::write(file, b"test").unwrap();
+  }
+  fs::write(
+    &csv,
+    "Title,Notes,Media\nA,mixed.txt,media.png\nB,plain,\nC,linked.pdf,\n",
+  )
+  .unwrap();
+  fs::write(&md, "[Other copy](linked.pdf)").unwrap();
+  let links = ExportLinks::new(
+    root,
+    HashMap::new(),
+    HashSet::from([loose.clone(), linked, native]),
+  )
+  .unwrap();
+  assert_eq!(links.unreferenced(&[csv, md]).unwrap(), vec![loose]);
+}
+
+#[tokio::test]
+async fn callout_image_is_a_passive_external_link_with_its_neighboring_prose() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let file = root.join("Index.md");
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::new()).unwrap();
+  let md = "<aside>\n<img alt='Diagram' width=\"32\" src=\"https://example.org/img.png?one=1&amp;two=2\" /> Important words after the icon.\n\nA final paragraph.\n\n</aside>";
+  let (doc, resources) = links
+    .render_markdown(&file, md, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  assert!(resources.files.is_empty());
+  let data = doc.get_document_data().unwrap();
+  assert!(!data.blocks.values().any(|b| b.ty == "image"));
+  let values: Vec<serde_json::Value> = data
+    .meta
+    .text_map
+    .unwrap()
+    .into_values()
+    .flat_map(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).unwrap())
+    .collect();
+  assert!(values.iter().any(|v| v["insert"] == "Diagram"
+    && v["attributes"]["href"] == "https://example.org/img.png?one=1&two=2"));
+  for expected in ["Important words after the icon.", "A final paragraph."] {
+    assert!(
+      values
+        .iter()
+        .any(|v| v["insert"].as_str().is_some_and(|s| s.contains(expected)))
+    );
+  }
+}
+
+#[tokio::test]
+async fn manifest_imports_report_missing_local_links_before_any_publication() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let page = root.join("Home.md");
+  let table = root.join("Table.csv");
+  let present = root.join("attached.pdf");
+  fs::write(&present, b"pdf").unwrap();
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::from([present]))
+    .unwrap()
+    .require_local_targets(true);
+  for text in [
+    "[gone](Missing.md)",
+    "[table](Missing.csv)",
+    "![photo](media/missing.png)",
+    "[file](missing.pdf)",
+  ] {
+    fs::write(&page, text).unwrap();
+    assert!(links.unreferenced(std::slice::from_ref(&page)).is_err());
+    assert!(
+      links
+        .render_markdown(&page, text, "https://wiki.example", "w", "doc")
+        .await
+        .is_err()
+    );
+  }
+  for text in [
+    "Name,Files\nA,\"attached.pdf, lost.pdf\"\n",
+    "Name,Link\nA,Project (Missing.md)\n",
+    "Name,File\nA,Files/missing.bin\n",
+  ] {
+    fs::write(&table, text).unwrap();
+    assert!(links.unreferenced(std::slice::from_ref(&table)).is_err());
+  }
+  fs::write(
+    &table,
+    "Name,Notes\nproject.csv,A title with an ordinary filename\n",
+  )
+  .unwrap();
+  assert!(links.unreferenced(std::slice::from_ref(&table)).is_ok());
+  let passive = "[Unsafe](javascript:blocked)";
+  fs::write(&page, passive).unwrap();
+  assert!(links.unreferenced(std::slice::from_ref(&page)).is_ok());
+  let (safe, _) = links
+    .render_markdown(&page, passive, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  let data = safe.get_document_data().unwrap();
+  assert!(
+    !data
+      .meta
+      .text_map
+      .unwrap()
+      .into_values()
+      .any(|delta| delta.contains("javascript:"))
+  );
+}
+
+#[tokio::test]
+async fn literal_currency_and_explicit_notion_math_remain_distinct() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let page = root.join("Prices.md");
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::new()).unwrap();
+  let md = "From $5 per unit to $12 per box. An equation $$x+y$$ follows.\n\n$$\na=b\n$$";
+  let (doc, _) = links
+    .render_markdown(&page, md, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  let data = doc.get_document_data().unwrap();
+  let values: Vec<serde_json::Value> = data
+    .meta
+    .text_map
+    .unwrap()
+    .into_values()
+    .flat_map(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).unwrap())
+    .collect();
+  assert!(values.iter().any(|v| {
+    v["insert"]
+      .as_str()
+      .is_some_and(|s| s.contains("$5 per unit to $12 per box."))
+  }));
+  assert!(values.iter().any(|v| v["attributes"]["formula"] == "x+y"));
+  assert!(
+    data
+      .blocks
+      .values()
+      .any(|b| b.data.values().any(|v| v == "a=b"))
+  );
 }

@@ -345,3 +345,58 @@ fn retries_reuse_all_object_owners_only_within_the_same_workspace() {
   let other = planned(first.path(), "workspace-b");
   assert!(first_ids.iter().all(|id| !other.contains(id)));
 }
+
+#[test]
+fn equal_table_names_keep_distinct_row_documents_and_nested_pages() {
+  const OTHER_DB: &str = "aaab444444444444444444444444cdef";
+  let tmp = tempfile::tempdir().unwrap();
+  let root = tmp.path();
+  let raw = "Name\nReview\n";
+  for (id, dir, row, nested) in [
+    (DB, "Reviews", DOC_A, "First notes"),
+    (OTHER_DB, "Reviews aaab-cdef", DOC_B, "Second notes"),
+  ] {
+    fs::create_dir(root.join(dir)).unwrap();
+    fs::write(root.join(format!("Reviews {id}_all.csv")), raw).unwrap();
+    fs::write(
+      root.join(dir).join(format!("Review {row}.md")),
+      "# Review\n",
+    )
+    .unwrap();
+    fs::write(
+      root.join(dir).join(format!("{nested}.md")),
+      format!("# {nested}"),
+    )
+    .unwrap();
+  }
+  let pages = discover(root, "", "w").unwrap();
+  assert_eq!(pages.len(), 2);
+  for (id, row, note) in [
+    (DB, DOC_A, "First notes"),
+    (OTHER_DB, DOC_B, "Second notes"),
+  ] {
+    let db = pages
+      .iter()
+      .find(|db| db.notion_id.as_deref() == Some(id))
+      .unwrap();
+    let NotionFile::CSV { row_documents, .. } = &db.notion_file else {
+      panic!()
+    };
+    assert_eq!(row_documents.len(), 1);
+    assert_eq!(row_documents[0].page.notion_id.as_deref(), Some(row));
+    assert_eq!(db.children.len(), 1);
+    assert_eq!(db.children[0].notion_name, note);
+  }
+  let make_map = |row| {
+    json!({"version":1,"tables":[{"notion_id":OTHER_DB,
+    "csv_sha256":hex::encode(Sha256::digest(raw.as_bytes())), "row_pages":[row]}]})
+  };
+  for (row, ok) in [(DOC_A, false), (DOC_B, true)] {
+    fs::write(
+      root.join(SIDECAR),
+      serde_json::to_vec(&make_map(row)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(discover(root, "", "w").is_ok(), ok);
+  }
+}

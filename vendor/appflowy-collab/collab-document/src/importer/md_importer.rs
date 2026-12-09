@@ -153,31 +153,15 @@ fn process_mdast_node(
     // handle the blockquote and list item node
     mdast::Node::Blockquote(_) | mdast::Node::ListItem(_) => {
       if let Some(children) = get_mdast_node_children(node) {
-        if children.is_empty() {
-          return;
-        }
-
-        if let Some((first, rest)) = children.split_first() {
-          // use the first node as the content of the block
-          if let mdast::Node::Paragraph(para) = first {
-            process_mdast_node_children(
-              document_data,
-              Some(id.clone()),
-              &para.children,
-              None,
-              start_number,
-            );
-          }
-
-          // continue to process the rest of the nodes
-          process_mdast_node_children(
-            document_data,
-            Some(id.clone()),
-            rest,
-            list_type,
-            start_number,
-          );
-        }
+        // A leading paragraph is the list item's or quote's own text. A leading heading,
+        // nested list, code block or other block is a real child and must be retained.
+        let nested = if let [mdast::Node::Paragraph(first), rest @ ..] = children.as_slice() {
+          process_mdast_node_children(document_data, Some(id.clone()), &first.children, None, None);
+          rest
+        } else {
+          children.as_slice()
+        };
+        process_mdast_node_children(document_data, Some(id.clone()), nested, None, None);
       }
     },
     mdast::Node::Code(code) => {
