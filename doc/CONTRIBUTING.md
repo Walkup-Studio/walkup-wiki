@@ -1,7 +1,6 @@
 # Contributing <!-- omit in toc -->
 
-First of all, thank you for contributing to AppFlowy Cloud! The goal of this document is to provide everything you need
-to know in order to contribute to AppFlowy Cloud and its different integrations.
+Open Walkup Wiki changes in the [Walkup Wiki repository](https://github.com/Walkup-Studio/walkup-wiki).
 
 - [Assumptions](#assumptions)
 - [How to Contribute](#how-to-contribute)
@@ -12,15 +11,14 @@ to know in order to contribute to AppFlowy Cloud and its different integrations.
 1. **You're familiar with [GitHub](https://github.com) and
    the [Pull Request](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/about-pull-requests)(
    PR) workflow.**
-2. **You know about the [AppFlowy community](https://discord.gg/9Q2xaN37tV). Please use this for help.**
 
 ## How to Contribute
 
-Contributions are welcome! Here's how you can help improve AppFlowy Cloud:
+To contribute a fix or improvement, follow these steps.
 
 1. Identify or propose enhancements or fixes by
-   checking [existing issues](https://github.com/AppFlowy-IO/AppFlowy-Cloud/issues)
-   or [creating a new one](https://github.com/AppFlowy-IO/AppFlowy-Cloud/issues/new/choose).
+   checking [existing issues](https://github.com/Walkup-Studio/walkup-wiki/issues)
+   or [creating a new one](https://github.com/Walkup-Studio/walkup-wiki/issues/new/choose).
 2. [Fork the repository](https://help.github.com/en/github/getting-started-with-github/fork-a-repo) to your own GitHub
    account. Feel free to discuss your contribution with a maintainer beforehand.
 3. [Create a feature or bugfix branch](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-and-deleting-branches-within-your-repository)
@@ -29,20 +27,16 @@ Contributions are welcome! Here's how you can help improve AppFlowy Cloud:
    quality.
 5. Implement your changes on the new branch.
 6. [Open a Pull Request (PR)](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/creating-a-pull-request-from-a-fork)
-   against the `main` branch of the original AppFlowy Cloud repo. Await feedback or approval from the maintainers.
+   against the applicable Walkup Wiki branch. The maintainers review changes before release.
 
 ## Development Workflow
 
 Before diving into development, familiarize yourself with the codebase and project standards by reviewing
 the [Development Guide](./GUIDE.md).
 
-### Setting Up the Local Server
+### Running the Wiki pilot
 
-To start the server on your local machine, run the following script:
-
-```bash
-./script/run_local_server.sh
-```
+The [Wiki pilot workflow](../.github/workflows/walkup-wiki.yml) checks the disposable stack and packages release candidates. See the [Kit runbook](../README.md#running-on-kit) for release qualification.
 
 ### Testing
 

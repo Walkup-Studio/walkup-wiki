@@ -28,9 +28,6 @@ use crate::biz::authentication::jwt::UserUuid;
 use crate::biz::data_import::LimitedPayload;
 use crate::state::AppState;
 use anyhow::anyhow;
-use appflowy_ai_client::client::AppFlowyAIClient;
-use appflowy_collaborate::collab::cache::ObjectParents;
-use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
 use aws_sdk_s3::primitives::ByteStream;
 use collab_importer::util::FileId;
 use database::pg_row::{AFBlobSource, AFBlobStatus};
@@ -44,6 +41,9 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_stream::StreamExt;
 use tokio_util::io::StreamReader;
 use tracing::{error, event, info, instrument, trace};
+use wiki_ai_client::client::WikiAIClient;
+use wiki_collaborate::collab::cache::ObjectParents;
+use wiki_collaborate::ws2::WorkspaceCollabInstanceCache;
 
 mod session;
 
@@ -433,13 +433,12 @@ async fn get_blob_by_object_key(
   match source {
     AFBlobSource::UserUpload => {},
     AFBlobSource::AIGen => {
-      let spawn_regenerate_image =
-        |client: AppFlowyAIClient, source_metadata: serde_json::Value| {
-          tokio::spawn(async move {
-            info!("Regenerate ai image: {:?}", source_metadata);
-            let _ = client.regenerate_image(source_metadata).await;
-          });
-        };
+      let spawn_regenerate_image = |client: WikiAIClient, source_metadata: serde_json::Value| {
+        tokio::spawn(async move {
+          info!("Regenerate ai image: {:?}", source_metadata);
+          let _ = client.regenerate_image(source_metadata).await;
+        });
+      };
       let source_metadata = metadata.source_metadata;
       let status = AFBlobStatus::from(metadata.status);
       trace!("AI image {}: {:?}", key.object_key(), status);

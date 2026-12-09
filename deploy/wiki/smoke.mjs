@@ -218,7 +218,9 @@ async function verifyModernNotionImport(owner, other, credentials) {
   }
   assert.ok(index, 'Missing index page');
   const second = details.find((row) => row.cells.Code === 'Second');
-  assert.ok(await hasStoredLink(index.view_id, `/app/${id}/${view.view_id}?r=${second.id}`),
+  const indexPage = await get(`/api/workspace/${id}/page-view/${index.view_id}`);
+  const indexLink = new URL(`/app/${id}/${view.view_id}?r=${second.id}`, origin).href;
+  assert.ok(Buffer.from(indexPage.data.encoded_collab).includes(indexLink),
     'The index did not link to the correct duplicate-title row');
 
   const followUps = tables.find((database) => database.views.some((item) => item.name === 'Follow-ups'));

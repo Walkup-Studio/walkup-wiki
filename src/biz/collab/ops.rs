@@ -72,17 +72,17 @@ use super::utils::CreatedRowDocument;
 use super::utils::DocChanges;
 use super::utils::DEFAULT_SPACE_ICON;
 use super::utils::DEFAULT_SPACE_ICON_COLOR;
-use crate::api::metrics::AppFlowyWebMetrics;
+use crate::api::metrics::WikiWebMetrics;
 use crate::biz::collab::folder_view::check_if_view_is_space;
 use crate::biz::collab::utils::get_database_row_doc_changes;
 use crate::biz::workspace::page_view::update_workspace_folder_data;
 use crate::state::AppState;
-use appflowy_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
 use collab::core::collab::{default_client_id, CollabOptions};
 use shared_entity::dto::workspace_dto::{FolderView, PublishedView};
 use sqlx::types::Uuid;
 use std::collections::HashSet;
 use std::sync::Arc;
+use wiki_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
 use yrs::block::ClientID;
 
 pub async fn get_user_favorite_folder_views(
@@ -202,7 +202,7 @@ fn patch_old_workspace_folder(
 }
 
 async fn fix_old_workspace_folder(
-  appflowy_web_metrics: &AppFlowyWebMetrics,
+  wiki_web_metrics: &WikiWebMetrics,
   update_publisher: &impl CollabUpdatePublisher,
   user: RealtimeUser,
   mut folder: Folder,
@@ -233,7 +233,7 @@ async fn fix_old_workspace_folder(
       &direct_workspace_children,
     )?;
     update_workspace_folder_data(
-      appflowy_web_metrics,
+      wiki_web_metrics,
       update_publisher,
       user,
       workspace_id,
@@ -252,7 +252,7 @@ pub async fn get_user_workspace_structure(
   depth: u32,
   root_view_id: &Uuid,
 ) -> Result<FolderView, AppError> {
-  let appflowy_web_metrics = &state.metrics.appflowy_web_metrics;
+  let wiki_web_metrics = &state.metrics.wiki_web_metrics;
   let depth_limit = 10;
   if depth > depth_limit {
     return Err(AppError::InvalidRequest(format!(
@@ -262,7 +262,7 @@ pub async fn get_user_workspace_structure(
   }
   let folder = state.ws_server.get_folder(workspace_id).await?;
   let patched_folder = fix_old_workspace_folder(
-    appflowy_web_metrics,
+    wiki_web_metrics,
     &state.ws_server,
     user.clone(),
     folder,

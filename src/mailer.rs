@@ -8,8 +8,8 @@ pub const WORKSPACE_ACCESS_REQUEST_APPROVED_NOTIFICATION_TEMPLATE_NAME: &str =
 pub const PAGE_MENTION_NOTIFICATION_TEMPLATE_NAME: &str = "page_mention_notification";
 
 #[derive(Clone)]
-pub struct AFCloudMailer(Mailer);
-impl AFCloudMailer {
+pub struct WikiMailer(Mailer);
+impl WikiMailer {
   pub async fn new(mut mailer: Mailer) -> Result<Self, anyhow::Error> {
     register_mailer(&mut mailer).await?;
     Ok(Self(mailer))
@@ -21,7 +21,7 @@ impl AFCloudMailer {
     param: WorkspaceInviteMailerParam,
   ) -> Result<(), anyhow::Error> {
     let subject = format!(
-      "{} invited you to {} in AppFlowy",
+      "{} invited you to {} in Walkup Wiki",
       param.username, param.workspace_name
     );
     self
@@ -52,7 +52,7 @@ impl AFCloudMailer {
     param: WorkspaceAccessRequestMailerParam,
   ) -> Result<(), anyhow::Error> {
     let subject = format!(
-      "{} requested access to {} in AppFlowy",
+      "{} requested access to {} in Walkup Wiki",
       param.username, param.workspace_name
     );
     self
@@ -93,7 +93,7 @@ impl AFCloudMailer {
     param: &PageMentionNotificationMailerParam,
   ) -> Result<(), anyhow::Error> {
     let subject = format!(
-      "{} has mentioned you in {} in AppFlowy",
+      "{} has mentioned you in {} in Walkup Wiki",
       param.mentioner_name, param.mentioned_page_name
     );
     self

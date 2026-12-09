@@ -141,18 +141,17 @@ index 582a00c..4eee711 100644
 +            navigate(`/app/${workspaceId}/${firstView.view_id}${search}${hash}`, { replace: true });
            }
 diff --git a/src/components/app/layers/AppAuthLayer.tsx b/src/components/app/layers/AppAuthLayer.tsx
-index 8be8a46..4ec2864 100644
+index f9c083b..2d9ad1d 100644
 --- a/src/components/app/layers/AppAuthLayer.tsx
 +++ b/src/components/app/layers/AppAuthLayer.tsx
-@@ -8,4 +8,7 @@ import { UserWorkspaceInfo } from '@/application/types';
+@@ -8,4 +8,6 @@ import { UserWorkspaceInfo } from '@/application/types';
  import { AFConfigContext, useService } from '@/components/main/app.hooks';
 +import RecordNotFound from '@/components/error/RecordNotFound';
  import { Button } from '@/components/ui/button';
  import { AuthInternalContext, AuthInternalContextType } from '../contexts/AuthInternalContext';
 +import { useWikiPath } from '../hooks/useWikiPath';
-+import { WorkspaceLoadingAnimation } from '../WorkspaceLoadingAnimation';
-
-@@ -29,7 +32,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+ import { WorkspaceLoadingAnimation } from '../WorkspaceLoadingAnimation';
+@@ -30,7 +32,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
 
 -  // Calculate current workspace ID from URL params or user info
 -  const currentWorkspaceId = useMemo(
@@ -165,7 +164,7 @@ index 8be8a46..4ec2864 100644
    );
 +  const currentWorkspaceId = params.workspaceId ? workspaceId : userWorkspaceInfo?.selectedWorkspace.id;
 
-@@ -135,5 +139,6 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+@@ -141,5 +144,6 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
      currentWorkspaceId,
 +    viewId,
      isAuthenticated: !!isAuthenticated,
@@ -173,9 +172,10 @@ index 8be8a46..4ec2864 100644
 -  }), [service, userWorkspaceInfo, currentWorkspaceId, isAuthenticated, onChangeWorkspace]);
 +  }), [service, userWorkspaceInfo, currentWorkspaceId, viewId, isAuthenticated, onChangeWorkspace]);
 
-@@ -151,2 +156,13 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
-
-+  if (pathStatus === 'pending') return <WorkspaceLoadingAnimation />;
+@@ -156,3 +160,12 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+   if (!isAuthenticated) return null;
+-  if (attachmentState === 'pending') return <WorkspaceLoadingAnimation />;
++  if (attachmentState === 'pending' || pathStatus === 'pending') return <WorkspaceLoadingAnimation />;
 +  if (pathStatus === 'missing') return <RecordNotFound isViewNotFound={Boolean(params.viewId)} />;
 +  if (pathStatus === 'error') {
 +    return (
@@ -185,8 +185,7 @@ index 8be8a46..4ec2864 100644
 +      </div>
 +    );
 +  }
-+
-   return (
+
 diff --git a/src/components/app/layers/AppBusinessLayer.tsx b/src/components/app/layers/AppBusinessLayer.tsx
 index 1ca4a85..dae8b21 100644
 --- a/src/components/app/layers/AppBusinessLayer.tsx
@@ -214,6 +213,61 @@ index 1ca4a85..dae8b21 100644
 -  }, [params.viewId]);
 -
    // Initialize workspace data management
+diff --git a/src/components/app/layers/__tests__/AppAuthLayer.test.tsx b/src/components/app/layers/__tests__/AppAuthLayer.test.tsx
+index f4f7b82..dc1a957 100644
+--- a/src/components/app/layers/__tests__/AppAuthLayer.test.tsx
++++ b/src/components/app/layers/__tests__/AppAuthLayer.test.tsx
+@@ -18,4 +18,8 @@ jest.mock('react-router-dom', () => ({
+   useNavigate: () => mockNavigate,
+-  useParams: () => ({ workspaceId: 'workspace', viewId: 'document' }),
++  useParams: () => mockParams,
++  useLocation: () => ({
++    pathname: `/app/${mockParams.workspaceId}/${mockParams.viewId}`, search: '', hash: '',
++  }),
+ }));
++jest.mock('@/components/error/RecordNotFound', () => () => null);
+ jest.mock('@/components/ui/button', () => ({
+@@ -28,5 +32,9 @@ jest.mock('react-i18next', () => ({
+ const mockNavigate = jest.fn();
++const workspaceId = '2e7895ca-2747-46d5-84c8-698579b5cc8b';
++const viewId = '68ac39b5-5123-47a0-a81c-bccc1b631be7';
++let mockParams = { workspaceId, viewId };
+
+-function openSavedPage(getUserWorkspaceInfo: AFService['getUserWorkspaceInfo']) {
+-  const service = { getUserWorkspaceInfo } as AFService;
++function openSavedPage(getUserWorkspaceInfo: AFService['getUserWorkspaceInfo'], post?: jest.Mock) {
++  const client = post ? { post } : null;
++  const service = { getUserWorkspaceInfo, getAxiosInstance: () => client } as AFService;
+   return render(
+@@ -47,2 +55,3 @@ beforeEach(() => {
+   jest.resetAllMocks();
++  mockParams = { workspaceId, viewId };
+   jest.mocked(getTokenParsed).mockReturnValue(token);
+@@ -66,2 +75,24 @@ it('opens the saved deep link after attachment authorization while workspace met
+
++it('resolves a saved readable link after attachment authorization without waiting for workspace metadata', async () => {
++  mockParams = { workspaceId: 'my-workspace', viewId: 'to-dos' };
++  let authorizeAttachments: () => void = () => undefined;
++  jest.mocked(syncAttachmentSession).mockImplementation(() => new Promise<boolean>((resolve) => {
++    authorizeAttachments = () => resolve(true);
++  }));
++  const getUserWorkspaceInfo = jest.fn(() => new Promise<never>(() => undefined));
++  const post = jest.fn().mockResolvedValue({
++    data: {
++      code: 0,
++      data: { workspace_id: workspaceId, workspace_slug: 'my-workspace', page_id: viewId, page_slug: 'to-dos' },
++    },
++  });
++  openSavedPage(getUserWorkspaceInfo, post);
++
++  expect(post).not.toHaveBeenCalled();
++  expect(screen.queryByText('Saved wiki page')).toBeNull();
++  await act(async () => authorizeAttachments());
++  expect(await screen.findByText('Saved wiki page')).toBeTruthy();
++  expect(post).toHaveBeenCalledWith('/api/wiki/path', { workspace: 'my-workspace', page: 'to-dos' }, expect.anything());
++});
++
+ it('lets the workspace request refresh an expired token before opening attachments', async () => {
 diff --git a/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx b/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx
 index 64bcd2d..f4791b7 100644
 --- a/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx
@@ -246,7 +300,7 @@ index 64bcd2d..f4791b7 100644
 +  }, [t, selectedBlockIds, editor, onlySingleBlockSelected, viewId, workspaceId]);
 
 diff --git a/src/components/editor/plugins/withPasted.ts b/src/components/editor/plugins/withPasted.ts
-index 5c8f77f..3dd97b6 100644
+index 8aa1a92..d659f67 100644
 --- a/src/components/editor/plugins/withPasted.ts
 +++ b/src/components/editor/plugins/withPasted.ts
 @@ -2,2 +2,3 @@ import { BasePoint, Element, Node, Text, Transforms } from 'slate';

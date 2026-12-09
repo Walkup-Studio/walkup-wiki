@@ -42,7 +42,7 @@ use actix_web::{guard, web, HttpResponse, ResponseError, Scope};
 use actix_web::{HttpRequest, Result};
 use anyhow::{anyhow, Context};
 use app_error::{AppError, ErrorCode};
-use appflowy_collaborate::actix_ws::entities::{
+use wiki_collaborate::actix_ws::entities::{
   ClientGenerateEmbeddingMessage, ClientHttpStreamMessage, ClientHttpUpdateMessage,
 };
 
@@ -572,7 +572,7 @@ async fn post_workspace_invite_handler(
     &user_uuid,
     &workspace_id,
     invitations,
-    &state.config.appflowy_web_url,
+    &state.config.wiki_web_url,
   )
   .await?;
   Ok(AppResponse::Ok().into())

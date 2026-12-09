@@ -229,7 +229,7 @@ services:
     image: appflowyinc/appflowy_worker:${APPFLOWY_WORKER_VERSION:-latest}
     build:
       context: .
-      dockerfile: ./services/appflowy-worker/Dockerfile
+      dockerfile: ./services/wiki-worker/Dockerfile
     ports:
       - "4001:4001"
     environment:

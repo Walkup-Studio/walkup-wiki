@@ -3,7 +3,6 @@ use crate::vector::embedder::AFEmbedder;
 use crate::vector::open_ai::group_paragraphs_by_max_content_len;
 use anyhow::anyhow;
 use app_error::AppError;
-use appflowy_ai_client::dto::EmbeddingModel;
 use async_openai::types::{CreateEmbeddingRequestArgs, EmbeddingInput, EncodingFormat};
 use async_trait::async_trait;
 use collab::preclude::Collab;
@@ -14,6 +13,7 @@ use serde_json::json;
 use tracing::{debug, error, trace, warn};
 use twox_hash::xxhash64::Hasher;
 use uuid::Uuid;
+use wiki_ai_client::dto::EmbeddingModel;
 
 pub struct DocumentIndexer;
 
@@ -55,10 +55,10 @@ impl Indexer for DocumentIndexer {
       object_id,
       paragraphs,
       model,
-      get_env_var("APPFLOWY_EMBEDDING_CHUNK_SIZE", "2000")
+      get_env_var("WIKI_EMBEDDING_CHUNK_SIZE", "2000")
         .parse::<usize>()
         .unwrap_or(1000),
-      get_env_var("APPFLOWY_EMBEDDING_CHUNK_OVERLAP", "200")
+      get_env_var("WIKI_EMBEDDING_CHUNK_OVERLAP", "200")
         .parse::<usize>()
         .unwrap_or(200),
     )

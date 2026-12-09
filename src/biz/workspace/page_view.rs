@@ -1,5 +1,5 @@
 use super::publish::PublishedCollabStore;
-use crate::api::metrics::AppFlowyWebMetrics;
+use crate::api::metrics::WikiWebMetrics;
 use crate::biz::chat::ops::create_chat;
 use crate::biz::collab::database::{
   resolve_dependencies_when_create_database_linked_view, LinkedViewDependencies,
@@ -17,7 +17,6 @@ use crate::biz::collab::utils::{
 use crate::state::AppState;
 use anyhow::anyhow;
 use app_error::AppError;
-use appflowy_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
 use chrono::DateTime;
 use collab::core::collab::{default_client_id, Collab, CollabOptions};
 use collab::core::origin::CollabClient;
@@ -75,6 +74,7 @@ use std::time::{Duration, Instant};
 use tokio::time::timeout_at;
 use tracing::instrument;
 use uuid::Uuid;
+use wiki_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
 use workspace_template::document::parser::{JsonToDocumentParser, SerdeBlock};
 use yrs::block::ClientID;
 
@@ -215,7 +215,7 @@ pub async fn update_space(
   )
   .await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -267,7 +267,7 @@ pub async fn create_space(
     )
     .await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -335,7 +335,7 @@ pub async fn create_folder_view(
   };
 
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user.clone(),
     workspace_id,
@@ -347,7 +347,7 @@ pub async fn create_folder_view(
     (workspace_database_id, workspace_database_update)
   {
     update_workspace_database_data(
-      &state.metrics.appflowy_web_metrics,
+      &state.metrics.wiki_web_metrics,
       &state.ws_server,
       user,
       workspace_id,
@@ -1242,7 +1242,7 @@ async fn create_document_page(
   transaction.commit().await?;
 
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1407,7 +1407,7 @@ async fn create_database_page(
   transaction.commit().await?;
 
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user.clone(),
     workspace_id,
@@ -1415,7 +1415,7 @@ async fn create_database_page(
   )
   .await?;
   update_workspace_database_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1480,7 +1480,7 @@ async fn create_chat_page(
   )
   .await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user.clone(),
     workspace_id,
@@ -1514,7 +1514,7 @@ pub async fn move_page(
   )
   .await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1536,7 +1536,7 @@ pub async fn reorder_favorite_page(
   let folder_update =
     reorder_favorite_section(view_id, prev_view_id, &mut folder, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1560,7 +1560,7 @@ pub async fn move_page_to_trash(
   }
   let folder_update = move_view_to_trash(view_id, &mut folder, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1580,7 +1580,7 @@ pub async fn restore_page_from_trash(
   check_folder_own_trash_access(&folder, user.uid, &workspace_id, view_id)?;
   let folder_update = move_view_out_from_trash(view_id, &mut folder, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1602,7 +1602,7 @@ pub async fn add_recent_pages(
   }
   let folder_update = extend_recent_views(&recent_view_ids, &mut folder, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1620,7 +1620,7 @@ pub async fn restore_all_pages_from_trash(
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
   let folder_update = move_all_views_out_from_trash(&mut folder, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1647,7 +1647,7 @@ pub async fn delete_trash(
   }
   let update = delete_view_from_trash(view_id, &mut folder, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1665,7 +1665,7 @@ pub async fn delete_all_pages_from_trash(
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
   let update = delete_all_views_from_trash(&mut folder, user.uid, &workspace_id).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1690,7 +1690,7 @@ pub async fn update_page(
   let folder_update =
     update_view_properties(view_id, &mut folder, name, icon, is_locked, extra, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1711,7 +1711,7 @@ pub async fn update_page_name(
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
   let folder_update = update_view_name(view_id, &mut folder, name, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1732,7 +1732,7 @@ pub async fn update_page_icon(
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
   let folder_update = update_view_icon(view_id, &mut folder, icon, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1753,7 +1753,7 @@ pub async fn update_page_extra(
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
   let folder_update = update_view_extra(view_id, &mut folder, extra, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1777,7 +1777,7 @@ pub async fn favorite_page(
   let folder_update =
     update_favorite_view(view_id, &mut folder, is_favorite, is_pinned, user.uid).await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -1847,7 +1847,7 @@ pub async fn publish_page(
       child_views: None,
     },
     // Note: The use of child views and ancestor views are going to be deprecated in
-    // appflowy web as there is now endpoint to obtain published outline.
+    // the browser client as there is no endpoint to obtain published outline.
     child_views: vec![],
     ancestor_views: vec![],
   };
@@ -2432,7 +2432,7 @@ pub async fn create_database_view(
   .await?;
 
   update_database_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user.clone(),
     workspace_id,
@@ -2441,7 +2441,7 @@ pub async fn create_database_view(
   )
   .await?;
   update_workspace_database_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user.clone(),
     workspace_id,
@@ -2450,7 +2450,7 @@ pub async fn create_database_view(
   )
   .await?;
   update_workspace_folder_data(
-    &state.metrics.appflowy_web_metrics,
+    &state.metrics.wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -2464,7 +2464,7 @@ pub async fn create_database_view(
 #[instrument(level = "debug", skip_all)]
 #[allow(clippy::too_many_arguments)]
 async fn update_collab_data_with_timeout(
-  appflowy_web_metrics: &AppFlowyWebMetrics,
+  wiki_web_metrics: &WikiWebMetrics,
   update_publisher: &impl CollabUpdatePublisher,
   user: RealtimeUser,
   workspace_id: Uuid,
@@ -2473,7 +2473,7 @@ async fn update_collab_data_with_timeout(
   update: Vec<u8>,
   error_context: &str,
 ) -> Result<(), AppError> {
-  appflowy_web_metrics.record_update_size_bytes(update.len());
+  wiki_web_metrics.record_update_size_bytes(update.len());
 
   let origin = CollabOrigin::Client(CollabClient::new(user.uid, user.device_id.clone()));
   let result =
@@ -2485,7 +2485,7 @@ async fn update_collab_data_with_timeout(
   )
   .await
   .map_err(|err| {
-    appflowy_web_metrics.incr_apply_update_timeout_count(1);
+    wiki_web_metrics.incr_apply_update_timeout_count(1);
     AppError::Internal(anyhow!(
       "Failed to receive apply update within timeout: {}",
       err
@@ -2495,7 +2495,7 @@ async fn update_collab_data_with_timeout(
   match resp {
     Ok(_) => Ok(()),
     Err(err) => {
-      appflowy_web_metrics.incr_apply_update_failure_count(1);
+      wiki_web_metrics.incr_apply_update_failure_count(1);
       Err(AppError::Internal(anyhow!(
         "Failed to apply {} update: {}",
         error_context,
@@ -2516,7 +2516,7 @@ pub async fn update_page_collab_data(
 ) -> Result<(), AppError> {
   state
     .metrics
-    .appflowy_web_metrics
+    .wiki_web_metrics
     .record_update_size_bytes(doc_state.len());
   let origin = CollabOrigin::Client(CollabClient::new(user.uid, user.device_id.clone()));
   state
@@ -2529,14 +2529,14 @@ pub async fn update_page_collab_data(
 
 #[instrument(level = "debug", skip_all)]
 pub async fn update_workspace_folder_data(
-  appflowy_web_metrics: &AppFlowyWebMetrics,
+  wiki_web_metrics: &WikiWebMetrics,
   update_publisher: &impl CollabUpdatePublisher,
   user: RealtimeUser,
   workspace_id: Uuid,
   update: Vec<u8>,
 ) -> Result<(), AppError> {
   update_collab_data_with_timeout(
-    appflowy_web_metrics,
+    wiki_web_metrics,
     update_publisher,
     user,
     workspace_id,
@@ -2550,7 +2550,7 @@ pub async fn update_workspace_folder_data(
 
 #[instrument(level = "debug", skip_all)]
 pub async fn update_workspace_database_data(
-  appflowy_web_metrics: &AppFlowyWebMetrics,
+  wiki_web_metrics: &WikiWebMetrics,
   update_publisher: &impl CollabUpdatePublisher,
   user: RealtimeUser,
   workspace_id: Uuid,
@@ -2558,7 +2558,7 @@ pub async fn update_workspace_database_data(
   update: Vec<u8>,
 ) -> Result<(), AppError> {
   update_collab_data_with_timeout(
-    appflowy_web_metrics,
+    wiki_web_metrics,
     update_publisher,
     user,
     workspace_id,
@@ -2572,7 +2572,7 @@ pub async fn update_workspace_database_data(
 
 #[instrument(level = "debug", skip_all)]
 pub async fn update_database_data(
-  appflowy_web_metrics: &AppFlowyWebMetrics,
+  wiki_web_metrics: &WikiWebMetrics,
   update_publisher: &impl CollabUpdatePublisher,
   user: RealtimeUser,
   workspace_id: Uuid,
@@ -2580,7 +2580,7 @@ pub async fn update_database_data(
   update: Vec<u8>,
 ) -> Result<(), AppError> {
   update_collab_data_with_timeout(
-    appflowy_web_metrics,
+    wiki_web_metrics,
     update_publisher,
     user,
     workspace_id,
@@ -2669,6 +2669,6 @@ async fn get_all_user_uuids_with_guest_access_to_page(
   _workspace_id: &Uuid,
   _view_id: &Uuid,
 ) -> Result<Vec<Uuid>, AppError> {
-  // Note: the open source version of AppFlowy Cloud does not support guest access, hence this will always return empty.
+  // Note: this deployment does not support guest access, hence this will always return empty.
   Ok(vec![])
 }

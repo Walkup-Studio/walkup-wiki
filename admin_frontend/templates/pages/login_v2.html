@@ -2,7 +2,7 @@
 {% extends "layouts/base.html" %}
 
 <!-- prettier-ignore -->
-{% block title %} AppFlowy Cloud Login {% endblock %}
+{% block title %} Walkup Wiki Login {% endblock %}
 
 <!-- prettier-ignore -->
 {% block head %}
@@ -17,7 +17,7 @@
     <div id="login-splash">
       {% include "../assets/logo.html" %}
     </div>
-    <h2>Welcome to AppFlowy</h3>
+    <h2>Welcome to Walkup Wiki</h2>
     <form>
       {% if let Some(redirect_to) = redirect_to %}
         <input type="hidden" name="redirect_to" value="{{ redirect_to }}">

@@ -7,30 +7,30 @@ use database_entity::dto::ProcessedPageMentionNotification;
 use sqlx::PgPool;
 use tokio::time::interval;
 
-use crate::mailer::{AFCloudMailer, PageMentionNotificationMailerParam};
+use crate::mailer::{PageMentionNotificationMailerParam, WikiMailer};
 
 pub struct EmailNotificationWorker {
   pub pg_pool: PgPool,
-  pub mailer: AFCloudMailer,
+  pub mailer: WikiMailer,
   pub notification_interval_seconds: u64,
   pub notification_grace_period_seconds: u64,
-  pub appflowy_web_url: String,
+  pub wiki_web_url: String,
 }
 
 impl EmailNotificationWorker {
   pub fn new(
     pg_pool: PgPool,
-    mailer: AFCloudMailer,
+    mailer: WikiMailer,
     notification_interval_seconds: u64,
     notification_grace_period_seconds: u64,
-    appflowy_web_url: &str,
+    wiki_web_url: &str,
   ) -> Self {
     Self {
       pg_pool,
       mailer,
       notification_interval_seconds,
       notification_grace_period_seconds,
-      appflowy_web_url: appflowy_web_url.to_string(),
+      wiki_web_url: wiki_web_url.to_string(),
     }
   }
 
@@ -67,7 +67,7 @@ impl EmailNotificationWorker {
         for mention in page_mentions {
           let mut page_url = format!(
             "{}/app/{}/{}",
-            self.appflowy_web_url, mention.workspace_id, mention.view_id
+            self.wiki_web_url, mention.workspace_id, mention.view_id
           );
           if let Some(block_id) = mention.block_id {
             page_url.push_str(&format!("?blockId={}", block_id));
@@ -80,7 +80,7 @@ impl EmailNotificationWorker {
             mentioner_name: mention.mentioner_name,
             mentioned_page_url: format!(
               "{}/app/{}/{}",
-              self.appflowy_web_url, mention.workspace_id, mention.view_id
+              self.wiki_web_url, mention.workspace_id, mention.view_id
             ),
             mentioned_at: mention
               .mentioned_at

@@ -18,6 +18,7 @@ aprender-legacy-codec.workspace = true
 tokio-tungstenite = { workspace = true, optional = true }
 prost.workspace = true
 database-entity.workspace = true
+infra.workspace = true
 yrs.workspace = true
 collab-rt-protocol.workspace = true
 serde_repr = "0.1"

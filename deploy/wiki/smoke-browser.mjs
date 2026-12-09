@@ -211,8 +211,12 @@ async function browserCanReadAttachment(session, asset) {
   });
 }
 
-async function verifyCallbackReturn({ session, find, documentUrl, legacyDocumentUrl, browser, asset }) {
-  assert.equal(await browserCanReadAttachment(session, asset), false, 'A prior attachment session survived sign-out');
+async function verifyCallbackReturn({
+  session, find, documentUrl, destinationUrl, browser, asset, savedText, previousGrant = null,
+}) {
+  if (!previousGrant) {
+    assert.equal(await browserCanReadAttachment(session, asset), false, 'A prior attachment session survived sign-out');
+  }
   const issued = await fetch(new URL('/gotrue/token?grant_type=password', browser.origin), {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify(browser.credentials), redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -222,7 +226,7 @@ async function verifyCallbackReturn({ session, find, documentUrl, legacyDocument
   assert.ok(grant.access_token && grant.refresh_token && grant.user?.id, 'Incomplete callback fixture');
 
   // A real OAuth click saves the local destination before leaving for the provider.
-  const destination = new URL(legacyDocumentUrl);
+  const destination = new URL(destinationUrl);
   destination.searchParams.set('wiki-smoke', 'callback');
   destination.hash = 'wiki-smoke';
   const expected = new URL(documentUrl);
@@ -238,15 +242,23 @@ async function verifyCallbackReturn({ session, find, documentUrl, legacyDocument
   }).toString();
   await session('POST', '/url', { url: callback.href });
   await expectBrowserUrl(session, expected, 'The callback did not open the readable destination with its query and fragment');
-  await find(`#editor-${browser.viewId}[contenteditable="true"]`);
+  const editor = await find(`#editor-${browser.viewId}[contenteditable="true"]`);
   // Assertions never print the current URL or a token-bearing response.
   assert.ok(await session('POST', '/execute/sync', {
-    script: `const token = JSON.parse(localStorage.getItem('token') || 'null');
-      return location.href === arguments[0] && localStorage.getItem('redirectTo') === null &&
-        token?.user?.id === arguments[1] && Boolean(token.access_token && token.refresh_token) &&
-        token.expires_at > Date.now() / 1000;`,
-    args: [expected.href, grant.user.id],
+    script: `const [destination, userId, oldGrant] = arguments;
+      const token = JSON.parse(localStorage.getItem('token') || 'null');
+      return location.href === destination && localStorage.getItem('redirectTo') === null &&
+        token?.user?.id === userId && Boolean(token.access_token && token.refresh_token) &&
+        token.refresh_token !== oldGrant && token.expires_at > Date.now() / 1000 &&
+        performance.getEntriesByType('navigation')[0]?.type === 'navigate';`,
+    args: [expected.href, grant.user.id, previousGrant],
   }), 'The callback did not return to the saved document with a refreshed session');
+  let body = await session('GET', `${editor}/text`);
+  for (let attempt = 0; attempt < 32 && !body.includes(savedText); attempt += 1) {
+    await wait(250);
+    body = await session('GET', `${editor}/text`);
+  }
+  assert.ok(body.includes(savedText), 'The callback did not render the saved editor body on first navigation');
   assert.equal(await browserCanReadAttachment(session, asset), true, 'The callback session could not read the protected attachment');
 }
 
@@ -291,7 +303,24 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...
     });
     assert.equal(expired.status, 400, 'The signed-out browser could still refresh');
     assert.equal((await expired.json()).error, 'invalid_grant');
-    await verifyCallbackReturn({ session, find, documentUrl, legacyDocumentUrl, browser, asset });
+    await verifyCallbackReturn({
+      session, find, documentUrl, destinationUrl: legacyDocumentUrl, browser, asset, savedText: browserText,
+    });
+
+    const forcedLogin = new URL('/login', browser.origin);
+    forcedLogin.search = new URLSearchParams({ force: 'true', redirectTo: documentUrl.href });
+    await session('POST', '/url', { url: forcedLogin.href });
+    await find('#root button');
+    const previousGrant = await session('POST', '/execute/sync', {
+      script: `if (location.href !== arguments[0]) return null;
+        const token = JSON.parse(localStorage.getItem('token') || 'null');
+        return token?.expires_at > Date.now() / 1000 ? token.refresh_token : null;`,
+      args: [forcedLogin.href],
+    });
+    assert.ok(previousGrant, 'Forced sign-in did not keep the prior grant active on the login screen');
+    await verifyCallbackReturn({
+      session, find, documentUrl, destinationUrl: documentUrl, browser, asset, savedText: browserText, previousGrant,
+    });
   });
 }
 

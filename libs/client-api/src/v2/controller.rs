@@ -5,7 +5,6 @@ use crate::sync_trace;
 use crate::v2::actor::{WorkspaceAction, WorkspaceControllerActor, WsConn};
 use crate::v2::conn_retry::{ReconnectTarget, ReconnectionManager};
 use app_error::ErrorCode;
-use appflowy_proto::{Rid, WorkspaceNotification};
 use async_trait::async_trait;
 use collab::preclude::Collab;
 use collab_rt_protocol::CollabRef;
@@ -22,6 +21,7 @@ use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_util::sync::CancellationToken;
 use tracing::instrument;
+use wiki_proto::{Rid, WorkspaceNotification};
 use yrs::block::ClientID;
 
 #[derive(Clone)]
@@ -214,8 +214,8 @@ impl Display for DisconnectedReason {
   }
 }
 
-impl From<appflowy_proto::Error> for DisconnectedReason {
-  fn from(value: appflowy_proto::Error) -> Self {
+impl From<wiki_proto::Error> for DisconnectedReason {
+  fn from(value: wiki_proto::Error) -> Self {
     DisconnectedReason::MessageDecode(value.to_string().into())
   }
 }

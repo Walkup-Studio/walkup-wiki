@@ -1,5 +1,4 @@
 use app_error::AppError;
-use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
 use collab::core::collab::{default_client_id, CollabOptions, DataSource};
 use collab::preclude::Collab;
 use collab_database::database::DatabaseBody;
@@ -38,6 +37,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::{instrument, trace};
 use uuid::Uuid;
+use wiki_collaborate::ws2::WorkspaceCollabInstanceCache;
 use yrs::block::ClientID;
 use yrs::Map;
 

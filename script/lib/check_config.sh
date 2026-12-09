@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # =============================================================================
-# AppFlowy Cloud - Diagnostic Tool - Configuration Validation
+# Walkup Wiki - Diagnostic Tool - Configuration Validation
 # =============================================================================
 # This module handles configuration validation including:
 # - URL scheme alignment and consistency checks
@@ -270,27 +270,27 @@ check_jwt_secrets() {
     fi
 
     local gotrue_secret="${GOTRUE_JWT_SECRET}"
-    local appflowy_secret="${APPFLOWY_GOTRUE_JWT_SECRET}"
+    local wiki_secret="${APPFLOWY_GOTRUE_JWT_SECRET}"
 
     # Source code analysis (src/config/config.rs line 213):
-    # - APPFLOWY_GOTRUE_JWT_SECRET: Optional, defaults to "hello456" in AppFlowy Cloud code
+    # - APPFLOWY_GOTRUE_JWT_SECRET: Optional, defaults to "hello456" in Walkup Wiki code
     # Docker compose analysis (line 117):
     # - APPFLOWY_GOTRUE_JWT_SECRET=${GOTRUE_JWT_SECRET} in container
     # This means:
     # 1. .env only needs GOTRUE_JWT_SECRET
     # 2. Docker compose auto-sets APPFLOWY_GOTRUE_JWT_SECRET from GOTRUE_JWT_SECRET
-    # 3. If neither is set, AppFlowy Cloud uses default "hello456"
+    # 3. If neither is set, Walkup Wiki uses default "hello456"
 
-    # Determine effective AppFlowy secret
-    if [[ -z "$appflowy_secret" ]]; then
+    # Determine effective Wiki secret
+    if [[ -z "$wiki_secret" ]]; then
         # If APPFLOWY_GOTRUE_JWT_SECRET not in .env, docker-compose sets it from GOTRUE_JWT_SECRET
         # If that's also empty, code defaults to "hello456"
         if [[ -n "$gotrue_secret" ]]; then
-            appflowy_secret="$gotrue_secret"
+            wiki_secret="$gotrue_secret"
             print_verbose "APPFLOWY_GOTRUE_JWT_SECRET not set - will use GOTRUE_JWT_SECRET via docker-compose"
         else
-            appflowy_secret="hello456"
-            print_info "JWT secrets not configured - using default: $(mask_sensitive "$appflowy_secret")"
+            wiki_secret="hello456"
+            print_info "JWT secrets not configured - using default: $(mask_sensitive "$wiki_secret")"
             print_info "  Recommended: Set GOTRUE_JWT_SECRET in .env for production"
         fi
     fi
@@ -300,15 +300,15 @@ check_jwt_secrets() {
         print_error "GOTRUE_JWT_SECRET is not set in .env (REQUIRED)"
         print_error "  GoTrue container requires this for authentication"
         print_error "  Fix: Add to .env file:"
-        print_error "    GOTRUE_JWT_SECRET=$appflowy_secret"
+        print_error "    GOTRUE_JWT_SECRET=$wiki_secret"
         return 1
     fi
 
     # Check if they match
-    if [[ "$gotrue_secret" != "$appflowy_secret" ]]; then
+    if [[ "$gotrue_secret" != "$wiki_secret" ]]; then
         print_error "JWT secrets do not match (CRITICAL)"
         print_error "  GOTRUE_JWT_SECRET: $(mask_sensitive "$gotrue_secret")"
-        print_error "  APPFLOWY_GOTRUE_JWT_SECRET: $(mask_sensitive "$appflowy_secret")"
+        print_error "  APPFLOWY_GOTRUE_JWT_SECRET: $(mask_sensitive "$wiki_secret")"
         print_error "  Fix: Ensure both match in .env:"
         print_error "    GOTRUE_JWT_SECRET=$gotrue_secret"
         print_error "    # APPFLOWY_GOTRUE_JWT_SECRET not needed (auto-set from GOTRUE_JWT_SECRET)"
@@ -327,30 +327,30 @@ check_database_urls() {
     fi
 
     local gotrue_db="${GOTRUE_DATABASE_URL}"
-    local appflowy_db="${APPFLOWY_DATABASE_URL}"
+    local wiki_db="${APPFLOWY_DATABASE_URL}"
 
     if [[ -z "$gotrue_db" ]]; then
         print_error "GOTRUE_DATABASE_URL is not set"
         return 1
     fi
 
-    if [[ -z "$appflowy_db" ]]; then
+    if [[ -z "$wiki_db" ]]; then
         print_error "APPFLOWY_DATABASE_URL is not set"
         return 1
     fi
 
     # Extract database host from URLs
     local gotrue_host=$(echo "$gotrue_db" | sed -n 's|.*@\([^:/]*\).*|\1|p')
-    local appflowy_host=$(echo "$appflowy_db" | sed -n 's|.*@\([^:/]*\).*|\1|p')
+    local wiki_host=$(echo "$wiki_db" | sed -n 's|.*@\([^:/]*\).*|\1|p')
 
-    if [[ "$gotrue_host" != "$appflowy_host" ]]; then
-        print_warning "Database hosts differ: GoTrue($gotrue_host) vs AppFlowy($appflowy_host)"
+    if [[ "$gotrue_host" != "$wiki_host" ]]; then
+        print_warning "Database hosts differ: GoTrue($gotrue_host) vs Wiki($wiki_host)"
     else
         print_success "Database hosts match: $gotrue_host"
     fi
 
     print_verbose "GOTRUE_DATABASE_URL: $(echo $gotrue_db | sed 's|://.*@|://***:***@|')"
-    print_verbose "APPFLOWY_DATABASE_URL: $(echo $appflowy_db | sed 's|://.*@|://***:***@|')"
+    print_verbose "APPFLOWY_DATABASE_URL: $(echo $wiki_db | sed 's|://.*@|://***:***@|')"
 
     return 0
 }
@@ -374,7 +374,7 @@ check_base_urls() {
     # It's the only variable without a default that causes startup failure
     if [[ -z "$web_url" ]]; then
         print_error "APPFLOWY_WEB_URL is not set (REQUIRED)"
-        print_error "  AppFlowy Cloud will fail to start without this"
+        print_error "  Walkup Wiki will fail to start without this"
         print_error "  Fix: Add to .env file:"
         print_error "    APPFLOWY_WEB_URL=\${APPFLOWY_BASE_URL}"
         print_error "  For custom web deployment:"
@@ -472,13 +472,13 @@ check_smtp_configuration() {
     local gotrue_smtp_port="${GOTRUE_SMTP_PORT}"
     local gotrue_smtp_user="${GOTRUE_SMTP_USER}"
 
-    local appflowy_smtp_host="${APPFLOWY_MAILER_SMTP_HOST}"
-    local appflowy_smtp_port="${APPFLOWY_MAILER_SMTP_PORT}"
-    local appflowy_smtp_username="${APPFLOWY_MAILER_SMTP_USERNAME}"
-    local appflowy_smtp_email="${APPFLOWY_MAILER_SMTP_EMAIL}"
+    local wiki_smtp_host="${APPFLOWY_MAILER_SMTP_HOST}"
+    local wiki_smtp_port="${APPFLOWY_MAILER_SMTP_PORT}"
+    local wiki_smtp_username="${APPFLOWY_MAILER_SMTP_USERNAME}"
+    local wiki_smtp_email="${APPFLOWY_MAILER_SMTP_EMAIL}"
 
     local has_gotrue_smtp=false
-    local has_appflowy_smtp=false
+    local has_wiki_smtp=false
     local has_issues=false
 
     # Check if GOTRUE SMTP is configured
@@ -489,14 +489,14 @@ check_smtp_configuration() {
     fi
 
     # Check if APPFLOWY MAILER SMTP is configured
-    if [[ -n "$appflowy_smtp_host" && -n "$appflowy_smtp_port" ]]; then
-        has_appflowy_smtp=true
-        print_success "APPFLOWY_MAILER SMTP configured: $appflowy_smtp_host:$appflowy_smtp_port"
+    if [[ -n "$wiki_smtp_host" && -n "$wiki_smtp_port" ]]; then
+        has_wiki_smtp=true
+        print_success "APPFLOWY_MAILER SMTP configured: $wiki_smtp_host:$wiki_smtp_port"
         print_verbose "  Used for: Workspace invitations, sharing notifications"
     fi
 
     # Critical check: GOTRUE configured but APPFLOWY not configured
-    if [[ "$has_gotrue_smtp" == "true" && "$has_appflowy_smtp" == "false" ]]; then
+    if [[ "$has_gotrue_smtp" == "true" && "$has_wiki_smtp" == "false" ]]; then
         print_error "SMTP Configuration Incomplete (CRITICAL for workspace sharing)"
         print_error "  Issue: GOTRUE_SMTP is configured but APPFLOWY_MAILER_SMTP is not"
         print_error "  Impact: Users CANNOT share workspaces or send invitations"
@@ -518,7 +518,7 @@ check_smtp_configuration() {
     fi
 
     # Warning: Neither configured
-    if [[ "$has_gotrue_smtp" == "false" && "$has_appflowy_smtp" == "false" ]]; then
+    if [[ "$has_gotrue_smtp" == "false" && "$has_wiki_smtp" == "false" ]]; then
         print_info "SMTP: Not configured (email features disabled)"
         print_info "  Without SMTP, the following features won't work:"
         print_info "    - Workspace invitations (users cannot share workspaces)"
@@ -530,18 +530,18 @@ check_smtp_configuration() {
     fi
 
     # Success: Both configured
-    if [[ "$has_gotrue_smtp" == "true" && "$has_appflowy_smtp" == "true" ]]; then
+    if [[ "$has_gotrue_smtp" == "true" && "$has_wiki_smtp" == "true" ]]; then
         print_success "SMTP: Fully configured for all email features"
 
         # Check if credentials are set
-        if [[ -z "$appflowy_smtp_username" || -z "$appflowy_smtp_email" ]]; then
+        if [[ -z "$wiki_smtp_username" || -z "$wiki_smtp_email" ]]; then
             print_warning "APPFLOWY_MAILER_SMTP_USERNAME or APPFLOWY_MAILER_SMTP_EMAIL not set"
         fi
     fi
 
     # Additional validation: Check TLS kind
     local tls_kind="${APPFLOWY_MAILER_SMTP_TLS_KIND}"
-    if [[ "$has_appflowy_smtp" == "true" ]]; then
+    if [[ "$has_wiki_smtp" == "true" ]]; then
         if [[ -z "$tls_kind" ]]; then
             print_warning "APPFLOWY_MAILER_SMTP_TLS_KIND not set (defaults may not work)"
             print_warning "  Recommended values: 'wrapper' (port 465), 'required' (port 587)"
@@ -566,7 +566,7 @@ check_ai_server_configuration() {
 
     local ai_server_host="${AI_SERVER_HOST}"
     local ai_server_port="${AI_SERVER_PORT}"
-    local appflowy_ai_version="${APPFLOWY_AI_VERSION}"
+    local wiki_ai_version="${APPFLOWY_AI_VERSION}"
 
     # Check if AI server is configured
     if [[ -z "$ai_server_host" && -z "$ai_server_port" ]]; then
@@ -590,8 +590,8 @@ check_ai_server_configuration() {
     print_verbose "  Used for: AI chat, completions, embeddings, and smart search"
 
     # Check AI version if specified
-    if [[ -n "$appflowy_ai_version" ]]; then
-        print_verbose "  AI Server Version: $appflowy_ai_version"
+    if [[ -n "$wiki_ai_version" ]]; then
+        print_verbose "  AI Server Version: $wiki_ai_version"
     else
         print_verbose "  AI Server Version: latest (default)"
     fi
@@ -657,7 +657,7 @@ check_nginx_websocket_config() {
 
     print_verbose "Found nginx config: $nginx_conf"
 
-    # Check for WebSocket upgrade headers in location blocks that proxy to AppFlowy
+    # Check for WebSocket upgrade headers in location blocks that proxy to the Wiki
     local has_ws_location=false
     local has_upgrade_header=false
     local has_connection_header=false
@@ -998,7 +998,7 @@ check_plan_limits() {
     # Get appflowy_cloud container ID
     local container_id=$($compose_cmd ps -q appflowy_cloud 2>/dev/null)
     if [[ -z "$container_id" ]]; then
-        print_verbose "AppFlowy Cloud container not found"
+        print_verbose "Walkup Wiki container not found"
         return 0
     fi
 

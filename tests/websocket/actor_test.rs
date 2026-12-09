@@ -1,13 +1,13 @@
 use actix::{Actor, Context, Handler};
-use appflowy_collaborate::actix_ws::client::rt_client::{
-  HandlerResult, RealtimeClient, RealtimeServer,
-};
-use appflowy_collaborate::actix_ws::entities::{ClientWebSocketMessage, Connect, Disconnect};
-use appflowy_collaborate::error::RealtimeError;
 use collab_rt_entity::user::RealtimeUser;
 use collab_rt_entity::{MessageByObjectId, RealtimeMessage};
 use semver::Version;
 use std::time::Duration;
+use wiki_collaborate::actix_ws::client::rt_client::{
+  HandlerResult, RealtimeClient, RealtimeServer,
+};
+use wiki_collaborate::actix_ws::entities::{ClientWebSocketMessage, Connect, Disconnect};
+use wiki_collaborate::error::RealtimeError;
 
 #[actix_rt::test]
 async fn test_handle_message() {

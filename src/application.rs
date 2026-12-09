@@ -31,12 +31,6 @@ use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::sync::RwLock;
 use tracing::{error, info};
 
-use appflowy_ai_client::client::AppFlowyAIClient;
-use appflowy_collaborate::actix_ws::server::RealtimeServerActor;
-use appflowy_collaborate::collab::cache::CollabCache;
-use appflowy_collaborate::collab::collab_store::CollabStoreImpl;
-use appflowy_collaborate::ws2::{CollabManager, WsServer};
-use appflowy_collaborate::CollaborationServer;
 use collab_stream::awareness_gossip::AwarenessGossip;
 use collab_stream::metrics::CollabStreamMetrics;
 use collab_stream::stream_router::{StreamRouter, StreamRouterOptions};
@@ -48,6 +42,12 @@ use infra::env_util::get_env_var;
 use infra::thread_pool::ThreadPoolNoAbortBuilder;
 use mailer::sender::Mailer;
 use snowflake::Snowflake;
+use wiki_ai_client::client::WikiAIClient;
+use wiki_collaborate::actix_ws::server::RealtimeServerActor;
+use wiki_collaborate::collab::cache::CollabCache;
+use wiki_collaborate::collab::collab_store::CollabStoreImpl;
+use wiki_collaborate::ws2::{CollabManager, WsServer};
+use wiki_collaborate::CollaborationServer;
 
 use crate::api::access_request::access_request_scope;
 use crate::api::ai::ai_completion_scope;
@@ -72,7 +72,7 @@ use crate::biz::workspace::publish::{
 use crate::config::config::{
   Config, DatabaseSetting, GoTrueSetting, PublishedCollabStorageBackend, S3Setting,
 };
-use crate::mailer::AFCloudMailer;
+use crate::mailer::WikiMailer;
 use crate::middleware::metrics_mw::MetricsMiddleware;
 use crate::middleware::request_id::RequestIdMiddleware;
 use crate::state::{AppMetrics, AppState, GoTrueAdmin, UserCache};
@@ -134,8 +134,8 @@ pub async fn run_actix_server(
   .unwrap();
 
   let realtime_server_actor = Supervisor::start(|_| RealtimeServerActor(realtime_server));
-  let public_features_enabled = get_env_var("APPFLOWY_ENABLE_PUBLIC_FEATURES", "false") == "true";
-  let indexed_search_enabled = get_env_var("APPFLOWY_INDEXER_ENABLED", "true")
+  let public_features_enabled = get_env_var("WIKI_ENABLE_PUBLIC_FEATURES", "false") == "true";
+  let indexed_search_enabled = get_env_var("WIKI_INDEXER_ENABLED", "true")
     .parse::<bool>()
     .unwrap_or(true);
   let mut server = HttpServer::new(move || {
@@ -249,14 +249,14 @@ pub async fn init_state(config: &Config) -> Result<AppState, Error> {
   )
   .await?;
 
-  info!("Setup AppFlowy AI: {}", config.appflowy_ai.url());
-  let appflowy_ai_client = AppFlowyAIClient::new(&config.appflowy_ai.url());
+  info!("Configure Wiki AI: {}", config.wiki_ai.url());
+  let wiki_ai_client = WikiAIClient::new(&config.wiki_ai.url());
   // Pg listeners
   info!("Setting up Pg listeners...");
   let pg_listeners = Arc::new(PgListeners::new(&pg_pool).await?);
   // let collab_member_listener = pg_listeners.subscribe_collab_member_change();
 
-  let use_redis_ac_cache = get_env_var("APPFLOWY_ACCESS_CONTROL_REDIS_CACHE_ENABLED", "false")
+  let use_redis_ac_cache = get_env_var("WIKI_ACCESS_CONTROL_REDIS_CACHE_ENABLED", "false")
     .parse::<bool>()
     .unwrap_or(false);
 
@@ -327,7 +327,7 @@ pub async fn init_state(config: &Config) -> Result<AppState, Error> {
     info!("Setting up background notification worker...");
     let email_notification_interval = config.notification.email_notification_interval_secs;
     let email_notification_grace_period = config.notification.email_notification_grace_period_secs;
-    let task_appflowy_web_url = config.appflowy_web_url.clone();
+    let task_wiki_web_url = config.wiki_web_url.clone();
     let task_mailer = mailer.clone();
     let task_pg_pool = pg_pool.clone();
     tokio::spawn(async move {
@@ -336,7 +336,7 @@ pub async fn init_state(config: &Config) -> Result<AppState, Error> {
         task_mailer,
         email_notification_interval,
         email_notification_grace_period,
-        &task_appflowy_web_url,
+        &task_wiki_web_url,
       );
       email_notification_worker.start_task().await;
     });
@@ -345,13 +345,13 @@ pub async fn init_state(config: &Config) -> Result<AppState, Error> {
   info!("Setting up Indexer scheduler...");
   let (open_ai_config, azure_ai_config) = get_open_ai_config();
   let embedder_config = IndexerConfiguration {
-    enable: get_env_var("APPFLOWY_INDEXER_ENABLED", "true")
+    enable: get_env_var("WIKI_INDEXER_ENABLED", "true")
       .parse::<bool>()
       .unwrap_or(true),
     open_ai_config,
     azure_ai_config,
-    embedding_buffer_size: appflowy_collaborate::config::get_env_var(
-      "APPFLOWY_INDEXER_EMBEDDING_BUFFER_SIZE",
+    embedding_buffer_size: wiki_collaborate::config::get_env_var(
+      "WIKI_INDEXER_EMBEDDING_BUFFER_SIZE",
       "5000",
     )
     .parse::<usize>()
@@ -397,7 +397,7 @@ pub async fn init_state(config: &Config) -> Result<AppState, Error> {
     metrics,
     gotrue_admin,
     mailer,
-    ai_client: appflowy_ai_client,
+    ai_client: wiki_ai_client,
     indexer_scheduler,
     ws_server,
   })
@@ -522,7 +522,7 @@ async fn create_bucket_if_not_exists(
   }
 }
 
-async fn get_mailer(mailer: &MailerSetting) -> Result<AFCloudMailer, Error> {
+async fn get_mailer(mailer: &MailerSetting) -> Result<WikiMailer, Error> {
   info!("Connecting to mailer with setting: {:?}", mailer);
   let mailer = Mailer::new(
     mailer.smtp_username.clone(),
@@ -534,7 +534,7 @@ async fn get_mailer(mailer: &MailerSetting) -> Result<AFCloudMailer, Error> {
   )
   .await?;
 
-  AFCloudMailer::new(mailer).await
+  WikiMailer::new(mailer).await
 }
 
 async fn get_connection_pool(setting: &DatabaseSetting) -> Result<PgPool, Error> {
@@ -575,7 +575,7 @@ async fn health_check() -> impl Responder {
 fn actix_cors_scope() -> actix_cors::Cors {
   Cors::default()
     .allowed_origin(&get_env_var(
-      "APPFLOWY_CORS_ALLOWED_ORIGIN",
+      "WIKI_CORS_ALLOWED_ORIGIN",
       "http://localhost:3000",
     ))
     .allowed_methods(vec!["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"])

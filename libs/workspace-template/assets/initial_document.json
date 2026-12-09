@@ -7,7 +7,7 @@
       "data": {
         "delta": [
           {
-            "insert": "Welcome to AppFlowy!"
+            "insert": "Welcome to Walkup Wiki!"
           }
         ],
         "level": 1
@@ -318,7 +318,7 @@
           },
           {
             "attributes": {
-              "href": "https://appflowy.gitbook.io/docs/essential-documentation/shortcuts"
+              "href": "https://wiki.example.test/keyboard"
             },
             "insert": "guide"
           }
@@ -334,7 +334,7 @@
           },
           {
             "attributes": {
-              "href": "https://appflowy.gitbook.io/docs/essential-documentation/markdown"
+              "href": "https://wiki.example.test/markdown"
             },
             "insert": "reference"
           }
@@ -486,31 +486,31 @@
       "data": {
         "delta": [
           {
-            "insert": "\nLike AppFlowy? Follow us:\n"
+            "insert": "\nFind more team resources:\n"
           },
           {
             "attributes": {
-              "href": "https://github.com/AppFlowy-IO/AppFlowy"
+              "href": "https://wiki.example.test/handbook"
             },
-            "insert": "GitHub"
+            "insert": "Team handbook"
           },
           {
             "insert": "\n"
           },
           {
             "attributes": {
-              "href": "https://twitter.com/appflowy"
+              "href": "https://wiki.example.test/updates"
             },
-            "insert": "Twitter"
+            "insert": "Studio updates"
           },
           {
-            "insert": ": @appflowy\n"
+            "insert": "\n"
           },
           {
             "attributes": {
-              "href": "https://blog-appflowy.ghost.io/"
+              "href": "https://wiki.example.test/project-notes"
             },
-            "insert": "Newsletter"
+            "insert": "Project notes"
           },
           {
             "insert": "\n"

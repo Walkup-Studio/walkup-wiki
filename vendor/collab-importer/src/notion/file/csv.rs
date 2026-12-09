@@ -118,6 +118,7 @@ impl ExportLinks {
     let mut files = BTreeSet::<PathBuf>::new();
     let mut urls = HashMap::<PathBuf, String>::new();
     let mut media_columns = Vec::new();
+    let file_columns = self.csv_file_columns(source, &headers, &records);
     for (index, name) in headers.iter().enumerate() {
       let mut cell_text = Vec::with_capacity(records.len());
       let mut media_data = Vec::with_capacity(records.len());
@@ -125,7 +126,7 @@ impl ExportLinks {
       let mut has_media = false;
       for record in &records {
         let value = record.get(index).ok_or(ImporterError::InvalidPathFormat)?;
-        self.check_csv_links(source, value)?;
+        self.check_csv_links(source, value, file_columns[index])?;
         let mut media = Vec::new();
         if let Some(paths) = self.csv_assets(source, value) {
           let mut converted = Vec::new();

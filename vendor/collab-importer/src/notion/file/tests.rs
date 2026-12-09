@@ -60,6 +60,14 @@ async fn markdown_keeps_scoped_files_rows_and_relative_pages() {
     .render_markdown(&page, body, "https://wiki.example", "workspace", "page")
     .await
     .unwrap();
+  let route = "/app/workspace/wview?r=wrow";
+  assert!(!document.to_json_value().to_string().contains(route));
+  let encoded = document.encode_collab().unwrap().doc_state;
+  assert!(
+    encoded
+      .windows(route.len())
+      .any(|part| part == route.as_bytes())
+  );
   let data = document.get_document_data().unwrap();
   let image = data.blocks.values().find(|b| b.ty == "image").unwrap();
   let file = data.blocks.values().find(|b| b.ty == "file").unwrap();
@@ -514,6 +522,8 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
     "Name,Files\nA,\"attached.pdf, lost.pdf\"\n",
     "Name,Link\nA,Project (Missing.md)\n",
     "Name,File\nA,Files/missing.bin\n",
+    "Name,Caption\nA,[guide](missing.pdf)\n",
+    "Name,Custom\nA,attached.pdf\nB,missing.pdf\n",
   ] {
     fs::write(&table, text).unwrap();
     assert!(links.unreferenced(std::slice::from_ref(&table)).is_err());
@@ -524,6 +534,48 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
   )
   .unwrap();
   assert!(links.unreferenced(std::slice::from_ref(&table)).is_ok());
+  let literal_csv =
+    "Name,Notes\nItem (word/word),example.test/user.bright\nTitle (2/3),example.test/user.c\n";
+  fs::write(&table, literal_csv).unwrap();
+  assert!(links.unreferenced(std::slice::from_ref(&table)).is_ok());
+  let (template, _) = links
+    .csv_template(
+      &table,
+      literal_csv,
+      &["1".into(), "2".into()],
+      "h",
+      "w",
+      "v",
+    )
+    .await
+    .unwrap();
+  for (source, row) in csv::Reader::from_reader(literal_csv.as_bytes())
+    .records()
+    .zip(&template.rows)
+  {
+    for (expected, field) in source.unwrap().iter().zip(&template.fields) {
+      assert_eq!(row.cells[&field.field_id]["data"].to_string(), expected);
+    }
+  }
+  let placeholder = "Keep [**unfinished**]() and []() here.";
+  fs::write(&page, placeholder).unwrap();
+  assert!(links.unreferenced(std::slice::from_ref(&page)).is_ok());
+  let (empty, _) = links
+    .render_markdown(&page, placeholder, "h", "w", "v")
+    .await
+    .unwrap();
+  let text = empty
+    .get_document_data()
+    .unwrap()
+    .meta
+    .text_map
+    .unwrap()
+    .into_values()
+    .collect::<String>();
+  assert!(text.contains("unfinished"));
+  for unexpected in ["href", "not included", "Attachment"] {
+    assert!(!text.contains(unexpected));
+  }
   let passive = "[Unsafe](javascript:blocked)";
   fs::write(&page, passive).unwrap();
   assert!(links.unreferenced(std::slice::from_ref(&page)).is_ok());
@@ -573,4 +625,53 @@ async fn literal_currency_and_explicit_notion_math_remain_distinct() {
       .values()
       .any(|b| b.data.values().any(|v| v == "a=b"))
   );
+}
+
+#[tokio::test]
+async fn authored_file_label_remains_next_to_its_original_download_filename() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let page = root.join("Guide.md");
+  let file = root.join("drawing.pdf");
+  fs::write(&file, b"PDF fixture").unwrap();
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::from([file])).unwrap();
+  for body in [
+    "[Original **design** drawing](drawing.pdf)",
+    "> [Original **design** drawing](drawing.pdf)",
+    "- Parent\n\n  [Original **design** drawing](drawing.pdf)",
+  ] {
+    let (doc, resource) = links
+      .render_markdown(&page, body, "https://wiki.example", "w", "d")
+      .await
+      .unwrap();
+    let data = doc.get_document_data().unwrap();
+    let native = data.blocks.values().find(|b| b.ty == "file").unwrap();
+    assert_eq!(native.data["name"], "drawing.pdf");
+    assert!(native.data["url"].as_str().unwrap().contains("/v1/blob/d/"));
+    assert_eq!(resource.files.len(), 1);
+    let siblings = &data.meta.children_map[&data.blocks[&native.parent].children];
+    let pos = siblings.iter().position(|id| id == &native.id).unwrap();
+    // A quote holds its first paragraph in the quote block's own text.
+    let label = pos
+      .checked_sub(1)
+      .map_or(&data.blocks[&native.parent], |previous| {
+        &data.blocks[&siblings[previous]]
+      });
+    let delta: Vec<serde_json::Value> = serde_json::from_str(
+      &data.meta.text_map.as_ref().unwrap()[label.external_id.as_ref().unwrap()],
+    )
+    .unwrap();
+    assert_eq!(
+      delta
+        .iter()
+        .filter_map(|op| op["insert"].as_str())
+        .collect::<String>(),
+      "Original design drawing"
+    );
+    assert!(
+      delta
+        .iter()
+        .any(|op| op["insert"] == "design" && op["attributes"]["bold"] == true)
+    );
+  }
 }

@@ -22,7 +22,7 @@ pub struct User {
 }
 
 pub fn generate_unique_email() -> String {
-  format!("user_{}@appflowy.io", Uuid::new_v4())
+  format!("user_{}@example.test", Uuid::new_v4())
 }
 
 pub async fn admin_user_client() -> Client {
@@ -99,14 +99,11 @@ pub async fn api_client_with_email(user_email: &str) -> client_api::Client {
   };
 
   let client = localhost_client();
-  let appflowy_sign_in_url = client
+  let wiki_sign_in_url = client
     .extract_sign_in_url(&new_user_sign_in_link)
     .await
     .unwrap();
-  client
-    .sign_in_with_url(&appflowy_sign_in_url)
-    .await
-    .unwrap();
+  client.sign_in_with_url(&wiki_sign_in_url).await.unwrap();
 
   client
 }

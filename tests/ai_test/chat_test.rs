@@ -1,9 +1,6 @@
 use crate::ai_test::util::extract_image_url;
 use std::time::Duration;
 
-use appflowy_ai_client::dto::{
-  ChatQuestionQuery, OutputContent, OutputContentMetadata, OutputLayout, ResponseFormat,
-};
 use client_api::entity::{QuestionStream, QuestionStreamValue};
 use client_api_test::{ai_test_enabled, TestClient};
 use futures_util::StreamExt;
@@ -13,6 +10,9 @@ use shared_entity::dto::chat_dto::{
   UpdateChatParams,
 };
 use uuid::Uuid;
+use wiki_ai_client::dto::{
+  ChatQuestionQuery, OutputContent, OutputContentMetadata, OutputLayout, ResponseFormat,
+};
 
 #[tokio::test]
 async fn update_chat_settings_test() {

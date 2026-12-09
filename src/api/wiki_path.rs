@@ -6,12 +6,12 @@ use crate::state::AppState;
 use actix_web::web::{self, Data, Json, JsonConfig};
 use actix_web::{Resource, Result};
 use app_error::AppError;
-use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
 use database::workspace::select_workspace;
 use serde::{Deserialize, Serialize};
 use shared_entity::response::{AppResponse, JsonAppResponse};
 use sqlx::PgPool;
 use uuid::Uuid;
+use wiki_collaborate::ws2::WorkspaceCollabInstanceCache;
 
 const TITLE_SLUG_LENGTH: usize = 64;
 const MAX_SEGMENT_BYTES: usize = TITLE_SLUG_LENGTH * 4 + 21;
