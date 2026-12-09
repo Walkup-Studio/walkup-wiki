@@ -12,6 +12,8 @@ env:
   SQLX_FEATURES: "rustls,postgres"
   SQLX_OFFLINE: true
   RUST_TOOLCHAIN: "1.86.0"
+  # RocksDB 8 uses fixed-width integer types without including <cstdint>; newer GCC rejects that.
+  CXXFLAGS: "-include cstdint"
 
 jobs:
   test:

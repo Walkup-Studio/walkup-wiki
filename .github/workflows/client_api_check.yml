@@ -32,6 +32,9 @@ jobs:
 
       - name: Build ClientAPI
         working-directory: ./libs/client-api
+        env:
+          # RocksDB 8 uses fixed-width integer types without including <cstdint>; newer GCC rejects that.
+          CXXFLAGS: "-include cstdint"
         run: cargo build --features "enable_brotli"
 
       - name: Check ClientAPI Dependencies
