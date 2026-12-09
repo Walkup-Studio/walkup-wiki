@@ -1,78 +1,103 @@
 name: Walkup Wiki stress test
 
-on: [ pull_request ]
+on:
+  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: stress-test-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   SQLX_OFFLINE: true
-  RUST_TOOLCHAIN: "1.86.0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CXXFLAGS: "-include cstdint"
+  COMPOSE_PROJECT_NAME: wiki-stress
   POSTGRES_HOST: localhost
+  POSTGRES_USER: postgres
+  POSTGRES_DB: postgres
   REDIS_HOST: localhost
-  LOCALHOST_GOTRUE: http://localhost/gotrue
+  LOCALHOST_GOTRUE: http://localhost:9999
+  GOTRUE_EXTERNAL_GOOGLE_ENABLED: "false"
   DATABASE_URL: postgres://postgres:password@localhost:5432/postgres
 
 jobs:
   test:
     name: Collab Stress Tests
-    runs-on: self-hosted-appflowy3
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2, as in the Wiki pilot
+        with:
+          persist-credentials: false
 
-      - name: Install Rust Toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Verify the repository Rust toolchain
+        run: rustc --version
 
       - name: Copy and Rename dev.env to .env
         run: cp dev.env .env
 
       - name: Install Prerequisites
         run: |
-          brew update
-          if ! brew list libpq &>/dev/null; then
-            echo "Installing libpq..."
-            brew install libpq
-          else
-            echo "libpq is already installed."
-          fi
-
-          if ! brew list sqlx-cli &>/dev/null; then
-            echo "Installing sqlx-cli..."
-            brew install sqlx-cli
-          else
-            echo "sqlx-cli is already installed."
-          fi
-
-          if ! brew list protobuf &>/dev/null; then
-            echo "Installing protobuf..."
-            brew install protobuf
-          else
-            echo "protobuf is already installed."
-          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y libpq-dev protobuf-compiler
+          cargo install sqlx-cli --version 0.8.5 --locked --no-default-features --features postgres,rustls
 
       - name: Replace Values in .env
         run: |
-          sed -i '' 's|RUST_LOG=.*|RUST_LOG=debug|' .env
-          sed -i '' 's|API_EXTERNAL_URL=.*|API_EXTERNAL_URL=http://localhost:9999|' .env
-          sed -i '' 's|APPFLOWY_INDEXER_ENABLED=.*|APPFLOWY_INDEXER_ENABLED=false|' .env
-
-          sed -i '' 's|APPFLOWY_GOTRUE_BASE_URL=.*|APPFLOWY_GOTRUE_BASE_URL=http://localhost:9999|' .env
-          sed -i '' 's|GOTRUE_MAILER_AUTOCONFIRM=.*|GOTRUE_MAILER_AUTOCONFIRM=false|' .env
-          sed -i '' 's|APPFLOWY_DATABASE_URL=.*|APPFLOWY_DATABASE_URL=postgres://postgres:password@localhost:5432/postgres|' .env
-
-          cat .env
+          sed -i \
+            -e 's|^RUST_LOG=.*|RUST_LOG=debug|' \
+            -e 's|^API_EXTERNAL_URL=.*|API_EXTERNAL_URL=http://localhost:9999|' \
+            -e 's|^APPFLOWY_INDEXER_ENABLED=.*|APPFLOWY_INDEXER_ENABLED=false|' \
+            -e 's|^APPFLOWY_GOTRUE_BASE_URL=.*|APPFLOWY_GOTRUE_BASE_URL=http://localhost:9999|' \
+            -e 's|^GOTRUE_MAILER_AUTOCONFIRM=.*|GOTRUE_MAILER_AUTOCONFIRM=false|' \
+            -e 's|^APPFLOWY_DATABASE_URL=.*|APPFLOWY_DATABASE_URL=postgres://postgres:password@localhost:5432/postgres|' \
+            .env
         shell: bash
 
       - name: Start Docker Compose Services
         run: |
-          docker compose -f docker-compose-dev.yml down
-          docker compose -f docker-compose-dev.yml up -d
+          if systemctl is-active --quiet postgresql.service; then
+            sudo systemctl stop postgresql.service
+          fi
+
+          # Use the same MinIO image already pinned in docker-compose-ci.yml.
+          cat > "$RUNNER_TEMP/wiki-stress-compose.yml" <<'YAML'
+          services:
+            minio:
+              image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
+          YAML
+
+          compose=(docker compose -f docker-compose-dev.yml -f "$RUNNER_TEMP/wiki-stress-compose.yml")
+          "${compose[@]}" up -d --wait --wait-timeout 120 postgres redis minio gotrue
+          "${compose[@]}" exec -T redis redis-cli ping
+          curl --fail --retry 20 --retry-all-errors --retry-delay 3 --max-time 5 http://127.0.0.1:9000/minio/health/ready
+          curl --fail --retry 20 --retry-all-errors --retry-delay 3 --max-time 5 http://127.0.0.1:9999/health
           ./script/code_gen.sh
           cargo sqlx database create && cargo sqlx migrate run
 
-      - name: Run Server and Test
+      - name: Build both servers before starting the stress harness
         run: |
-          cargo run --package xtask -- --stress-test
+          cargo build --locked --features 'history,use_actix_cors'
+          cargo build --locked --manifest-path services/wiki-worker/Cargo.toml
+
+      - name: Run Server and Test
+        shell: bash
+        run: |
+          set -o pipefail
+          git rev-parse HEAD
+          cargo run --package xtask -- --stress-test | tee "$RUNNER_TEMP/wiki-stress.log"
+          grep -Eq '^test .*stress_test_run_multiple_text_edits[[:space:]]+\.\.\.[[:space:]]+ok[[:space:]]*$' "$RUNNER_TEMP/wiki-stress.log"
+          grep -Fxq 'handle_process_exit: cargo test stress_test exited normally.' "$RUNNER_TEMP/wiki-stress.log"
+
+      - name: Stop Docker Compose Services
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/wiki-stress-compose.yml" ]]; then
+            docker compose -f docker-compose-dev.yml -f "$RUNNER_TEMP/wiki-stress-compose.yml" down --volumes
+          fi
