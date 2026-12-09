@@ -16,7 +16,10 @@ use crate::{hierarchy_builder::WorkspaceViewBuilder, WorkspaceTemplate};
 mod tests {
   use super::*;
   use crate::document::util::{create_database_from_params, create_document_from_json};
-  use collab_database::database::gen_database_view_id;
+  use collab::core::collab::{default_client_id, CollabOptions};
+  use collab::core::origin::CollabOrigin;
+  use collab::preclude::Collab;
+  use collab_database::database::{gen_database_view_id, get_database_views_meta};
 
   #[tokio::test]
   async fn create_document_from_desktop_guide_json_test() {
@@ -111,10 +114,46 @@ mod tests {
     assert_eq!(general_space.parent_view.name, "General");
     // generate space contains 1 document and 1 database at the first level
     assert_eq!(general_space.child_views.len(), 2);
-    // the first document contains 2 children
+    // the first document contains the three platform guides
     assert_eq!(general_space.child_views[0].child_views.len(), 3);
-    // the first database contains 0 children
-    assert_eq!(general_space.child_views[1].child_views.len(), 0);
+    let todos = &general_space.child_views[1];
+    assert_eq!(todos.parent_view.name, "To-dos");
+    assert_eq!(todos.parent_view.layout, collab_folder::ViewLayout::Board);
+    let [grid] = todos.child_views.as_slice() else {
+      panic!("To-dos must contain its Grid view");
+    };
+    assert_eq!(grid.parent_view.name, "Grid");
+    assert_eq!(grid.parent_view.layout, collab_folder::ViewLayout::Grid);
+    assert_eq!(grid.parent_view.parent_view_id, todos.parent_view.id);
+    assert_ne!(grid.parent_view.id, todos.parent_view.id);
+
+    let database = result
+      .iter()
+      .find(|item| item.collab_type == CollabType::Database)
+      .unwrap();
+    let TemplateObjectId::Database {
+      database_id,
+      linked_view_ids,
+    } = &database.template_id
+    else {
+      panic!("Missing database catalog entry for To-dos");
+    };
+    let mut catalog_ids = linked_view_ids.clone();
+    catalog_ids.sort();
+    let mut folder_ids = vec![todos.parent_view.id.clone(), grid.parent_view.id.clone()];
+    folder_ids.sort();
+    assert_eq!(catalog_ids, folder_ids);
+
+    let options = CollabOptions::new(database_id.clone(), default_client_id())
+      .with_data_source(database.encoded_collab.clone().into());
+    let collab = Collab::new_with_options(CollabOrigin::Empty, options).unwrap();
+    let mut stored_view_ids: Vec<_> = get_database_views_meta(&collab)
+      .into_iter()
+      .filter(|view| !view.is_inline)
+      .map(|view| view.id)
+      .collect();
+    stored_view_ids.sort();
+    assert_eq!(stored_view_ids, catalog_ids);
 
     // Shared
     assert_eq!(shared_space.parent_view.name, "Shared");

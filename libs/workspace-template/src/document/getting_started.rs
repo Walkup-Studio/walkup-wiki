@@ -8,6 +8,7 @@ use collab::core::origin::CollabOrigin;
 use collab::preclude::Collab;
 use collab_database::database::{timestamp, DatabaseData};
 use collab_database::entity::CreateDatabaseParams;
+use collab_database::views::DatabaseLayout;
 use collab_document::blocks::DocumentData;
 use collab_document::document::Document;
 use collab_entity::CollabType;
@@ -26,19 +27,15 @@ use crate::{gen_view_id, TemplateData, TemplateObjectId, WorkspaceTemplate};
 //          |-- Mobile guide (document)
 //          |-- Web guide (document)
 //     |-- To-dos (board)
+//          |-- Grid (view of the same database)
 // |-- Shared (space)
 //     |-- ... (empty)
 // Note: Update the folder structure above if you changed the code below
 pub struct GettingStartedTemplate;
 
 impl GettingStartedTemplate {
-  /// Create a document template data from the given JSON string
-  ///
-  /// Create a series of database templates from the given JSON String
-  ///
-  /// Notes: The output contains DatabaseCollab, DatabaseRowCollab
   #[allow(clippy::too_many_arguments)]
-  async fn create_document_and_database_data(
+  async fn create_starter_documents(
     &self,
     general_view_uuid: String,
     shared_view_uuid: String,
@@ -47,15 +44,7 @@ impl GettingStartedTemplate {
     mobile_guide_view_uuid: String,
     web_guide_view_uuid: String,
     todos_view_uuid: String,
-  ) -> anyhow::Result<(
-    TemplateData,
-    TemplateData,
-    TemplateData,
-    TemplateData,
-    TemplateData,
-    TemplateData,
-    Vec<TemplateData>,
-  )> {
+  ) -> anyhow::Result<Vec<TemplateData>> {
     let default_space_json = include_str!("../../assets/default_space.json");
     let general_data =
       create_document_from_json(general_view_uuid.clone(), default_space_json).await?;
@@ -95,23 +84,14 @@ impl GettingStartedTemplate {
     let web_guide_data =
       create_document_from_json(web_guide_view_uuid.clone(), web_guide_json).await?;
 
-    let todos_json = include_str!("../../assets/to-dos.json");
-    let database_data = serde_json::from_str::<DatabaseData>(todos_json)?;
-    let database_view_id = database_data.views[0].id.clone();
-    let create_database_params =
-      CreateDatabaseParams::from_database_data(database_data, &database_view_id, &todos_view_uuid);
-    let todos_data =
-      create_database_from_params(todos_view_uuid.clone(), create_database_params.clone()).await?;
-
-    Ok((
+    Ok(vec![
       general_data,
       shared_data,
       getting_started_data,
       desktop_guide_data,
       mobile_guide_data,
       web_guide_data,
-      todos_data,
-    ))
+    ])
   }
 
   async fn build_getting_started_view(
@@ -196,16 +176,8 @@ impl WorkspaceTemplate for GettingStartedTemplate {
     let web_guide_view_uuid = gen_view_id().to_string();
     let todos_view_uuid = gen_view_id().to_string();
 
-    let (
-      general_data,
-      shared_data,
-      getting_started_data,
-      desktop_guide_data,
-      mobile_guide_data,
-      web_guide_data,
-      todos_data,
-    ) = self
-      .create_document_and_database_data(
+    let mut template_data = self
+      .create_starter_documents(
         general_view_uuid.clone(),
         shared_view_uuid.clone(),
         getting_started_view_uuid.clone(),
@@ -216,9 +188,15 @@ impl WorkspaceTemplate for GettingStartedTemplate {
       )
       .await?;
 
+    let todos_json = include_str!("../../assets/to-dos.json");
+    let database_data = serde_json::from_str::<DatabaseData>(todos_json)?;
+    let database_view_id = database_data.views[0].id.clone();
+    let todos_params =
+      CreateDatabaseParams::from_database_data(database_data, &database_view_id, &todos_view_uuid);
+
     // Create general space with 2 built-in views: Getting started, To-dos
     //    The Getting started view is a document view, and the To-dos view is a board view
-    //    The Getting started view contains 2 sub views: Desktop guide, Mobile guide
+    //    Folder IDs for the To-dos views must match the database and workspace catalog.
     workspace_view_builder
       .with_view_builder(|view_builder| async {
         let created_at = timestamp();
@@ -243,12 +221,25 @@ impl WorkspaceTemplate for GettingStartedTemplate {
 
         view_builder = view_builder.with_child_view_builder(
           |child_view_builder| async {
-            let child_view_builder = child_view_builder
-            .with_layout(ViewLayout::Board)
-            .with_view_id(todos_view_uuid.clone())
-            .with_name("To-dos")
-            .with_icon("✅");
-            child_view_builder.build()
+            let mut board = child_view_builder
+              .with_layout(ViewLayout::Board)
+              .with_view_id(&todos_view_uuid)
+              .with_name("To-dos")
+              .with_icon("✅");
+            for view in &todos_params.views {
+              if view.view_id == todos_view_uuid {
+                continue;
+              }
+              board = board.with_child_view_builder(|child| async move {
+                let layout = match view.layout {
+                  DatabaseLayout::Grid => ViewLayout::Grid,
+                  DatabaseLayout::Board => ViewLayout::Board,
+                  DatabaseLayout::Calendar => ViewLayout::Calendar,
+                };
+                child.with_view_id(&view.view_id).with_name(&view.name).with_layout(layout).build()
+              }).await;
+            }
+            board.build()
           }
         ).await;
 
@@ -272,15 +263,7 @@ impl WorkspaceTemplate for GettingStartedTemplate {
       })
       .await;
 
-    let mut template_data = vec![
-      general_data,
-      shared_data,
-      getting_started_data,
-      desktop_guide_data,
-      mobile_guide_data,
-      web_guide_data,
-    ];
-    template_data.extend(todos_data);
+    template_data.extend(create_database_from_params(todos_view_uuid, todos_params).await?);
     Ok(template_data)
   }
 }

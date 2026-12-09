@@ -38,17 +38,19 @@ where
   let mut database_records = vec![];
   let mut collab_params = Vec::with_capacity(templates.len());
   for template in templates {
-    let template_id = template.template_id;
-    let (view_id, object_id) = match &template_id {
-      TemplateObjectId::Document(oid) => (oid.to_string(), oid.to_string()),
-      TemplateObjectId::Folder(oid) => (oid.to_string(), oid.to_string()),
-      TemplateObjectId::DatabaseRow(oid) => (oid.to_string(), oid.to_string()),
+    let object_id = match template.template_id {
       TemplateObjectId::Database {
-        object_id,
         database_id,
-      } => (object_id.clone(), database_id.clone()),
+        linked_view_ids,
+      } => {
+        let object_id = Uuid::parse_str(&database_id)?;
+        database_records.push((database_id, linked_view_ids));
+        object_id
+      },
+      TemplateObjectId::Document(id)
+      | TemplateObjectId::Folder(id)
+      | TemplateObjectId::DatabaseRow(id) => Uuid::parse_str(&id)?,
     };
-    let object_id = Uuid::parse_str(&object_id)?;
     let object_type = template.collab_type;
     let encoded_collab_v1 = template
       .encoded_collab
@@ -60,17 +62,6 @@ where
       collab_type: object_type,
       updated_at: None,
     });
-
-    // push the database record
-    if object_type == CollabType::Database {
-      if let TemplateObjectId::Database {
-        object_id: _,
-        database_id,
-      } = &template_id
-      {
-        database_records.push((view_id, database_id.clone()));
-      }
-    }
   }
 
   collab_storage
@@ -192,15 +183,15 @@ pub(crate) async fn create_workspace_database_collab(
   object_id: Uuid,
   storage: &Arc<dyn CollabStore>,
   txn: &mut Transaction<'_, sqlx::Postgres>,
-  initial_database_records: Vec<(String, String)>,
+  initial_database_records: Vec<(String, Vec<String>)>,
 ) -> Result<(), AppError> {
   let collab_type = CollabType::WorkspaceDatabase;
   let options = CollabOptions::new(object_id.to_string(), default_client_id());
   let collab = Collab::new_with_options(CollabOrigin::Empty, options)
     .map_err(|e| AppError::Internal(e.into()))?;
   let mut workspace_database = WorkspaceDatabase::create(collab);
-  for (object_id, database_id) in initial_database_records {
-    workspace_database.add_database(&database_id, vec![object_id]);
+  for (database_id, linked_view_ids) in initial_database_records {
+    workspace_database.add_database(&database_id, linked_view_ids);
   }
   let encode_collab = workspace_database
     .encode_collab_v1()
