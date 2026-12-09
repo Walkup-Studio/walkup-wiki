@@ -150,14 +150,9 @@ export async function verifyWikiInBrowser({ documentName, parent, ...browser }) 
     await expectBrowserUrl(session, bookmarked, 'Refreshing a readable bookmark changed its destination');
     await find(editorSelector);
 
-    assert.ok(await session('POST', '/execute/sync', {
-      script: `const crumb = [...document.querySelectorAll('.appflowy-top-bar span')]
-          .find(element => element.textContent.trim() === arguments[0] && element.getClientRects().length > 0);
-        if (!crumb) return false;
-        crumb.click();
-        return true;`,
-      args: [parent.name.trim()],
-    }), 'The document’s parent breadcrumb was unavailable');
+    const parentCrumb = await findVisibleText(session, '.wiki-top-bar span', parent.name.trim(),
+      'The document’s parent breadcrumb was unavailable');
+    await session('POST', `${parentCrumb}/click`, {});
     const parentUrl = new URL(parent.path, browser.origin);
     const parentEditor = `#editor-${parent.viewId}[contenteditable="true"]`;
     await expectBrowserUrl(session, parentUrl, 'The parent breadcrumb did not open its readable URL');

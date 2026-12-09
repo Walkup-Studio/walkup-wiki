@@ -1,3 +1,74 @@
+diff --git a/src/application/database-yjs/selector.ts b/src/application/database-yjs/selector.ts
+index 4b159c8..38a59ef 100644
+--- a/src/application/database-yjs/selector.ts
++++ b/src/application/database-yjs/selector.ts
+@@ -36,2 +36,3 @@ import {
+   YjsEditorKey,
++  YSharedRoot,
+ } from '@/application/types';
+@@ -953,37 +954,31 @@ export function usePrimaryFieldId() {
+ export const useRowMetaSelector = (rowId: string) => {
+-  const [meta, setMeta] = useState<RowMeta | null>();
+-  const rowMap = useRowDocMap();
+-
+-  const updateMeta = useCallback(() => {
+-    const row = rowMap?.[rowId];
+-
+-    if (!row || !row.share.has(YjsEditorKey.data_section)) return;
+-
+-    const rowSharedRoot = row.getMap(YjsEditorKey.data_section);
+-
+-    const yMeta = rowSharedRoot?.get(YjsEditorKey.meta);
+-
+-    if (!yMeta) return;
+-
+-    const meta = getMetaJSON(rowId, yMeta);
+-
+-    setMeta(meta);
+-  }, [rowId, rowMap]);
++  const [meta, setMeta] = useState<RowMeta>();
++  const rowDoc = useRowDocMap()?.[rowId];
+
+   useEffect(() => {
+-    if (!rowMap) return;
+-    updateMeta();
+-    const observerEvent = () => updateMeta();
+-
+-    const rowDoc = rowMap[rowId];
+-
+-    if (!rowDoc || !rowDoc.share.has(YjsEditorKey.data_section)) return;
+-    const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section);
+-    const meta = rowSharedRoot?.get(YjsEditorKey.meta) as YDatabaseMetas;
++    if (!rowDoc) {
++      setMeta(undefined);
++      return;
++    }
+
+-    meta?.observeDeep(observerEvent);
+-    return () => {
+-      meta?.unobserveDeep(observerEvent);
++    // A cold row can receive its top-level maps after this effect runs.
++    const root = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
++    const updateMeta = () => {
++      const rowMeta = root.get(YjsEditorKey.meta) as YDatabaseMetas | undefined;
++      setMeta(rowMeta ? getMetaJSON(rowId, rowMeta) : undefined);
+     };
+-  }, [rowId, rowMap, updateMeta]);
++    const observeChanges: Parameters<typeof root.observeDeep>[0] = (events) => {
++      if (events.some(event =>
++        event.path[0] === YjsEditorKey.meta ||
++        (event.target === root && (event.changes.keys.has(YjsEditorKey.meta) ||
++          event.changes.keys.has(YjsEditorKey.database_row)))
++      )) {
++        updateMeta();
++      }
++    };
++
++    root.observeDeep(observeChanges);
++    updateMeta();
++    return () => root.unobserveDeep(observeChanges);
++  }, [rowId, rowDoc]);
+
 diff --git a/src/components/app/contexts/AuthInternalContext.ts b/src/components/app/contexts/AuthInternalContext.ts
 index 58a8777..677d43b 100644
 --- a/src/components/app/contexts/AuthInternalContext.ts
@@ -268,6 +339,130 @@ index f4f7b82..dc1a957 100644
 +});
 +
  it('lets the workspace request refresh an expired token before opening attachments', async () => {
+diff --git a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
+index 3b18b59..ebe8b04 100644
+--- a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
++++ b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
+@@ -91,4 +91,18 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+   const [doc, setDoc] = useState<YDoc | null>(null);
++  const [readyDocument, setReadyDocument] = useState<YDoc | null>(null);
+
+-  const document = doc?.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.document);
++  useEffect(() => {
++    if (!doc) {
++      setReadyDocument(null);
++      return;
++    }
++
++    // A cold document may be attached to the Y.Doc by realtime sync later.
++    const root = doc.getMap(YjsEditorKey.data_section);
++    const updateReadiness = () => setReadyDocument(root.get(YjsEditorKey.document) ? doc : null);
++
++    root.observe(updateReadiness);
++    updateReadiness();
++    return () => root.unobserve(updateReadiness);
++  }, [doc]);
+
+@@ -204,3 +218,3 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+
+-  if (!document || !doc || !documentId || !row) return null;
++  if (!doc || readyDocument !== doc || !documentId || !row) return null;
+   return (
+diff --git a/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx b/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
+new file mode 100644
+index 0000000..7147270
+--- /dev/null
++++ b/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
+@@ -0,0 +1,89 @@
++import { act, render, screen, waitFor } from '@testing-library/react';
++import * as Y from 'yjs';
++
++import { metaIdFromRowId } from '@/application/database-yjs/const';
++import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
++import { RowMetaKey } from '@/application/database-yjs/database.type';
++import { YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
++
++import { DatabaseRowSubDocument } from '../DatabaseRowSubDocument';
++
++jest.mock('@/application/database-yjs/dispatch', () => ({
++  useUpdateRowMetaDispatch: () => jest.fn(),
++}));
++jest.mock('@/components/editor', () => ({
++  Editor: ({ viewId }: { viewId: string }) => <div data-testid='row-editor'>{viewId}</div>,
++}));
++jest.mock('@/components/main/app.hooks', () => ({
++  useCurrentUser: () => undefined,
++}));
++
++const rowId = '3a47d92f-552b-561e-b48a-8f718babbab9';
++const documentId = metaIdFromRowId(rowId)(RowMetaKey.DocumentId);
++
++function receiveUpdate(doc: Y.Doc, populate: (root: Y.Map<unknown>) => void) {
++  const remote = new Y.Doc();
++  populate(remote.getMap(YjsEditorKey.data_section));
++  Y.applyUpdate(doc, Y.encodeStateAsUpdate(remote));
++  remote.destroy();
++}
++
++function receiveRow(rowDoc: Y.Doc) {
++  receiveUpdate(rowDoc, (root) => {
++    const row = new Y.Map();
++    const meta = new Y.Map();
++    row.set(YjsDatabaseKey.cells, new Y.Map());
++    meta.set(metaIdFromRowId(rowId)(RowMetaKey.IsDocumentEmpty), false);
++    root.set(YjsEditorKey.database_row, row);
++    root.set(YjsEditorKey.meta, meta);
++  });
++}
++
++function receiveDocument(rowDocument: Y.Doc) {
++  receiveUpdate(rowDocument, (root) => root.set(YjsEditorKey.document, new Y.Map()));
++}
++
++function renderRow(rowDoc: Y.Doc, rowDocument: Y.Doc) {
++  const databaseDoc = new Y.Doc();
++  const database = new Y.Map();
++  database.set(YjsDatabaseKey.fields, new Y.Map());
++  databaseDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
++  const loadView = jest.fn().mockResolvedValue(rowDocument as YDoc);
++  const value = {
++    databaseDoc, rowDocMap: { [rowId]: rowDoc }, readOnly: false,
++    loadView, checkIfRowDocumentExists: jest.fn().mockResolvedValue(undefined),
++  } as DatabaseContextState;
++
++  render(
++    <DatabaseContext.Provider value={value}>
++      <DatabaseRowSubDocument rowId={rowId} />
++    </DatabaseContext.Provider>
++  );
++  return loadView;
++}
++
++it('opens an imported row when its metadata first arrives from sync', async () => {
++  const rowDoc = new Y.Doc();
++  const rowDocument = new Y.Doc();
++  receiveDocument(rowDocument);
++  const loadView = renderRow(rowDoc, rowDocument);
++
++  expect(loadView).not.toHaveBeenCalled();
++  act(() => receiveRow(rowDoc));
++
++  expect((await screen.findByTestId('row-editor')).textContent).toBe(documentId);
++  expect(loadView).toHaveBeenCalledWith(documentId, true);
++});
++
++it('mounts the row editor when its initially empty subdocument receives its first update', async () => {
++  const rowDoc = new Y.Doc();
++  const rowDocument = new Y.Doc();
++  receiveRow(rowDoc);
++  const loadView = renderRow(rowDoc, rowDocument);
++
++  await waitFor(() => expect(loadView).toHaveBeenCalledWith(documentId, true));
++  expect(screen.queryByTestId('row-editor')).toBeNull();
++  act(() => receiveDocument(rowDocument));
++
++  expect((await screen.findByTestId('row-editor')).textContent).toBe(documentId);
++});
 diff --git a/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx b/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx
 index 64bcd2d..f4791b7 100644
 --- a/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx

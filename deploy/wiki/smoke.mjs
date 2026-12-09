@@ -193,6 +193,7 @@ async function verifyModernNotionImport(owner, other, credentials) {
   const rows = await get(rowPath);
   assert.equal(rows.length, 2);
   const details = await get(`${rowPath}/detail?${new URLSearchParams({ ids: rows.map((row) => row.id).join(',') })}`);
+  const reviewsPage = await get(`/api/workspace/${id}/page-view/${view.view_id}`);
   const collabPath = (objectId) => `/api/workspace/v1/${id}/collab/${objectId}`;
   const doc = async (objectId) => JSON.stringify((await get(`${collabPath(objectId)}/json?collab_type=0`)).collab);
   // The JSON representation flattens formatted text and omits link attributes.
@@ -203,7 +204,11 @@ async function verifyModernNotionImport(owner, other, credentials) {
   for (const code of ['First', 'Second']) {
     const row = details.find((item) => item.cells.Code === code);
     assert.ok(row?.has_doc, `Missing page for ${code} record`);
+    assert.ok(reviewsPage.data.row_data[row.id]?.length, `The Reviews page did not deliver the ${code} row`);
     const documentId = rowDocumentId(row.id);
+    const rowPage = await get(`/api/workspace/${id}/page-view/${documentId}`);
+    assert.equal(rowPage.view.view_id, documentId);
+    assert.ok(rowPage.data.encoded_collab.length > 0, `The ${code} row page has no readable document`);
     const content = await doc(documentId);
     assert.ok(content.includes(`Body of the ${code.toLowerCase()} record.`), 'The imported row opened the wrong page');
     const bytes = Buffer.from(`%PDF-1.4\n${code} private attachment\n%%EOF\n`);
