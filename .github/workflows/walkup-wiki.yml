@@ -1,21 +1,7 @@
 name: Walkup Wiki pilot
 
+# Dispatch the full pilot on the exact release candidate, including migration and security checks.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/walkup-wiki.yml
-      - deploy/wiki/**
-      - src/**
-      - services/**
-      - libs/**
-      - migrations/**
-      - Cargo.toml
-      - Cargo.lock
-      - deny.toml
-      - rust-toolchain.toml
-      - Dockerfile
-      - docker/gotrue/**
-      - vendor/**
   workflow_dispatch:
 
 permissions:
