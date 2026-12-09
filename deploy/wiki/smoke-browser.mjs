@@ -388,6 +388,11 @@ export async function verifyImportedRowInBrowser({
         'The imported sidebar did not show the nested virtual section');
       const nestedContentId = await session('GET', `${nestedSection}/attribute/aria-controls`);
       assert.ok(nestedContentId, 'The nested virtual section does not identify its contents');
+      assert.equal(await session('GET', `${nestedSection}/attribute/aria-expanded`), 'false',
+        'The optional collapsed section opened on first load');
+      await session('POST', `${nestedSection}/click`, {});
+      assert.equal(await session('GET', `${nestedSection}/attribute/aria-expanded`), 'true',
+        'The collapsed section did not open');
       assert.equal(await session('POST', '/execute/sync', {
         script: `return [...document.querySelectorAll('.folder-views .truncate')].some(element =>
           element.getClientRects().length > 0 && element.innerText.trim() === 'Imported Space'
@@ -395,6 +400,8 @@ export async function verifyImportedRowInBrowser({
       }), false, 'The synthetic imported root was visible in the sidebar');
       const reviewsItem = await findVisibleText(session, `[id=${JSON.stringify(nestedContentId)}] .truncate`, 'Reviews',
         'The Reviews page was missing from the nested sidebar section');
+      await findVisibleText(session, `[id=${JSON.stringify(nestedContentId)}] span`, '📚',
+        'The source icon did not appear on the imported Reviews page in the sidebar');
       await session('POST', `${reviewsItem}/click`, {});
       await expectBrowserUrl(session, new URL(canonicalDatabasePath, browser.origin),
         'Opening Reviews from the projected sidebar did not resolve to its readable URL');

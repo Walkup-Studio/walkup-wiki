@@ -88,7 +88,7 @@ index ab9a6c5..8926a2b 100644
 +export default Outline;
 diff --git a/src/components/app/outline/SidebarEntries.tsx b/src/components/app/outline/SidebarEntries.tsx
 new file mode 100644
-index 0000000..2729148
+index 0000000..10b0a82
 --- /dev/null
 +++ b/src/components/app/outline/SidebarEntries.tsx
 @@ -0,0 +1,50 @@
@@ -108,7 +108,7 @@ index 0000000..2729148
 +  section: Extract<SidebarEntry, { kind: 'section' }>;
 +  viewProps: ViewProps;
 +}) {
-+  const [expanded, setExpanded] = useState(true);
++  const [expanded, setExpanded] = useState(section.initiallyExpanded);
 +  const contentId = useId();
 +  const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
 +
@@ -137,17 +137,85 @@ index 0000000..2729148
 +      return <SidebarSection key={entry.key} section={entry} viewProps={viewProps} />;
 +    }
 +
-+    const Item = entry.kind === 'space' ? SpaceItem : ViewItem;
-+
-+    return <Item key={entry.key} view={entry.view} {...viewProps} />;
++    return entry.kind === 'space'
++      ? <SpaceItem key={entry.key} view={entry.view} {...viewProps} />
++      : <ViewItem key={entry.key} view={entry.view} {...viewProps} sidebarIcons={entry.icons} />;
 +  });
 +}
+diff --git a/src/components/app/outline/ViewItem.tsx b/src/components/app/outline/ViewItem.tsx
+index 0789f20..70698a1 100644
+--- a/src/components/app/outline/ViewItem.tsx
++++ b/src/components/app/outline/ViewItem.tsx
+@@ -2,7 +2,7 @@ import React, { useCallback, useMemo } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { toast } from 'sonner';
+
+-import { View, ViewIconType } from '@/application/types';
++import { View, type ViewIcon, ViewIconType } from '@/application/types';
+ import { useAppHandlers, useAppViewId } from '@/components/app/app.hooks';
+ import { CustomIconPopover } from '@/components/_shared/cutsom-icon';
+ import OutlineIcon from '@/components/_shared/outline/OutlineIcon';
+@@ -16,6 +16,7 @@ function ViewItem({
+   expandIds,
+   toggleExpand,
+   onClickView,
++  sidebarIcons,
+ }: {
+   view: View;
+   width: number;
+@@ -24,10 +25,12 @@ function ViewItem({
+   expandIds: string[];
+   toggleExpand: (id: string, isExpand: boolean) => void;
+   onClickView?: (viewId: string) => void;
++  sidebarIcons?: ReadonlyMap<string, ViewIcon>;
+ }) {
+   const { t } = useTranslation();
+   const selectedViewId = useAppViewId();
+   const viewId = view.view_id;
++  const sidebarIcon = view.icon?.value ? undefined : sidebarIcons?.get(viewId);
+   const selected = selectedViewId === viewId;
+   const { updatePage, uploadFile } = useAppHandlers();
+
+@@ -127,7 +130,7 @@ function ViewItem({
+             }}
+           >
+             <PageIcon
+-              view={view}
++              view={sidebarIcon ? { layout: view.layout, icon: sidebarIcon } : view}
+               className={'mr-1 flex h-5 w-5 items-center justify-center text-lg text-text-secondary'}
+             />
+           </div>
+@@ -141,6 +144,7 @@ function ViewItem({
+     );
+   }, [
+     view,
++    sidebarIcon,
+     selected,
+     level,
+     getIcon,
+@@ -167,6 +171,7 @@ function ViewItem({
+             level={level + 1}
+             key={child.view_id}
+             view={child}
++            sidebarIcons={sidebarIcons}
+             width={width}
+             renderExtra={renderExtra}
+             expandIds={expandIds}
+@@ -176,7 +181,7 @@ function ViewItem({
+         ))}
+       </div>
+     );
+-  }, [toggleExpand, onClickView, isExpanded, expandIds, level, renderExtra, view?.children, width]);
++  }, [toggleExpand, onClickView, isExpanded, expandIds, level, renderExtra, view?.children, width, sidebarIcons]);
+
+   return (
+     <div
 diff --git a/src/components/app/outline/__tests__/projectSidebar.test.ts b/src/components/app/outline/__tests__/projectSidebar.test.ts
 new file mode 100644
-index 0000000..47b9c78
+index 0000000..22116d8
 --- /dev/null
 +++ b/src/components/app/outline/__tests__/projectSidebar.test.ts
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,172 @@
 +import { View, ViewLayout } from '@/application/types';
 +
 +import { projectSidebar, type SidebarEntry } from '../projectSidebar';
@@ -263,18 +331,76 @@ index 0000000..47b9c78
 +    { kind: 'space', key: 'import', view: first }, { kind: 'space', key: 'second', view: second },
 +  ]);
 +});
++
++test('restores section defaults and only uses offline icons belonging to this visible outline', () => {
++  const first = '00000000-0000-4000-8000-000000000001';
++  const second = '00000000-0000-4000-8000-000000000002';
++  const external = '00000000-0000-4000-8000-000000000003';
++  const hidden = '00000000-0000-4000-8000-000000000004';
++  const remote = '00000000-0000-4000-8000-000000000005';
++  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4ICDwHwAFFAIQ73HxwAAAAABJRU5ErkJggg==';
++  const child = view(second, 'Child');
++  const parent = view(first, 'Parent', { children: [child] });
++  const root = importedSpace([parent, view(hidden, 'Hidden'), view(remote, 'Remote')], {
++    version: 1,
++    sections: [{ id: 'active', label: 'Active', items: [{
++      id: 'closed', label: 'Collapsed', initial_expanded: false, items: [first],
++    }] }],
++    flatten_view_ids: [], omitted_view_ids: [hidden],
++    view_icons: {
++      [first]: { type: 'emoji', value: '👩‍💻' },
++      [second]: { type: 'png', value: png },
++      [external]: { type: 'emoji', value: '🥝' },
++      [hidden]: { type: 'emoji', value: '🥝' },
++      [remote]: { type: 'png', value: 'https://icons.example.com/icon.png' },
++    },
++  });
++  const [active] = projectSidebar([root]);
++
++  expect(active.kind).toBe('section');
++  if (active.kind !== 'section') throw new Error('Missing active section');
++  expect(active.initiallyExpanded).toBe(true);
++  const [collapsed] = active.entries;
++
++  if (collapsed.kind !== 'section') throw new Error('Missing nested section');
++  expect(collapsed.initiallyExpanded).toBe(false);
++  const [entry] = collapsed.entries;
++
++  if (entry.kind !== 'page') throw new Error('Missing original page');
++  expect(entry.view).toBe(parent);
++  expect(entry.icons).toEqual(new Map([
++    [first, { ty: 0, value: '👩‍💻' }], [second, { ty: 1, value: png }],
++  ]));
++  expect(child.icon).toBeNull();
++});
++
++test.each([
++  { type: 'emoji', value: '<img src=x>' },
++  { type: 'png', value: 'data:image/svg+xml,<svg/>' },
++  { type: 'png', value: 'data:image/png;base64,PC9zdmc+' },
++  { type: 'png', value: 'data:image/png;base64,' + 'A'.repeat(48000) },
++])('falls back to the native page icon for an unsupported override', (icon) => {
++  const id = '00000000-0000-4000-8000-000000000006';
++  const page = view(id, 'Page', { icon: { ty: 0, value: '📑' } });
++  const [entry] = projectSidebar([importedSpace([page], {
++    version: 1, sections: [], flatten_view_ids: [], omitted_view_ids: [], view_icons: { [id]: icon },
++  })]);
++
++  expect(entry).toMatchObject({ kind: 'page', view: page, icons: undefined });
++});
 diff --git a/src/components/app/outline/projectSidebar.ts b/src/components/app/outline/projectSidebar.ts
 new file mode 100644
-index 0000000..e3233b9
+index 0000000..cfd9f76
 --- /dev/null
 +++ b/src/components/app/outline/projectSidebar.ts
-@@ -0,0 +1,123 @@
-+import type { View } from '@/application/types';
+@@ -0,0 +1,171 @@
++import { type View, type ViewIcon, ViewIconType } from '@/application/types';
 +
 +interface SectionConfig {
 +  id: string;
 +  label: string;
 +  items: (string | SectionConfig)[];
++  initial_expanded?: boolean;
 +}
 +
 +interface SidebarConfig {
@@ -282,13 +408,19 @@ index 0000000..e3233b9
 +  sections: SectionConfig[];
 +  flatten_view_ids: string[];
 +  omitted_view_ids: string[];
++  view_icons?: unknown;
 +}
 +
 +export type SidebarEntry =
-+  | { kind: 'space' | 'page'; key: string; view: View }
-+  | { kind: 'section'; key: string; label: string; entries: SidebarEntry[] };
++  | { kind: 'space'; key: string; view: View }
++  | { kind: 'page'; key: string; view: View; icons?: ReadonlyMap<string, ViewIcon> }
++  | { kind: 'section'; key: string; label: string; entries: SidebarEntry[]; initiallyExpanded: boolean };
 +
 +const MAX_SECTION_DEPTH = 8;
++const UUID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
++const PNG_PREFIX = 'data:image/png;base64,';
++const MAX_PNG_BYTES = 32 * 1024;
++const MAX_ICON_DIMENSION = 128;
 +
 +function isRecord(value: unknown): value is Record<string, unknown> {
 +  return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -302,13 +434,55 @@ index 0000000..e3233b9
 +  return Array.isArray(value) && value.every(isId);
 +}
 +
++function isThumbnail(value: string): boolean {
++  if (!value.startsWith(PNG_PREFIX) || value.length > PNG_PREFIX.length + 4 * Math.ceil(MAX_PNG_BYTES / 3)) return false;
++
++  try {
++    const contents = atob(value.slice(PNG_PREFIX.length));
++
++    if (contents.length < 45 || contents.length > MAX_PNG_BYTES ||
++      !contents.startsWith('\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR') ||
++      !contents.endsWith('\x00\x00\x00\x00IEND\xae\x42\x60\x82')) return false;
++
++    const dimensions = new DataView(Uint8Array.from(contents.slice(16, 24), (byte) => byte.charCodeAt(0)).buffer);
++    const width = dimensions.getUint32(0);
++    const height = dimensions.getUint32(4);
++
++    return width > 0 && width <= MAX_ICON_DIMENSION && height > 0 && height <= MAX_ICON_DIMENSION;
++  } catch {
++    return false;
++  }
++}
++
++function readSidebarIcons(raw: unknown, available: Map<string, View>): ReadonlyMap<string, ViewIcon> | undefined {
++  if (!isRecord(raw)) return undefined;
++  const icons = new Map<string, ViewIcon>();
++
++  for (const [id, icon] of Object.entries(raw)) {
++    if (!UUID.test(id) || !available.has(id) || !isRecord(icon) || typeof icon.value !== 'string') continue;
++
++    const value = icon.value;
++
++    if (icon.type === 'png' && isThumbnail(value)) {
++      icons.set(id, { ty: ViewIconType.URL, value });
++    } else if (icon.type === 'emoji' && value.length <= 32 &&
++      /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200d\ufe0e\ufe0f\u20e3#*0-9])+$/u.test(value) &&
++      /\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\ufe0f?\u20e3/u.test(value)) {
++      icons.set(id, { ty: ViewIconType.Emoji, value });
++    }
++  }
++
++  return icons.size ? icons : undefined;
++}
++
 +function isSidebarConfig(value: unknown): value is SidebarConfig {
 +  const sectionIds = new Set<string>();
 +
 +  function isSection(section: unknown, depth: number): section is SectionConfig {
 +    if (
 +      depth > MAX_SECTION_DEPTH || !isRecord(section) || !isId(section.id) ||
-+      !isId(section.label) || !Array.isArray(section.items) || sectionIds.has(section.id)
++      !isId(section.label) || !Array.isArray(section.items) || sectionIds.has(section.id) ||
++      (section.initial_expanded !== undefined && typeof section.initial_expanded !== 'boolean')
 +    ) {
 +      return false;
 +    }
@@ -324,10 +498,6 @@ index 0000000..e3233b9
 +
 +function spaceEntry(view: View): SidebarEntry {
 +  return { kind: 'space', key: view.view_id, view };
-+}
-+
-+function pageEntry(view: View): SidebarEntry {
-+  return { kind: 'page', key: view.view_id, view };
 +}
 +
 +export function projectSidebar(outline: readonly View[]): SidebarEntry[] {
@@ -368,6 +538,10 @@ index 0000000..e3233b9
 +    return [{ ...view, children }];
 +  }
 +
++  root.children.forEach(index);
++  const icons = readSidebarIcons(config.view_icons, authorized);
++  const pageEntry = (view: View): SidebarEntry => ({ kind: 'page', key: view.view_id, view, icons });
++
 +  function renderSection(section: SectionConfig): SidebarEntry[] {
 +    const entries = section.items.flatMap((item) => {
 +      if (typeof item !== 'string') return renderSection(item);
@@ -381,11 +555,10 @@ index 0000000..e3233b9
 +      kind: 'section',
 +      key: `section:${root.view_id}:${section.id}`,
 +      label: section.label,
++      initiallyExpanded: section.initial_expanded ?? true,
 +      entries,
 +    }] : [];
 +  }
-+
-+  root.children.forEach(index);
 +
 +  const sections = config.sections.flatMap(renderSection);
 +  const remaining = root.children.flatMap(take).map(pageEntry);

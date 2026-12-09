@@ -281,11 +281,12 @@ async function verifyModernNotionImport(owner, other, credentials) {
       version: 1,
       sections: [{
         id: 'records', label: 'Source records', items: [index.view_id, {
-          id: 'review-databases', label: 'Review databases', items: [view.view_id],
+          id: 'review-databases', label: 'Review databases', initial_expanded: false, items: [view.view_id],
         }],
       }],
       flatten_view_ids: [],
       omitted_view_ids: [],
+      view_icons: { [view.view_id]: { type: 'emoji', value: '📚' } },
     };
     const extra = { ...importedSpace.extra, wiki_sidebar: sidebar };
     const updateExtra = `/api/workspace/${id}/page-view/${importedSpace.view_id}/update-extra`;
