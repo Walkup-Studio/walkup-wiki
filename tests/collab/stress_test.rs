@@ -5,10 +5,30 @@ use collab_entity::CollabType;
 use serde_json::json;
 use shared_entity::dto::workspace_dto::{CreatePageParams, ViewLayout};
 use tokio::time::sleep;
+use uuid::Uuid;
 
 use super::util::TestScenario;
 use client_api_test::{assert_server_collab, TestClient};
 use database_entity::dto::AFRole;
+
+async fn open_stress_document(client: &mut TestClient, workspace_id: Uuid, document_id: Uuid) {
+  let document = client
+    .get_collab(workspace_id, document_id, CollabType::Document)
+    .await
+    .expect("the user can read the shared document before opening it");
+  client
+    .open_collab_with_doc_state(
+      workspace_id,
+      document_id,
+      CollabType::Document,
+      document.encode_collab.doc_state.to_vec(),
+    )
+    .await;
+  client
+    .wait_object_sync_complete(&document_id)
+    .await
+    .unwrap();
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stress_test_run_multiple_text_edits() {
@@ -47,12 +67,8 @@ async fn stress_test_run_multiple_text_edits() {
     .await
     .unwrap();
   let object_id = page.view_id;
-  let collab_type = CollabType::Document;
 
-  writer
-    .open_collab(workspace_id, object_id, collab_type)
-    .await;
-  writer.wait_object_sync_complete(&object_id).await.unwrap();
+  open_stress_document(&mut writer, workspace_id, object_id).await;
 
   // create readers and invite them into the same workspace
   let mut readers = Vec::with_capacity(READER_COUNT);
@@ -64,10 +80,7 @@ async fn stress_test_run_multiple_text_edits() {
       .await
       .unwrap();
 
-    reader
-      .open_collab(workspace_id, object_id, collab_type)
-      .await;
-    reader.wait_object_sync_complete(&object_id).await.unwrap();
+    open_stress_document(&mut reader, workspace_id, object_id).await;
 
     readers.push(reader);
   }
@@ -97,7 +110,7 @@ async fn stress_test_run_multiple_text_edits() {
       workspace_id,
       &mut reader.api_client,
       object_id,
-      &collab_type,
+      &CollabType::Document,
       10,
       json!({
         "text-id": &expected,
