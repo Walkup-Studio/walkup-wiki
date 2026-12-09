@@ -521,7 +521,7 @@ impl NotionPage {
             .csv_relation
             .row_ids(file_path)
             .ok_or_else(|| ImporterError::InvalidFileType("Missing source row plan".into()))?;
-          let (template, resource) = links
+          let (mut template, resource) = links
             .csv_template(
               file_path,
               &content,
@@ -531,9 +531,29 @@ impl NotionPage {
               &self.view_id,
             )
             .await?;
+          let properties = links.restored.get(file_path);
+          if let Some(entry) = properties {
+            for date in &entry.dates {
+              date.apply(&mut template)?;
+            }
+            entry.people.apply(&mut template)?;
+          }
           let service = Arc::new(NoPersistenceDatabaseCollabService::new(default_client_id()));
           let mut database =
             Database::create_with_template(template, service.clone(), service).await?;
+          if let Some(entry) = properties {
+            super::restore_views::apply(&mut database, &self.view_id, &entry.views)?;
+            if !entry.exported_rules.is_empty() {
+              use collab::preclude::Map;
+              let rules =
+                serde_json::to_string(&entry.exported_rules).map_err(anyhow::Error::from)?;
+              let mut txn = database.collab.transact_mut();
+              database
+                .body
+                .metas
+                .insert(&mut txn, "notion_exported_view_rules", rules);
+            }
+          }
           let mut by_document = HashMap::new();
           for id in row_ids {
             let row_id = RowId::from(id.as_str());
