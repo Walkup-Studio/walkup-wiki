@@ -27,9 +27,9 @@ async fn get_document_collab_from_remote(
 
 // |-- General (space)
 //     |-- Getting started (document)
-//          |-- Desktop guide (document)
-//          |-- Mobile guide (document)
-//          |-- Web guide (document)
+//          |-- Editing pages (document)
+//          |-- Using the wiki on a phone (document)
+//          |-- Finding and organizing pages (document)
 //     |-- To-dos (board)
 // |-- Shared (space)
 //     |-- ... (empty)
@@ -65,7 +65,7 @@ async fn get_user_default_workspace_test() {
   let general_space_views = folder.get_views_belong_to(&general_space.id, test_client.uid().await);
   assert_eq!(general_space_views.len(), 2);
   {
-    // the first view is the getting started document, and contains 2 sub views
+    // the first view is the getting started document, and contains 3 sub views
     let getting_started_view = general_space_views[0].clone();
     assert_eq!(getting_started_view.name, "Getting started");
     assert_eq!(getting_started_view.layout, ViewLayout::Document);
@@ -84,14 +84,14 @@ async fn get_user_default_workspace_test() {
     )
     .await;
     let document_data = getting_started_document.get_document_data().unwrap();
-    assert_eq!(document_data.blocks.len(), 16);
+    assert_eq!(document_data.blocks.len(), 7);
 
     let getting_started_sub_views =
       folder.get_views_belong_to(&getting_started_view.id, test_client.uid().await);
     assert_eq!(getting_started_sub_views.len(), 3);
 
     let desktop_guide_view = getting_started_sub_views[0].clone();
-    assert_eq!(desktop_guide_view.name, "Desktop guide");
+    assert_eq!(desktop_guide_view.name, "Editing pages");
     assert_eq!(desktop_guide_view.layout, ViewLayout::Document);
     assert_eq!(
       desktop_guide_view.icon,
@@ -107,10 +107,10 @@ async fn get_user_default_workspace_test() {
     )
     .await;
     let desktop_guide_document_data = desktop_guide_document.get_document_data().unwrap();
-    assert_eq!(desktop_guide_document_data.blocks.len(), 39);
+    assert_eq!(desktop_guide_document_data.blocks.len(), 6);
 
     let mobile_guide_view = getting_started_sub_views[1].clone();
-    assert_eq!(mobile_guide_view.name, "Mobile guide");
+    assert_eq!(mobile_guide_view.name, "Using the wiki on a phone");
     assert_eq!(mobile_guide_view.layout, ViewLayout::Document);
     assert_eq!(mobile_guide_view.icon, None);
     let mobile_guide_document = get_document_collab_from_remote(
@@ -120,10 +120,10 @@ async fn get_user_default_workspace_test() {
     )
     .await;
     let mobile_guide_document_data = mobile_guide_document.get_document_data().unwrap();
-    assert_eq!(mobile_guide_document_data.blocks.len(), 33);
+    assert_eq!(mobile_guide_document_data.blocks.len(), 4);
 
     let web_guide_view = getting_started_sub_views[2].clone();
-    assert_eq!(web_guide_view.name, "Web guide");
+    assert_eq!(web_guide_view.name, "Finding and organizing pages");
     assert_eq!(web_guide_view.layout, ViewLayout::Document);
     assert_eq!(web_guide_view.icon, None);
     let web_guide_document = get_document_collab_from_remote(
@@ -133,7 +133,7 @@ async fn get_user_default_workspace_test() {
     )
     .await;
     let web_guide_document_data = web_guide_document.get_document_data().unwrap();
-    assert_eq!(web_guide_document_data.blocks.len(), 31);
+    assert_eq!(web_guide_document_data.blocks.len(), 5);
   }
 
   // the second view is the to-dos board, and contains 0 sub views

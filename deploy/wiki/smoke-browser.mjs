@@ -24,7 +24,7 @@ function browserDriverPort(driver) {
   });
 }
 
-async function withSignedInBrowser({ origin, workspaceId, viewId, credentials }, run) {
+async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, beforeSignIn }, run) {
   assert.equal(origin.protocol, 'http:');
   assert.ok(['localhost', '127.0.0.1'].includes(origin.hostname));
   const driverPath = process.env.CHROMEWEBDRIVER
@@ -73,6 +73,7 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, credentials },
     }
 
     const documentUrl = new URL(`/app/${workspaceId}/${viewId}`, origin);
+    await beforeSignIn?.({ session, find, origin });
     const login = new URL('/login', origin);
     login.search = new URLSearchParams({
       action: 'enterPassword', email: credentials.email, redirectTo: documentUrl.href,
@@ -89,6 +90,70 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, credentials },
       driver.kill();
     }
   }
+}
+
+async function verifySignInBranding({ session, find, origin }) {
+  await session('POST', '/url', { url: new URL('/login', origin).href });
+  await find('#root input, #root button');
+  assert.equal(await session('GET', '/title'), 'Walkup Wiki');
+  assert.ok(await session('POST', '/execute/sync', {
+    script: "return document.body.innerText.includes('Walkup Wiki');", args: [],
+  }), 'The sign-in screen does not display Walkup Wiki');
+  assert.equal(await session('POST', '/execute/sync', {
+    script: `const values = [document.body.innerText];
+      for (const element of document.querySelectorAll(
+        'head meta[content], head link[rel="canonical"], head link[rel~="icon"], body a[href], body img[alt]'
+      )) {
+        values.push(element.getAttribute('content'), element.getAttribute('href'), element.getAttribute('alt'));
+      }
+      return values.some(value => /appflowy/i.test(value));`,
+    args: [],
+  }), false, 'Vendor branding remains on the sign-in screen or in its metadata');
+}
+
+export async function verifyWikiInBrowser({ documentName, ...browser }) {
+  await withSignedInBrowser({ ...browser, beforeSignIn: verifySignInBranding }, async ({ session, find, documentUrl }) => {
+    const editorSelector = `#editor-${browser.viewId}[contenteditable="true"]`;
+    await find(editorSelector);
+    let title = await session('GET', '/title');
+    for (let attempt = 0; attempt < 20 && !title.includes(documentName); attempt += 1) {
+      await wait(250);
+      title = await session('GET', '/title');
+    }
+    assert.ok(title.includes(documentName), 'The Wiki did not set the open document title');
+    assert.match(title, /Walkup Wiki/);
+    assert.doesNotMatch(title, /appflowy/i);
+
+    for (const action of ['change_plan', 'upgrade_ai_max']) {
+      const oldLink = new URL(documentUrl);
+      oldLink.searchParams.set('action', action);
+      await session('POST', '/url', { url: oldLink.href });
+      await find(editorSelector);
+      assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
+
+      const workspaceMenu = await find('[data-testid="workspace-menu"]');
+      await session('POST', `${workspaceMenu}/click`, {});
+      await find('[data-testid="workspace-sign-out"]');
+      assert.ok(await session('POST', '/execute/sync', {
+        script: `const [selector] = arguments;
+          const editor = document.querySelector(selector);
+          const dialog = [...document.querySelectorAll('[role="dialog"]')]
+            .some(element => element.getClientRects().length > 0);
+          return editor && !editor.closest('[aria-hidden="true"]') && !dialog;`,
+        args: [editorSelector],
+      }), `The legacy ${action} link opened a modal or hid the editor`);
+      assert.equal(await session('POST', '/execute/sync', {
+        script: `const menu = document.querySelector('[data-testid="workspace-sign-out"]').closest('[role="menu"]');
+          return [...menu.querySelectorAll('[role^="menuitem"]')]
+            .some(item => /appflowy|upgrade|compare plans|ai max|billing/i.test(item.innerText));`,
+        args: [],
+      }), false, 'The workspace owner menu still shows a sales entry');
+      assert.equal(await session('POST', '/execute/sync', {
+        script: `return Boolean(document.querySelector('[title="Templates"], [aria-label="Templates"]'));`,
+        args: [],
+      }), false, 'The workspace still links to the vendor template marketplace');
+    }
+  });
 }
 
 async function browserCanReadAttachment(session, asset) {

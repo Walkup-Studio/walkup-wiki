@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
-import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser } from './smoke-browser.mjs';
+import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
@@ -196,7 +196,8 @@ assert.ok(shell.ok, 'The web entry point is unavailable');
 assert.equal(new URL(shell.url).origin, origin.origin, 'The web entry point must stay on the wiki origin');
 assert.match(shell.headers.get('content-type') ?? '', /text\/html/);
 
-const owner = await newUser();
+const ownerCredentials = userCredentials();
+const owner = await newUser(ownerCredentials);
 const otherCredentials = userCredentials();
 const { email: otherEmail } = otherCredentials;
 const other = await newUser(otherCredentials);
@@ -359,6 +360,13 @@ const editorContentPath = `/api/workspace/v1/${blogId}/collab/${editorPage.view_
 const savedContent = await appData(editorContentPath, json('GET', undefined, owner));
 assert.ok(JSON.stringify(savedContent.collab).includes(editorText), 'The saved paragraph did not read back');
 if (process.env.WIKI_BROWSER_SMOKE === '1') {
+  await recordBrowserCheck(verifyWikiInBrowser({
+    origin,
+    workspaceId: blogId,
+    viewId: editorPage.view_id,
+    documentName: editorName,
+    credentials: ownerCredentials,
+  }), 'Walkup Wiki branding, owner menu, and legacy plan links verified in Chrome');
   await recordBrowserCheck(verifyEditorInBrowser({
     origin,
     asset,

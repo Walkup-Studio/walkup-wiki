@@ -179,6 +179,7 @@ services:
         RUN pnpm install --frozen-lockfile
         RUN pnpm exec tsc --project tsconfig.node.json --declaration --emitDeclarationOnly --skipLibCheck
         RUN pnpm run type-check && pnpm exec jest --runInBand && pnpm run build
+        RUN rm -f dist/appflowy.ico dist/appflowy.svg dist/og-image.png
 
         FROM nginx:1.30.8-alpine
         COPY --from=builder /app/dist /usr/share/nginx/html/

@@ -160,7 +160,7 @@ async fn test_document_indexing_and_search() {
   // document should get automatically indexed after opening if it wasn't indexed before
   let search_resp = test_client
     .api_client
-    .search_documents(&workspace_id, "Appflowy", 1, 20, None)
+    .search_documents(&workspace_id, "Walkup Wiki", 1, 20, None)
     .await
     .unwrap();
   assert_eq!(search_resp.len(), 1);
@@ -168,7 +168,7 @@ async fn test_document_indexing_and_search() {
   assert_eq!(item.object_id, object_id);
 
   let preview = item.preview.clone().unwrap();
-  assert!(preview.contains("Welcome to AppFlowy"));
+  assert!(preview.contains("Welcome to Walkup Wiki"));
 }
 
 async fn create_document_collab(document_id: &str, file_name: &str) -> Document {
