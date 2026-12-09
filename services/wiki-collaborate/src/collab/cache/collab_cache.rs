@@ -938,6 +938,7 @@ fn replaying_updates(
         .map_err(|err| AppError::Internal(err.into()))?
     },
   };
+  let update_count = updates.len();
   {
     let mut tx = collab.transact_mut();
     for msg in updates {
@@ -961,6 +962,16 @@ fn replaying_updates(
     }
   }
   let tx = collab.transact();
+  if collab_type == CollabType::Document {
+    tracing::debug!(
+      "WIKI_SYNC_DIAG replay object={} count={} state={:?} pending_update={} pending_deletes={}",
+      object_id,
+      update_count,
+      tx.state_vector(),
+      tx.store().pending_update().is_some(),
+      tx.store().pending_ds().is_some(),
+    );
+  }
   encoded_collab = Some(match encoding {
     EncoderVersion::V1 => {
       EncodedCollab::new_v1(tx.state_vector().encode_v1(), tx.encode_diff_v1(from))

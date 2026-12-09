@@ -6,6 +6,7 @@ use serde_json::json;
 use shared_entity::dto::workspace_dto::{CreatePageParams, ViewLayout};
 use tokio::time::sleep;
 use uuid::Uuid;
+use yrs::ReadTxn;
 
 use super::util::TestScenario;
 use client_api_test::{assert_server_collab, TestClient};
@@ -67,6 +68,7 @@ async fn stress_test_run_multiple_text_edits() {
     .await
     .unwrap();
   let object_id = page.view_id;
+  eprintln!("WIKI_SYNC_DIAG fixture object={object_id}");
 
   open_stress_document(&mut writer, workspace_id, object_id).await;
 
@@ -87,7 +89,15 @@ async fn stress_test_run_multiple_text_edits() {
 
   // run test scenario
   let collab = writer.collabs.get(&object_id).unwrap().collab.clone();
-  let expected = test_scenario.execute(collab, 20_000).await;
+  let expected = test_scenario.execute(collab.clone(), 20_000).await;
+  {
+    let collab = collab.read().await;
+    let state_vector = (*collab).borrow().transact().state_vector();
+    eprintln!(
+      "WIKI_SYNC_DIAG writer object={object_id} characters={} state={state_vector:?}",
+      expected.len(),
+    );
+  }
 
   // wait for the writer to complete sync
   writer.wait_object_sync_complete(&object_id).await.unwrap();

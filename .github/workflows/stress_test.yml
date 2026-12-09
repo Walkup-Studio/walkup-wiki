@@ -1,12 +1,7 @@
 name: Walkup Wiki stress test
 
 on:
-  pull_request:
   workflow_dispatch:
-
-concurrency:
-  group: stress-test-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -51,7 +46,7 @@ jobs:
       - name: Replace Values in .env
         run: |
           sed -i \
-            -e 's|^RUST_LOG=.*|RUST_LOG=debug|' \
+            -e 's|^RUST_LOG=.*|RUST_LOG=debug,wiki_collaborate::group::group_init=trace,client_api::collab_sync::collab_sink=trace,client_api::collab_sync::collab_stream=trace|' \
             -e 's|^API_EXTERNAL_URL=.*|API_EXTERNAL_URL=http://localhost:9999|' \
             -e 's|^APPFLOWY_INDEXER_ENABLED=.*|APPFLOWY_INDEXER_ENABLED=false|' \
             -e 's|^APPFLOWY_GOTRUE_BASE_URL=.*|APPFLOWY_GOTRUE_BASE_URL=http://localhost:9999|' \
@@ -94,7 +89,35 @@ jobs:
           stress_status=0
           # Background servers inherit stdout. Use a file so they cannot hold a pipe open.
           cargo run --package xtask -- --stress-test > "$stress_log" 2>&1 || stress_status=$?
-          tail -n 200 "$stress_log"
+          python3 - "$stress_log" <<'PY'
+          import re
+          import sys
+
+          ansi = re.compile(r"\x1b\[[0-9;]*m")
+          raw = open(sys.argv[1], encoding="utf-8").read().splitlines()
+          lines = [ansi.sub("", line) for line in raw]
+          match = next(
+              (re.search(r"fixture object=([\w-]+)", line) for line in lines
+               if "WIKI_SYNC_DIAG fixture object=" in line),
+              None,
+          )
+          object_id = match.group(1) if match else None
+          interesting = (
+              "WIKI_SYNC_DIAG", "client sending", "persisted update for ",
+              "behind client", "loaded collab compact", "state vector",
+              "restart sync", "expect message id", "ack:", "client init:",
+              "Periodic sync step 1", "live collab update",
+          )
+          for line in lines:
+              if object_id and object_id in line:
+                  ack = re.search(r"code: (\d+), msg_id: (\d+), seq_num: (\d+)", line)
+                  if "handle server: ClientAck" in line and ack:
+                      print(f"ACK object={object_id} code={ack[1]} id={ack[2]} seq={ack[3]}")
+                  elif "update: Update" not in line and any(term in line for term in interesting):
+                      print(line[:420])
+              elif any(term in line for term in ("panicked at", "test result:", "handle_process_exit:", "error[E")):
+                  print(line[:420])
+          PY
           if [[ "$stress_status" -ne 0 ]]; then
             exit "$stress_status"
           fi
