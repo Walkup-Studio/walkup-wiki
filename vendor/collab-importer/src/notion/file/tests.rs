@@ -626,3 +626,52 @@ async fn literal_currency_and_explicit_notion_math_remain_distinct() {
       .any(|b| b.data.values().any(|v| v == "a=b"))
   );
 }
+
+#[tokio::test]
+async fn authored_file_label_remains_next_to_its_original_download_filename() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let page = root.join("Guide.md");
+  let file = root.join("drawing.pdf");
+  fs::write(&file, b"PDF fixture").unwrap();
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::from([file])).unwrap();
+  for body in [
+    "[Original **design** drawing](drawing.pdf)",
+    "> [Original **design** drawing](drawing.pdf)",
+    "- Parent\n\n  [Original **design** drawing](drawing.pdf)",
+  ] {
+    let (doc, resource) = links
+      .render_markdown(&page, body, "https://wiki.example", "w", "d")
+      .await
+      .unwrap();
+    let data = doc.get_document_data().unwrap();
+    let native = data.blocks.values().find(|b| b.ty == "file").unwrap();
+    assert_eq!(native.data["name"], "drawing.pdf");
+    assert!(native.data["url"].as_str().unwrap().contains("/v1/blob/d/"));
+    assert_eq!(resource.files.len(), 1);
+    let siblings = &data.meta.children_map[&data.blocks[&native.parent].children];
+    let pos = siblings.iter().position(|id| id == &native.id).unwrap();
+    // A quote holds its first paragraph in the quote block's own text.
+    let label = pos
+      .checked_sub(1)
+      .map_or(&data.blocks[&native.parent], |previous| {
+        &data.blocks[&siblings[previous]]
+      });
+    let delta: Vec<serde_json::Value> = serde_json::from_str(
+      &data.meta.text_map.as_ref().unwrap()[label.external_id.as_ref().unwrap()],
+    )
+    .unwrap();
+    assert_eq!(
+      delta
+        .iter()
+        .filter_map(|op| op["insert"].as_str())
+        .collect::<String>(),
+      "Original design drawing"
+    );
+    assert!(
+      delta
+        .iter()
+        .any(|op| op["insert"] == "design" && op["attributes"]["bold"] == true)
+    );
+  }
+}

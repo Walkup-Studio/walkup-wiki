@@ -161,11 +161,7 @@ pub(super) fn markdown_links(
       continue;
     }
     // Keep previews in the same list item or blockquote as the source block.
-    let start = text[..pos.start.offset].rfind('\n').map_or(0, |i| i + 1);
-    let prefix = text[start..pos.start.offset]
-      .chars()
-      .map(|ch| if matches!(ch, '>' | '\t') { ch } else { ' ' })
-      .collect::<String>();
+    let prefix = continuation_prefix(text, pos.start.offset);
     let previews: Option<Vec<_>> = code
       .value
       .lines()
@@ -252,6 +248,15 @@ fn escape_label(value: &str) -> String {
     result.push(ch);
   }
   result
+}
+
+// Continue a paragraph inside its existing block quote or list item.
+fn continuation_prefix(text: &str, offset: usize) -> String {
+  let start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+  text[start..offset]
+    .chars()
+    .map(|ch| if matches!(ch, '>' | '\t') { ch } else { ' ' })
+    .collect()
 }
 
 fn href(label: &str, url: &str) -> String {
@@ -385,7 +390,15 @@ impl ExportLinks {
               marker.clone(),
               (url, name.to_string(), link.image && image_path(asset)),
             );
-            format!("![attachment]({marker})")
+            let file_block = format!("![attachment]({marker})");
+            if !link.image && !link.label.is_empty() && link.label != name {
+              // The web file block shows its download filename. Keep an authored
+              // label as visible text immediately before the native file block.
+              let prefix = continuation_prefix(content, link.span.start);
+              format!("{formatted}\n{prefix}\n{prefix}{file_block}")
+            } else {
+              file_block
+            }
           } else {
             href(&formatted, &url)
           }
