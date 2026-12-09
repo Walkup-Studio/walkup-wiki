@@ -378,6 +378,29 @@ export async function verifyImportedRowInBrowser({
   try {
     await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
       await expectBrowserUrl(session, documentUrl, 'The imported Index UUID bookmark did not become its readable URL');
+      const sections = '.folder-views button[aria-expanded]';
+      const sourceSection = await findVisibleText(session, sections, 'Source records',
+        'The imported sidebar did not show the configured source section');
+      const sourceContentId = await session('GET', `${sourceSection}/attribute/aria-controls`);
+      assert.ok(sourceContentId, 'The imported source section does not identify its contents');
+      const nestedSection = await findVisibleText(session,
+        `[id=${JSON.stringify(sourceContentId)}] button[aria-expanded]`, 'Review databases',
+        'The imported sidebar did not show the nested virtual section');
+      const nestedContentId = await session('GET', `${nestedSection}/attribute/aria-controls`);
+      assert.ok(nestedContentId, 'The nested virtual section does not identify its contents');
+      assert.equal(await session('POST', '/execute/sync', {
+        script: `return [...document.querySelectorAll('.folder-views .truncate')].some(element =>
+          element.getClientRects().length > 0 && element.innerText.trim() === 'Imported Space'
+        );`, args: [],
+      }), false, 'The synthetic imported root was visible in the sidebar');
+      const reviewsItem = await findVisibleText(session, `[id=${JSON.stringify(nestedContentId)}] .truncate`, 'Reviews',
+        'The Reviews page was missing from the nested sidebar section');
+      await session('POST', `${reviewsItem}/click`, {});
+      await expectBrowserUrl(session, new URL(canonicalDatabasePath, browser.origin),
+        'Opening Reviews from the projected sidebar did not resolve to its readable URL');
+      await session('POST', '/back', {});
+      await expectBrowserUrl(session, documentUrl, 'Back from the projected sidebar did not restore the original Index URL');
+
       await session('POST', '/goog/cdp/execute', {
         cmd: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: downloads },
       });

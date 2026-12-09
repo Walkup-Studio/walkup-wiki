@@ -214,7 +214,10 @@ async function verifyModernNotionImport(owner, other, credentials) {
     const bytes = Buffer.from(`%PDF-1.4\n${code} private attachment\n%%EOF\n`);
     await verifyImportedRowAttachment({ owner, other, workspaceId: id, documentId, content, bytes });
   }
-  const pending = [await folder(owner, id)];
+  const importedFolder = await folder(owner, id);
+  const importedSpace = importedFolder.children.find((space) => space.name === 'Imported Space' && space.is_space);
+  assert.ok(importedSpace, 'Missing the fixture’s imported root space');
+  const pending = [importedSpace];
   let index;
   while (pending.length && !index) {
     const item = pending.pop();
@@ -274,13 +277,34 @@ async function verifyModernNotionImport(owner, other, credentials) {
     assert.equal(reopened.page_id, pageId);
   }
   if (process.env.WIKI_BROWSER_SMOKE === '1') {
+    const sidebar = {
+      version: 1,
+      sections: [{
+        id: 'records', label: 'Source records', items: [index.view_id, {
+          id: 'review-databases', label: 'Review databases', items: [view.view_id],
+        }],
+      }],
+      flatten_view_ids: [],
+      omitted_view_ids: [],
+    };
+    const extra = { ...importedSpace.extra, wiki_sidebar: sidebar };
+    const updateExtra = `/api/workspace/${id}/page-view/${importedSpace.view_id}/update-extra`;
+    await appData(updateExtra, json('POST', { extra: JSON.stringify(extra) }, owner));
+    const updatedSpace = (await folder(owner, id)).children.find((space) => space.view_id === importedSpace.view_id);
+    assert.deepEqual(updatedSpace?.extra, extra, 'The imported space did not persist the sidebar and its original extra fields');
+    assert.deepEqual(updatedSpace.children.map((child) => child.view_id),
+      importedSpace.children.map((child) => child.view_id), 'Saving sidebar metadata changed the stored folder order');
+    await expectDenied(wikiPathEndpoint, json('POST', {
+      workspace: reviewsAddress.workspace_slug, page: reviewsAddress.page_slug,
+    }), 'A signed-out user could resolve the projected sidebar’s Reviews address');
+
     await recordBrowserCheck(verifyImportedRowInBrowser({
       origin, credentials, workspaceId: id, viewId: index.view_id,
       canonicalPath, canonicalDatabasePath,
       rowId: second.id, documentId: rowDocumentId(second.id),
       pdfBytes: Buffer.from('%PDF-1.4\nSecond private attachment\n%%EOF\n'),
       nestedDatabase: { path: canonicalChildPath, linkTitle: 'Open follow-up table', rowTitle: 'Checklist' },
-    }), 'The Index link opened the Second record, preserved its PDF bytes, and opened its nested Follow-ups Grid');
+    }), 'The imported sidebar opened the readable Reviews page, and the Index link still opened the Second record, PDF, and Follow-ups Grid');
   }
 }
 
