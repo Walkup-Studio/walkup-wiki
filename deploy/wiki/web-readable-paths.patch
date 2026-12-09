@@ -2,11 +2,17 @@ diff --git a/src/application/database-yjs/selector.ts b/src/application/database
 index 4b159c8..38a59ef 100644
 --- a/src/application/database-yjs/selector.ts
 +++ b/src/application/database-yjs/selector.ts
-@@ -36,2 +36,3 @@ import {
+@@ -34,6 +34,7 @@ import {
+   YDoc,
+   YjsDatabaseKey,
    YjsEditorKey,
 +  YSharedRoot,
  } from '@/application/types';
-@@ -953,37 +954,31 @@ export function usePrimaryFieldId() {
+ import { useCurrentUser } from '@/components/main/app.hooks';
+ import { getDateFormat, getTimeFormat, renderDate } from '@/utils/time';
+@@ -951,41 +952,35 @@ export function usePrimaryFieldId() {
+ }
+ 
  export const useRowMetaSelector = (rowId: string) => {
 -  const [meta, setMeta] = useState<RowMeta | null>();
 -  const rowMap = useRowDocMap();
@@ -28,7 +34,7 @@ index 4b159c8..38a59ef 100644
 -  }, [rowId, rowMap]);
 +  const [meta, setMeta] = useState<RowMeta>();
 +  const rowDoc = useRowDocMap()?.[rowId];
-
+ 
    useEffect(() => {
 -    if (!rowMap) return;
 -    updateMeta();
@@ -43,7 +49,7 @@ index 4b159c8..38a59ef 100644
 +      setMeta(undefined);
 +      return;
 +    }
-
+ 
 -    meta?.observeDeep(observerEvent);
 -    return () => {
 -      meta?.unobserveDeep(observerEvent);
@@ -68,25 +74,220 @@ index 4b159c8..38a59ef 100644
 +    updateMeta();
 +    return () => root.unobserveDeep(observeChanges);
 +  }, [rowId, rowDoc]);
-
+ 
+   return meta;
+ };
 diff --git a/src/components/app/contexts/AuthInternalContext.ts b/src/components/app/contexts/AuthInternalContext.ts
 index 58a8777..677d43b 100644
 --- a/src/components/app/contexts/AuthInternalContext.ts
 +++ b/src/components/app/contexts/AuthInternalContext.ts
-@@ -11,2 +11,3 @@ export interface AuthInternalContextType {
+@@ -9,6 +9,7 @@ export interface AuthInternalContextType {
+   service: AFService | undefined; // Service instance from useService
+   userWorkspaceInfo?: UserWorkspaceInfo;
    currentWorkspaceId?: string;
 +  viewId?: string;
    isAuthenticated: boolean;
+   onChangeWorkspace: (workspaceId: string) => Promise<void>;
+ }
+diff --git a/src/components/app/hooks/__tests__/useWikiPath.test.tsx b/src/components/app/hooks/__tests__/useWikiPath.test.tsx
+new file mode 100644
+index 0000000..c0c760a
+--- /dev/null
++++ b/src/components/app/hooks/__tests__/useWikiPath.test.tsx
+@@ -0,0 +1,179 @@
++import type { AxiosInstance } from 'axios';
++import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
++import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
++import { useWikiPath } from '../useWikiPath';
++
++jest.mock('react-router-dom', () => {
++  Object.assign(globalThis, { TextEncoder: jest.requireActual('node:util').TextEncoder });
++  return jest.requireActual('react-router-dom');
++});
++
++const workspace = '24d574f4-fada-47f0-8751-20a308b9e811';
++const database = 'abcd85c5-642a-4a90-b8a0-0bb3c23ea582';
++const rows = ['40861f76-845d-46d6-a142-29f4f2892a00', '75d6df73-8439-41b8-aeec-504bf60c3eb4'];
++const canonical = '/app/home/meeting-notes';
++const resolved = { data: { code: 0, data: { workspace_id: workspace, workspace_slug: 'home', page_id: database, page_slug: 'meeting-notes' } } };
++
++function Consumer({ client, subject }: { client: AxiosInstance; subject: string }) {
++  const params = useParams();
++  const location = useLocation();
++  const navigate = useNavigate();
++  const { status, failure, workspaceId, viewId, retry } = useWikiPath(client, params.space, params.page, subject);
++
++  return <>
++    <div data-testid='status' data-failure={failure}>{status}</div>
++    <output data-testid='identity'>{status === 'ready' || status === 'native' ? [workspaceId, viewId].join('/') : ''}</output>
++    <output data-testid='address'>{location.pathname + location.search + location.hash}</output>
++    <button onClick={() => navigate(-1)}>Back</button>
++    <button onClick={() => navigate(1)}>Forward</button>
++    <button onClick={retry}>Retry</button>
++    <button onClick={() => navigate(canonical + '?r=' + rows[1] + '#next')}>Other row</button>
++  </>;
++}
++
++function route(path: string, client: AxiosInstance, subject = 'owner') {
++  return <MemoryRouter initialEntries={[path]}>
++    <Routes><Route path='/app/:space/:page' element={<Consumer client={client} subject={subject} />} /></Routes>
++  </MemoryRouter>;
++}
++
++const http = (post: jest.Mock, get?: jest.Mock) => ({ post, get }) as unknown as AxiosInstance;
++const status = () => screen.getByTestId('status').textContent;
++
++test.each(rows)('canonicalizes an authorized UUID link with distinct row %s in a single request', async (row) => {
++  const post = jest.fn().mockResolvedValue(resolved);
++  const suffix = `?r=${row}#notes`;
++  render(route(`/app/${workspace}/${database}${suffix}`, http(post)));
++  await waitFor(() => expect(screen.getByTestId('address').textContent).toBe(canonical + suffix));
++  expect(status()).toBe('ready');
++  expect(screen.getByTestId('identity').textContent).toBe([workspace, database].join('/'));
++  expect(post.mock.calls.map((call) => call[1])).toEqual([{ workspace, page: database }]);
++});
++
++test('a later navigation with the same named page performs fresh authorization and preserves the new row', async () => {
++  let decide: (result: { data: { code: number } }) => void = () => undefined;
++  const post = jest.fn().mockResolvedValueOnce(resolved).mockImplementationOnce(() => new Promise((resolve) => { decide = resolve; }));
++  render(route(`/app/${workspace}/${database}?r=${rows[0]}`, http(post)));
++  await waitFor(() => expect(screen.getByTestId('address').textContent).toBe(canonical + '?r=' + rows[0]));
++  fireEvent.click(screen.getByText('Other row'));
++  expect(status()).toBe('pending');
++  await act(async () => decide({ data: { code: -2 } }));
++  expect(status()).toBe('missing');
++  expect(screen.getByTestId('identity').textContent).toBe('');
++  expect(screen.getByTestId('address').textContent).toBe(canonical + '?r=' + rows[1] + '#next');
++  expect(post).toHaveBeenCalledTimes(2);
++});
++
++test.each(['subject', 'client'])('never reuses the previous readable path decision after a %s change', async (change) => {
++  const post = jest.fn().mockResolvedValueOnce(resolved).mockResolvedValueOnce({ data: { code: -2 } });
++  const client = http(post);
++  const path = canonical + '?r=' + rows[0];
++  const view = render(route(path, client));
++  await waitFor(() => expect(status()).toBe('ready'));
++  view.rerender(route(path, change === 'client' ? http(post) : client, change === 'subject' ? 'other' : 'owner'));
++  await waitFor(() => expect(status()).toBe('missing'));
++  expect(screen.getByTestId('identity').textContent).toBe('');
++});
++
++test('a fresh named link awaits the API response; retry preserves its row and fragment', async () => {
++  const post = jest.fn().mockRejectedValueOnce(new Error('Server unavailable')).mockResolvedValueOnce(resolved);
++  const path = `${canonical}?r=${rows[1]}#notes`;
++  render(route(path, http(post)));
++  await waitFor(() => expect(status()).toBe('error'));
++  expect(post.mock.calls[0][2].timeout).toBeUndefined();
++  expect(post.mock.calls[0][2].signal).toBeDefined();
++  expect(screen.getByTestId('identity').textContent).toBe('');
++  fireEvent.click(screen.getByText('Retry'));
++  await waitFor(() => expect(status()).toBe('ready'));
++  expect(screen.getByTestId('address').textContent).toBe(path);
++  expect(post).toHaveBeenCalledTimes(2);
++});
++
++test('rejects a successful response for the wrong requested page', async () => {
++  const post = jest.fn().mockResolvedValue({ data: { code: 0, data: { ...resolved.data.data, page_slug: 'another-page' } } });
++  render(route(canonical + '?r=' + rows[0], http(post)));
++  await waitFor(() => expect(status()).toBe('error'));
++  expect(screen.getByTestId('identity').textContent).toBe('');
++  expect(screen.getByTestId('address').textContent).toBe(canonical + '?r=' + rows[0]);
++});
++
++test.each([
++  [Promise.resolve({ data: { code: 1017, message: 'private server detail' } }), 'api-1017'],
++  [() => Promise.reject({ isAxiosError: true, response: { status: 401 } }), 'http-401'],
++  [() => Promise.reject({ isAxiosError: true, response: { status: 403 } }), 'http-403'],
++])('exposes a sanitized failure category while protected content is closed', async (failure, category) => {
++  const post = jest.fn().mockImplementation(() => typeof failure === 'function' ? failure() : failure);
++  render(route(canonical + '?r=' + rows[0], http(post)));
++  await waitFor(() => expect(status()).toBe('error'));
++  expect(screen.getByTestId('status').getAttribute('data-failure')).toBe(category);
++  expect(screen.getByTestId('identity').textContent).toBe('');
++  expect(screen.queryByText('private server detail')).toBeNull();
++});
++
++test('back and forward restore the exact row and fragment after fresh independent decisions', async () => {
++  const post = jest.fn().mockResolvedValue(resolved);
++  const original = canonical + '?r=' + rows[0] + '#original';
++  render(route(original, http(post)));
++  await waitFor(() => expect(status()).toBe('ready'));
++  for (const [button, address] of [
++    ['Other row', canonical + '?r=' + rows[1] + '#next'], ['Back', original], ['Forward', canonical + '?r=' + rows[1] + '#next'],
++  ]) {
++    fireEvent.click(screen.getByText(button));
++    await waitFor(() => expect(screen.getByTestId('address').textContent).toBe(address));
++    await waitFor(() => expect(status()).toBe('ready'));
++  }
++  expect(post).toHaveBeenCalledTimes(4);
++});
++
++test.each([
++  ['application retry', () => Promise.resolve({ data: { code: -5 } })],
++  ['HTTP service unavailable', () => Promise.reject({ isAxiosError: true, response: { status: 503 } })],
++  ['transport interruption', () => Promise.reject({ isAxiosError: true, code: 'ERR_NETWORK' })],
++])('a fresh path retries a %s once and still requires a valid, scoped response', async (_type, transient) => {
++  const post = jest.fn().mockImplementationOnce(transient).mockResolvedValueOnce(resolved);
++  render(route(canonical + '?r=' + rows[0], http(post)));
++  expect(status()).toBe('pending');
++  await waitFor(() => expect(status()).toBe('ready'));
++  expect(post).toHaveBeenCalledTimes(2);
++  expect(post.mock.calls[1][1]).toEqual({workspace:'home', page:'meeting-notes'});
++});
++
++test.each([
++  ['named', canonical, 'error'], ['native', `/app/${workspace}/${database}`, 'native'],
++])('exhausted transport retry on %s URL preserves native authorization boundaries', async (_kind, path, expected) => {
++  const post = jest.fn().mockRejectedValue({ isAxiosError: true, code: 'ERR_NETWORK' });
++  const get = jest.fn().mockResolvedValue({ data: { code: 0, data: { view_id: database } } });
++  render(route(path + '?r=' + rows[0], http(post, get)));
++  expect(status()).toBe('pending');
++  await waitFor(() => expect(status()).toBe(expected));
++  if (expected === 'native') {
++    expect(get).toHaveBeenCalledWith('/api/workspace/' + workspace + '/folder', expect.objectContaining({
++      params: { root_view_id: database, depth: 0 }, signal: expect.anything(),
++    }));
++  } else {
++    expect(get).not.toHaveBeenCalled();
++  }
++  expect(post).toHaveBeenCalledTimes(2);
++  expect(screen.getByTestId('identity').textContent).toBe(expected === 'native' ? workspace + '/' + database : '');
++});
++
++test('explicit native denial stops normal routing and is never retried', async () => {
++  const post = jest.fn().mockResolvedValue({ data: { code: -2 } });
++  render(route(`/app/${workspace}/${database}?r=${rows[1]}`, http(post)));
++  expect(status()).toBe('pending');
++  await waitFor(() => expect(status()).toBe('missing'));
++  expect(post).toHaveBeenCalledTimes(1);
++  expect(screen.getByTestId('identity').textContent).toBe('');
++});
++
++test.each([
++  [{ data: { code: -2 } }, 'missing'],
++  [{ data: { code: 0, data: { view_id: rows[0] } } }, 'error'],
++])('native UUID fallback requires fresh authorization of the exact original page', async (response, state) => {
++  const post = jest.fn().mockRejectedValue({ isAxiosError: true, code: 'ERR_NETWORK' });
++  const get = jest.fn().mockResolvedValue(response);
++  render(route(`/app/${workspace}/${database}?r=${rows[1]}`, http(post, get)));
++  await waitFor(() => expect(status()).toBe(state));
++  expect(get).toHaveBeenCalledTimes(1);
++  expect(screen.getByTestId('identity').textContent).toBe('');
++});
 diff --git a/src/components/app/hooks/useWikiPath.ts b/src/components/app/hooks/useWikiPath.ts
 new file mode 100644
-index 0000000..db251f9
+index 0000000..dbeb93d
 --- /dev/null
 +++ b/src/components/app/hooks/useWikiPath.ts
-@@ -0,0 +1,84 @@
-+import type { AxiosInstance } from 'axios';
+@@ -0,0 +1,162 @@
++import { isAxiosError, type AxiosInstance } from 'axios';
 +import { useEffect, useRef, useState } from 'react';
 +import { useLocation, useNavigate } from 'react-router-dom';
-+import { validate as isUuid } from 'uuid';
++
++// Rust accepts any canonical 128-bit UUID, including UUIDv7. uuid@9's
++// validator recognizes only versions 1–5 and the nil UUID.
++const uuidSegment = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
++const isUuid = (value: string) => uuidSegment.test(value);
 +
 +type WikiPath = {
 +  workspace_id: string;
@@ -96,71 +297,145 @@ index 0000000..db251f9
 +};
 +
 +type Lookup = {
++  client: AxiosInstance;
++  subject?: string;
++  entry: string;
 +  workspace: string;
 +  page?: string;
-+  result: WikiPath | 'missing' | 'error';
++  result: WikiPath | 'missing' | 'error' | 'native';
++  failure?: string;
 +};
 +
-+export function useWikiPath(client: AxiosInstance | null | undefined, workspace?: string, page?: string) {
++function matchesSegment(segment: string, id: string | undefined, slug: string | undefined) {
++  return typeof id === 'string' && isUuid(id) && typeof slug === 'string' && !!slug && (isUuid(segment) ? id.toLowerCase() === segment.toLowerCase() : slug === segment);
++}
++
++export function useWikiPath(client: AxiosInstance | null | undefined, workspace?: string, page?: string, subject?: string) {
 +  const location = useLocation();
 +  const navigate = useNavigate();
 +  const [lookup, setLookup] = useState<Lookup>();
-+  const lastLookup = useRef<Lookup>();
++  const replacing = useRef<{ source: Lookup; url: string }>();
 +  const [attempt, setAttempt] = useState(0);
++  const native = !!workspace && isUuid(workspace) && (!page || isUuid(page));
++  const url = location.pathname + location.search + location.hash;
++  const originKey = (location.state as { wikiCanonicalFrom?: string } | null)?.wikiCanonicalFrom;
 +
 +  useEffect(() => {
++    const hop = replacing.current;
++
++    replacing.current = undefined;
 +    if (!client || !workspace) {
-+      lastLookup.current = undefined;
 +      setLookup(undefined);
 +      return;
 +    }
 +
-+    const previous = lastLookup.current?.result;
-+    if (previous && typeof previous !== 'string' &&
-+      previous.workspace_slug === workspace && previous.page_slug === page) {
++    // Only the replace issued below may inherit this exact entry's authorization.
++    // A reload, history navigation, retry or identity change resolves independently.
++    if (hop && hop.source.client === client && hop.source.subject === subject &&
++      hop.source.entry === originKey && hop.url === url) {
++      setLookup({ ...hop.source, entry: location.key, workspace, page });
 +      return;
 +    }
 +
 +    const request = new AbortController();
-+    const finish = (result: Lookup['result']) => {
-+      if (request.signal.aborted) return;
-+      const resolved = { workspace, page, result };
-+      lastLookup.current = resolved;
-+      setLookup(resolved);
++    const finish = (result: Lookup['result'], failure?: string) => {
++      if (!request.signal.aborted) setLookup({ client, subject, entry: location.key, workspace, page, result, failure });
 +    };
 +
-+    void client.post<{ code: number; data?: WikiPath }>('/api/wiki/path', { workspace, page }, {
-+      signal: request.signal,
-+      timeout: 10000,
-+    }).then(({ data }) => {
-+      if (data.code === 0 && data.data) finish(data.data);
-+      else if (data.code === -2) finish('missing');
-+      else finish('error');
-+    }).catch(() => finish('error'));
++    let retryTimer: number | undefined;
++    let retried = false;
 +
-+    return () => request.abort();
-+  }, [attempt, client, page, workspace]);
++    setLookup(undefined);
++    // Let the same-origin API/gateway own its response timeout, as for other page
++    // reads. Navigating away still cancels the in-flight authorization immediately.
++    const read = async () => {
++      try {
++        const { data } = await client.post<{ code: number; data?: WikiPath }>(
++          '/api/wiki/path', { workspace, page }, { signal: request.signal },
++        );
++        if (request.signal.aborted) return;
++        const path = data?.data;
 +
-+  const result = lookup?.result;
-+  const resolved = result && typeof result !== 'string' ? result : undefined;
-+  const sameRequest = lookup?.workspace === workspace && lookup?.page === page;
-+  const sameCanonicalPath = resolved?.workspace_slug === workspace && resolved?.page_slug === page;
-+  const path = sameRequest || sameCanonicalPath ? resolved : undefined;
-+  const needsLookup = Boolean(workspace && (!isUuid(workspace) || (page && !isUuid(page))));
-+  const status = !needsLookup || path ? 'ready' : sameRequest && typeof result === 'string' ? result : 'pending';
++        if (data?.code === 0 && path && matchesSegment(workspace, path.workspace_id, path.workspace_slug) &&
++          (page ? matchesSegment(page, path.page_id, path.page_slug) : !path.page_id && !path.page_slug)) {
++          finish(path);
++          return;
++        }
++        if (data?.code === -2) {
++          finish('missing');
++          return;
++        }
++        // AppFlowy RetryLater, NetworkError and RequestTimeout.
++        if (!retried && [-5, 1023, 1065].includes(data?.code)) {
++          retryOnce();
++          return;
++        }
++        finish('error', data?.code && Number.isInteger(data.code) ? `api-${data.code}` : 'invalid-response');
++      } catch (error) {
++        if (request.signal.aborted) return;
++        const response = isAxiosError(error) ? error.response : undefined;
++        const status = response?.status;
++        const interrupted = isAxiosError(error) && !response && ['ERR_NETWORK', 'ETIMEDOUT', 'ECONNABORTED'].includes(error.code ?? '');
++
++        if (!retried && (interrupted || [408, 502, 503, 504].includes(status ?? 0))) {
++          retryOnce();
++          return;
++        }
++        if (interrupted && native && page) {
++          // Native document reads can use an existing local cache. First prove
++          // current access to this exact workspace/view through its protected API.
++          try {
++            const { data } = await client.get<{ code: number; data?: { view_id: string } }>(
++              `/api/workspace/${workspace}/folder`,
++              { params: { root_view_id: page, depth: 0 }, signal: request.signal, headers: { 'Cache-Control': 'no-cache' } },
++            );
++            if (data?.code === 0 && data.data?.view_id?.toLowerCase() === page.toLowerCase()) finish('native');
++            else if (data?.code === -2) finish('missing');
++            else finish('error', 'native-unavailable');
++          } catch {
++            finish('error', 'native-unavailable');
++          }
++          return;
++        }
++        // Never expose a URL, credential, request body or raw server message.
++        finish('error', status && Number.isInteger(status) ? `http-${status}` : 'transport');
++      }
++    };
++
++    function retryOnce() {
++      retried = true;
++      retryTimer = window.setTimeout(() => { void read(); }, 250);
++    }
++
++    void read();
++    return () => { request.abort(); window.clearTimeout(retryTimer); };
++  }, [attempt, client, location.key, native, originKey, page, subject, url, workspace]);
++
++  const sameRequest = lookup && lookup.client === client && lookup.subject === subject &&
++    lookup.entry === location.key && lookup.workspace === workspace && lookup.page === page;
++  const hop = replacing.current;
++  const inherited = hop && hop.source.client === client && hop.source.subject === subject &&
++    hop.source.entry === originKey && hop.url === url ? hop.source : undefined;
++  const result = sameRequest ? lookup.result : inherited?.result;
++  const path = result && typeof result !== 'string' ? result : undefined;
++  const status = typeof result === 'string' ? result : !workspace || path ? 'ready' : !client ? 'error' : 'pending';
 +
 +  useEffect(() => {
-+    if (!client || !path?.page_slug) return;
++    if (!client || !lookup || !path?.page_slug) return;
 +    const pathname = `/app/${encodeURIComponent(path.workspace_slug)}/${encodeURIComponent(path.page_slug)}`;
 +    if (pathname !== location.pathname) {
-+      navigate({ pathname, search: location.search, hash: location.hash }, { replace: true });
++      replacing.current = { source: lookup, url: pathname + location.search + location.hash };
++      navigate({ pathname, search: location.search, hash: location.hash }, {
++        replace: true, state: { ...location.state, wikiCanonicalFrom: location.key },
++      });
 +    }
-+  }, [client, location.hash, location.pathname, location.search, navigate, path]);
++  }, [client, location, lookup, navigate, path]);
 +
 +  return {
 +    status,
-+    workspaceId: path?.workspace_id || (workspace && isUuid(workspace) ? workspace : undefined),
-+    viewId: path?.page_id || (page && isUuid(page) ? page : undefined),
++    failure: sameRequest ? lookup.failure : !client && workspace ? 'resolver-unavailable' : undefined,
++    workspaceId: path?.workspace_id || (native && status === 'native' ? workspace : undefined),
++    viewId: path?.page_id || (native && status === 'native' ? page : undefined),
 +    retry: () => {
 +      setLookup(undefined);
 +      setAttempt((count) => count + 1);
@@ -171,18 +446,26 @@ diff --git a/src/components/app/hooks/useWorkspaceData.ts b/src/components/app/h
 index 582a00c..4eee711 100644
 --- a/src/components/app/hooks/useWorkspaceData.ts
 +++ b/src/components/app/hooks/useWorkspaceData.ts
-@@ -1,5 +1,4 @@
+@@ -1,7 +1,6 @@
  import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 -import { useNavigate } from 'react-router-dom';
 +import { matchPath, useNavigate } from 'react-router-dom';
  import { sortBy, uniqBy } from 'lodash-es';
 -import { validate as uuidValidate } from 'uuid';
-
-@@ -31,2 +30,3 @@ export function useWorkspaceData() {
+ 
+ import { View, DatabaseRelations, UIVariant, ViewLayout, MentionablePerson } from '@/application/types';
+ import { findView, findViewByLayout } from '@/components/_shared/outline/utils';
+@@ -29,6 +28,7 @@ export function useWorkspaceData() {
+   const loadOutline = useCallback(
+     async (workspaceId: string, force = true) => {
        if (!service) return;
 +      const initialPath = window.location.pathname;
        try {
-@@ -53,15 +53,7 @@ export function useWorkspaceData() {
+         const res = await service?.getAppOutline(workspaceId);
+ 
+@@ -51,26 +51,18 @@ export function useWorkspaceData() {
+ 
+         try {
            await service.openWorkspace(workspaceId);
 -          const wId = window.location.pathname.split('/')[2];
 -          const pageId = window.location.pathname.split('/')[3];
@@ -202,8 +485,9 @@ index 582a00c..4eee711 100644
 +            (matchPath('/app/:workspace', initialPath) && !matchPath('/app/trash', initialPath));
 +          if (!workspaceHome) return;
 +          const { search, hash } = window.location;
-
-@@ -70,5 +62,5 @@ export function useWorkspaceData() {
+ 
+           const lastViewId = localStorage.getItem('last_view_id');
+ 
            if (lastViewId && findView(res, lastViewId)) {
 -            navigate(`/app/${workspaceId}/${lastViewId}${search}`);
 +            navigate(`/app/${workspaceId}/${lastViewId}${search}${hash}`, { replace: true });
@@ -211,70 +495,125 @@ index 582a00c..4eee711 100644
 -            navigate(`/app/${workspaceId}/${firstView.view_id}${search}`);
 +            navigate(`/app/${workspaceId}/${firstView.view_id}${search}${hash}`, { replace: true });
            }
+         } catch (e) {
+           // Do nothing
 diff --git a/src/components/app/layers/AppAuthLayer.tsx b/src/components/app/layers/AppAuthLayer.tsx
-index f9c083b..2d9ad1d 100644
+index f9c083b..0c29fdb 100644
 --- a/src/components/app/layers/AppAuthLayer.tsx
 +++ b/src/components/app/layers/AppAuthLayer.tsx
-@@ -8,4 +8,6 @@ import { UserWorkspaceInfo } from '@/application/types';
+@@ -6,8 +6,10 @@ import { EventType, on } from '@/application/session';
+ import { getTokenParsed, invalidToken, syncAttachmentSession } from '@/application/session/token';
+ import { UserWorkspaceInfo } from '@/application/types';
  import { AFConfigContext, useService } from '@/components/main/app.hooks';
 +import RecordNotFound from '@/components/error/RecordNotFound';
  import { Button } from '@/components/ui/button';
  import { AuthInternalContext, AuthInternalContextType } from '../contexts/AuthInternalContext';
 +import { useWikiPath } from '../hooks/useWikiPath';
  import { WorkspaceLoadingAnimation } from '../WorkspaceLoadingAnimation';
-@@ -30,7 +32,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
-
+ 
+ interface AppAuthLayerProps {
+@@ -28,11 +30,13 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+   const [attachmentState, setAttachmentState] = useState<'pending' | 'ready' | 'failed'>('pending');
+   const attachmentAttempt = useRef(0);
+ 
 -  // Calculate current workspace ID from URL params or user info
 -  const currentWorkspaceId = useMemo(
 -    () => params.workspaceId || userWorkspaceInfo?.selectedWorkspace.id,
 -    [params.workspaceId, userWorkspaceInfo?.selectedWorkspace.id]
-+  const { workspaceId, viewId, status: pathStatus, retry: retryPath } = useWikiPath(
++  const { workspaceId, viewId, status: pathStatus, failure: pathFailure, retry: retryPath } = useWikiPath(
 +    isAuthenticated && attachmentState === 'ready' ? service?.getAxiosInstance() : undefined,
 +    params.workspaceId,
-+    params.viewId
++    params.viewId,
++    getTokenParsed()?.user?.id
    );
 +  const currentWorkspaceId = params.workspaceId ? workspaceId : userWorkspaceInfo?.selectedWorkspace.id;
-
-@@ -141,5 +144,6 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+ 
+   // Handle user logout
+   const logout = useCallback(async () => {
+@@ -104,11 +108,15 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+   }, [loadUserWorkspaceInfo]);
+ 
+   useEffect(() => {
+-    if (!isAuthenticated) {
+-      void logout();
+-      return () => { attachmentAttempt.current += 1; };
+-    }
++    if (isAuthenticated) return;
++    void logout();
++    return () => { attachmentAttempt.current += 1; };
++  }, [isAuthenticated, logout]);
+ 
++  useEffect(() => {
++    if (!isAuthenticated) return;
++    // The router can replace its navigate function on canonicalization. The
++    // authenticated attachment session follows the identity, not a route change.
+     void openAttachmentSession(true);
+     const renew = () => {
+       if (document.visibilityState === 'visible') void openAttachmentSession(false);
+@@ -132,16 +140,17 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+       document.removeEventListener('visibilitychange', renew);
+       window.removeEventListener('storage', updateFromOtherTab);
+     };
+-  }, [isAuthenticated, logout, openAttachmentSession]);
++  }, [isAuthenticated, openAttachmentSession]);
+ 
+   // Context value for authentication layer
+   const authContextValue: AuthInternalContextType = useMemo(() => ({
+     service,
+     userWorkspaceInfo,
      currentWorkspaceId,
 +    viewId,
      isAuthenticated: !!isAuthenticated,
      onChangeWorkspace,
 -  }), [service, userWorkspaceInfo, currentWorkspaceId, isAuthenticated, onChangeWorkspace]);
 +  }), [service, userWorkspaceInfo, currentWorkspaceId, viewId, isAuthenticated, onChangeWorkspace]);
-
-@@ -156,3 +160,12 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+ 
+   if (attachmentState === 'failed') {
+     return (
+@@ -154,7 +163,16 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+     );
+   }
    if (!isAuthenticated) return null;
 -  if (attachmentState === 'pending') return <WorkspaceLoadingAnimation />;
 +  if (attachmentState === 'pending' || pathStatus === 'pending') return <WorkspaceLoadingAnimation />;
 +  if (pathStatus === 'missing') return <RecordNotFound isViewNotFound={Boolean(params.viewId)} />;
 +  if (pathStatus === 'error') {
 +    return (
-+      <div className="flex h-screen items-center justify-center gap-4" role="alert">
++      <div className="flex h-screen items-center justify-center gap-4" role="alert" data-wiki-path-error={pathFailure}>
 +        <p>Could not open this wiki link.</p>
 +        <Button onClick={retryPath}>{t('landingPage.error.retry')}</Button>
 +      </div>
 +    );
 +  }
-
+ 
+   return (
+     <AuthInternalContext.Provider value={authContextValue}>
 diff --git a/src/components/app/layers/AppBusinessLayer.tsx b/src/components/app/layers/AppBusinessLayer.tsx
 index 1ca4a85..dae8b21 100644
 --- a/src/components/app/layers/AppBusinessLayer.tsx
 +++ b/src/components/app/layers/AppBusinessLayer.tsx
-@@ -2,4 +2,2 @@ import { debounce } from 'lodash-es';
+@@ -1,7 +1,5 @@
+ import { debounce } from 'lodash-es';
  import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 -import { useParams } from 'react-router-dom';
 -import { validate as uuidValidate } from 'uuid';
-
-@@ -25,5 +23,4 @@ interface AppBusinessLayerProps {
+ 
+ import { TextCount, Types, View } from '@/application/types';
+ import { findAncestors, findView } from '@/components/_shared/outline/utils';
+@@ -23,23 +21,14 @@ interface AppBusinessLayerProps {
+ // Handles all business operations like outline management, page operations, database operations
+ // Depends on workspace ID and sync context from previous layers
  export const AppBusinessLayer: React.FC<AppBusinessLayerProps> = ({ children }) => {
 -  const { currentWorkspaceId } = useAuthInternal();
 +  const { currentWorkspaceId, viewId } = useAuthInternal();
    const { lastUpdatedCollab } = useSyncInternal();
 -  const params = useParams();
-
-@@ -34,10 +31,2 @@ export const AppBusinessLayer: React.FC<AppBusinessLayerProps> = ({ children })
-
+ 
+   // UI state
+   const [rendered, setRendered] = useState(false);
+   const [openModalViewId, setOpenModalViewId] = useState<string | undefined>(undefined);
+   const wordCountRef = useRef<Record<string, TextCount>>({});
+ 
 -  // Calculate view ID from params
 -  const viewId = useMemo(() => {
 -    const id = params.viewId;
@@ -284,11 +623,15 @@ index 1ca4a85..dae8b21 100644
 -  }, [params.viewId]);
 -
    // Initialize workspace data management
+   const {
+     outline,
 diff --git a/src/components/app/layers/__tests__/AppAuthLayer.test.tsx b/src/components/app/layers/__tests__/AppAuthLayer.test.tsx
-index f4f7b82..dc1a957 100644
+index f4f7b82..ffbf9e9 100644
 --- a/src/components/app/layers/__tests__/AppAuthLayer.test.tsx
 +++ b/src/components/app/layers/__tests__/AppAuthLayer.test.tsx
-@@ -18,4 +18,8 @@ jest.mock('react-router-dom', () => ({
+@@ -16,8 +16,12 @@ jest.mock('@/utils/runtime-config', () => ({
+ }));
+ jest.mock('react-router-dom', () => ({
    useNavigate: () => mockNavigate,
 -  useParams: () => ({ workspaceId: 'workspace', viewId: 'document' }),
 +  useParams: () => mockParams,
@@ -298,24 +641,38 @@ index f4f7b82..dc1a957 100644
  }));
 +jest.mock('@/components/error/RecordNotFound', () => () => null);
  jest.mock('@/components/ui/button', () => ({
-@@ -28,5 +32,9 @@ jest.mock('react-i18next', () => ({
+   Button: 'button',
+ }));
+@@ -26,9 +30,15 @@ jest.mock('react-i18next', () => ({
+ }));
+ 
  const mockNavigate = jest.fn();
 +const workspaceId = '2e7895ca-2747-46d5-84c8-698579b5cc8b';
 +const viewId = '68ac39b5-5123-47a0-a81c-bccc1b631be7';
 +let mockParams = { workspaceId, viewId };
-
+ 
 -function openSavedPage(getUserWorkspaceInfo: AFService['getUserWorkspaceInfo']) {
 -  const service = { getUserWorkspaceInfo } as AFService;
 +function openSavedPage(getUserWorkspaceInfo: AFService['getUserWorkspaceInfo'], post?: jest.Mock) {
-+  const client = post ? { post } : null;
++  const client = { post: post ?? jest.fn().mockResolvedValue({ data: { code: 0, data: {
++    workspace_id: workspaceId, workspace_slug: 'my-workspace', page_id: viewId, page_slug: 'to-dos',
++  } } }) };
 +  const service = { getUserWorkspaceInfo, getAxiosInstance: () => client } as AFService;
    return render(
-@@ -47,2 +55,3 @@ beforeEach(() => {
+     <AFConfigContext.Provider value={{ service, isAuthenticated: true, openLoginModal: jest.fn() }}>
+       <AppAuthLayer>Saved wiki page</AppAuthLayer>
+@@ -45,6 +55,7 @@ const token = {
+ 
+ beforeEach(() => {
    jest.resetAllMocks();
 +  mockParams = { workspaceId, viewId };
    jest.mocked(getTokenParsed).mockReturnValue(token);
-@@ -66,2 +75,24 @@ it('opens the saved deep link after attachment authorization while workspace met
-
+   jest.mocked(syncAttachmentSession).mockResolvedValue(true);
+ });
+@@ -64,6 +75,28 @@ it('opens the saved deep link after attachment authorization while workspace met
+   expect(syncAttachmentSession).toHaveBeenCalledTimes(1);
+ });
+ 
 +it('resolves a saved readable link after attachment authorization without waiting for workspace metadata', async () => {
 +  mockParams = { workspaceId: 'my-workspace', viewId: 'to-dos' };
 +  let authorizeAttachments: () => void = () => undefined;
@@ -339,14 +696,70 @@ index f4f7b82..dc1a957 100644
 +});
 +
  it('lets the workspace request refresh an expired token before opening attachments', async () => {
+   let expired = true;
+   let finishWorkspaceRequest: () => void = () => undefined;
+diff --git a/src/components/app/layers/__tests__/WikiRowNavigation.test.tsx b/src/components/app/layers/__tests__/WikiRowNavigation.test.tsx
+new file mode 100644
+index 0000000..485c8f9
+--- /dev/null
++++ b/src/components/app/layers/__tests__/WikiRowNavigation.test.tsx
+@@ -0,0 +1,46 @@
++import { render, screen, waitFor } from '@testing-library/react';
++import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
++import { getTokenParsed, syncAttachmentSession } from '@/application/session/token';
++import type { AFService } from '@/application/services/services.type';
++import { AFConfigContext } from '@/components/main/app.hooks';
++import { AppAuthLayer } from '../AppAuthLayer';
++
++jest.mock('react-router-dom', () => {
++  Object.assign(globalThis, { TextEncoder: jest.requireActual('node:util').TextEncoder });
++  return jest.requireActual('react-router-dom');
++});
++jest.mock('@/application/session/token', () => ({ getTokenParsed: jest.fn(), syncAttachmentSession: jest.fn(), invalidToken: jest.fn() }));
++jest.mock('@/utils/runtime-config', () => ({ getConfigValue: (_key: string, fallback: string) => fallback }));
++jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
++jest.mock('@/components/error/RecordNotFound', () => () => null);
++jest.mock('@/components/ui/button', () => ({ Button: 'button' }));
++
++function Content() {
++  const location = useLocation();
++  return <output>{location.pathname + location.search + location.hash}</output>;
++}
++
++test('canonical redirect retains the authorized attachment session and opens the exact saved row with one path lookup', async () => {
++  const workspace = '24d574f4-fada-47f0-8751-20a308b9e811';
++  const page = 'abcd85c5-642a-4a90-b8a0-0bb3c23ea582';
++  const suffix = '?r=75d6df73-8439-41b8-aeec-504bf60c3eb4#notes';
++  window.history.replaceState({}, '', `/app/${workspace}/${page}${suffix}`);
++  jest.mocked(getTokenParsed).mockReturnValue({
++    user: { id: 'owner', email: 'owner@example.test' }, access_token: 'token', refresh_token: 'refresh', expires_at: Date.now() / 1000 + 3600,
++  });
++  jest.mocked(syncAttachmentSession).mockResolvedValue(true);
++  const post = jest.fn().mockResolvedValue({ data: { code: 0, data: {
++    workspace_id: workspace, page_id: page, workspace_slug: 'home', page_slug: 'meeting-notes',
++  } } });
++  const client = { post };
++  const getUserWorkspaceInfo = jest.fn(() => new Promise<never>(() => undefined));
++  const service = { getUserWorkspaceInfo, getAxiosInstance: () => client } as unknown as AFService;
++
++  render(<AFConfigContext.Provider value={{ service, isAuthenticated: true, openLoginModal: jest.fn() }}>
++    <BrowserRouter><Routes><Route path='/app/:workspaceId/:viewId' element={<AppAuthLayer><Content /></AppAuthLayer>} /></Routes></BrowserRouter>
++  </AFConfigContext.Provider>);
++  await waitFor(() => expect(screen.getByText('/app/home/meeting-notes' + suffix)).toBeTruthy());
++  expect(post).toHaveBeenCalledTimes(1);
++  expect(getUserWorkspaceInfo).toHaveBeenCalledTimes(1);
++  expect(syncAttachmentSession).toHaveBeenCalledTimes(1);
++});
 diff --git a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
 index 3b18b59..ebe8b04 100644
 --- a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
 +++ b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
-@@ -91,4 +91,18 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+@@ -89,8 +89,22 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+ 
+   const [loading, setLoading] = useState(true);
    const [doc, setDoc] = useState<YDoc | null>(null);
 +  const [readyDocument, setReadyDocument] = useState<YDoc | null>(null);
-
+ 
 -  const document = doc?.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.document);
 +  useEffect(() => {
 +    if (!doc) {
@@ -362,12 +775,18 @@ index 3b18b59..ebe8b04 100644
 +    updateReadiness();
 +    return () => root.unobserve(updateReadiness);
 +  }, [doc]);
-
-@@ -204,3 +218,3 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
-
+ 
+   const handleOpenDocument = useCallback(
+     async (documentId: string) => {
+@@ -202,7 +216,7 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+     return <EditorSkeleton />;
+   }
+ 
 -  if (!document || !doc || !documentId || !row) return null;
 +  if (!doc || readyDocument !== doc || !documentId || !row) return null;
    return (
+     <Editor
+       {...context}
 diff --git a/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx b/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
 new file mode 100644
 index 0000000..7147270
@@ -467,46 +886,72 @@ diff --git a/src/components/editor/components/toolbar/block-controls/ControlsMen
 index 64bcd2d..f4791b7 100644
 --- a/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx
 +++ b/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx
-@@ -8,2 +8,3 @@ import { notify } from '@/components/_shared/notify';
+@@ -6,13 +6,14 @@ import { ReactComponent as CopyLinkIcon } from '@/assets/icons/link.svg';
+ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
+ import { notify } from '@/components/_shared/notify';
  import { Popover } from '@/components/_shared/popover';
 +import { AppContext } from '@/components/app/app.hooks';
  import Depth from '@/components/editor/components/toolbar/block-controls/Depth';
-@@ -14,3 +15,3 @@ import { Button } from '@mui/material';
+ import { BlockNode, OutlineNode } from '@/components/editor/editor.type';
+ import { useEditorContext } from '@/components/editor/EditorContext';
+ import { copyTextToClipboard } from '@/utils/copy';
+ import { Button } from '@mui/material';
  import { PopoverProps } from '@mui/material/Popover';
 -import { useMemo } from 'react';
 +import { useContext, useMemo } from 'react';
  import { useTranslation } from 'react-i18next';
-@@ -44,2 +45,5 @@ function ControlsMenu({
+ import { ReactEditor, useSlateStatic } from 'slate-react';
+ import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
+@@ -42,6 +43,9 @@ function ControlsMenu({
+   anchorEl: HTMLElement | null;
+ }) {
    const { selectedBlockIds } = useEditorContext();
 +  const app = useContext(AppContext);
 +  const viewId = app?.viewId;
 +  const workspaceId = app?.currentWorkspaceId;
    const editor = useSlateStatic() as YjsEditor;
-@@ -104,2 +108,6 @@ function ControlsMenu({
-
+   const onlySingleBlockSelected = selectedBlockIds?.length === 1;
+   const node = useMemo(() => {
+@@ -102,6 +106,10 @@ function ControlsMenu({
+ 
+           const url = new URL(window.location.href);
+ 
 +          // Pasting a block link into the editor stores the page UUID as a reference.
 +          if (workspaceId && viewId && url.pathname.startsWith('/app/')) {
 +            url.pathname = `/app/${workspaceId}/${viewId}`;
 +          }
            url.searchParams.set('blockId', blockId);
-@@ -116,3 +124,3 @@ function ControlsMenu({
+ 
+           await copyTextToClipboard(url.toString());
+@@ -114,7 +122,7 @@ function ControlsMenu({
+       icon: JSX.Element;
+       onClick: () => void;
      }[];
 -  }, [t, selectedBlockIds, editor, onlySingleBlockSelected]);
 +  }, [t, selectedBlockIds, editor, onlySingleBlockSelected, viewId, workspaceId]);
-
+ 
+   return (
+     <Popover
 diff --git a/src/components/editor/plugins/withPasted.ts b/src/components/editor/plugins/withPasted.ts
 index 8aa1a92..d659f67 100644
 --- a/src/components/editor/plugins/withPasted.ts
 +++ b/src/components/editor/plugins/withPasted.ts
-@@ -2,2 +2,3 @@ import { BasePoint, Element, Node, Text, Transforms } from 'slate';
+@@ -1,5 +1,6 @@
+ import { BasePoint, Element, Node, Text, Transforms } from 'slate';
  import { ReactEditor } from 'slate-react';
 +import { validate as uuidValidate } from 'uuid';
  import isURL from 'validator/lib/isURL';
-@@ -47,5 +48,5 @@ export const withPasted = (editor: ReactEditor) => {
+ 
+ import { YjsEditor } from '@/application/slate-yjs';
+@@ -45,9 +46,9 @@ export const withPasted = (editor: ReactEditor) => {
+           if (isLinkUrl) {
+             const url = new URL(text);
              const blockId = url.searchParams.get('blockId');
 +            const pageId = url.pathname.split('/').pop();
-
+ 
 -            if (blockId) {
 -              const pageId = url.pathname.split('/').pop();
 +            if (blockId && pageId && uuidValidate(pageId)) {
                const point = editor.selection?.anchor as BasePoint;
+ 
+               Transforms.insertNodes(
