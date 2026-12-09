@@ -225,11 +225,14 @@ async function verifyModernNotionImport(owner, other, credentials) {
     else pending.push(...(item.children ?? []));
   }
   assert.ok(index, 'Missing index page');
+  const first = details.find((row) => row.cells.Code === 'First');
   const second = details.find((row) => row.cells.Code === 'Second');
   const indexPage = await get(`/api/workspace/${id}/page-view/${index.view_id}`);
-  const indexLink = new URL(`/app/${id}/${view.view_id}?r=${second.id}`, origin).href;
-  assert.ok(Buffer.from(indexPage.data.encoded_collab).includes(indexLink),
-    'The index did not link to the correct duplicate-title row');
+  const storedIndex = Buffer.from(indexPage.data.encoded_collab);
+  for (const record of [first, second]) {
+    const link = new URL(`/app/${id}/${view.view_id}?r=${record.id}`, origin).href;
+    assert.ok(storedIndex.includes(link), `The index is missing the ${record.cells.Code} row link`);
+  }
 
   const followUps = tables.find((database) => database.views.some((item) => item.name === 'Follow-ups'));
   assert.ok(followUps, 'The nested Follow-ups database is missing from the workspace catalog');
@@ -302,8 +305,16 @@ async function verifyModernNotionImport(owner, other, credentials) {
     await recordBrowserCheck(verifyImportedRowInBrowser({
       origin, credentials, workspaceId: id, viewId: index.view_id,
       canonicalPath, canonicalDatabasePath,
-      rowId: second.id, documentId: rowDocumentId(second.id),
-      pdfBytes: Buffer.from('%PDF-1.4\nSecond private attachment\n%%EOF\n'),
+      first: {
+        rowId: first.id, documentId: rowDocumentId(first.id),
+        body: 'Body of the first record.', otherBody: 'Body of the second record.', filename: 'First file.pdf',
+        bytes: Buffer.from('%PDF-1.4\nFirst private attachment\n%%EOF\n'),
+      },
+      second: {
+        rowId: second.id, documentId: rowDocumentId(second.id),
+        body: 'Body of the second record.', otherBody: 'Body of the first record.', filename: 'Second file.pdf',
+        bytes: Buffer.from('%PDF-1.4\nSecond private attachment\n%%EOF\n'),
+      },
       nestedDatabase: { path: canonicalChildPath, linkTitle: 'Open follow-up table', rowTitle: 'Checklist' },
     }), 'The imported sidebar opened the readable Reviews page, and the Index link still opened the Second record, PDF, and Follow-ups Grid');
   }
