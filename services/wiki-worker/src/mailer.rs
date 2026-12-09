@@ -46,6 +46,10 @@ pub struct ImportNotionMailerParam {
   pub workspace_id: String,
   pub workspace_name: String,
   pub open_workspace: bool,
+  #[serde(default)]
+  pub missing_attachments: Vec<String>,
+  #[serde(default)]
+  pub missing_attachment_count: usize,
   pub error: Option<String>,
   pub error_detail: Option<String>,
 }
@@ -75,6 +79,8 @@ mod tests {
       workspace_id: "1".to_string(),
       workspace_name: "working".to_string(),
       open_workspace: true,
+      missing_attachments: vec![],
+      missing_attachment_count: 0,
       error: None,
       error_detail: None,
     })

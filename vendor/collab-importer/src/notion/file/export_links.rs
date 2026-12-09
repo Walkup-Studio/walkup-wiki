@@ -1,7 +1,7 @@
 use super::render::{MdLink, image_path, markdown_links};
 use crate::error::ImporterError;
 use percent_encoding::percent_decode_str;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -27,6 +27,7 @@ pub(crate) struct ExportLinks {
   pages: HashMap<PathBuf, ImportTarget>,
   ids: HashMap<String, Option<ImportTarget>>,
   assets: HashSet<PathBuf>,
+  pub(crate) missing_attachments: Vec<String>,
 }
 
 pub(super) enum Destination<'a> {
@@ -117,6 +118,7 @@ impl ExportLinks {
       pages: safe_pages,
       ids,
       assets: safe_assets,
+      missing_attachments: Vec::new(),
     })
   }
 
@@ -174,36 +176,9 @@ impl ExportLinks {
     if value.starts_with('#') {
       return Destination::External;
     }
-    let Ok(decoded) = percent_decode_str(url).decode_utf8() else {
+    let Some(path) = self.local_path(source, url) else {
       return Destination::Missing;
     };
-    if decoded.is_empty() || decoded.contains(['\\', '\0']) || decoded.starts_with('/') {
-      return Destination::Missing;
-    }
-    let absolute_source = match std::path::absolute(source) {
-      Ok(path) => path,
-      Err(_) => return Destination::Missing,
-    };
-    let absolute_source = match absolute_source.strip_prefix(&self.source_root) {
-      Ok(path) => self.root.join(path),
-      Err(_) => absolute_source,
-    };
-    let Some(mut path) = absolute_source.parent().map(Path::to_owned) else {
-      return Destination::Missing;
-    };
-    if !path.starts_with(&self.root) {
-      return Destination::Missing;
-    }
-    for component in Path::new(decoded.as_ref()).components() {
-      match component {
-        Component::Normal(piece) => path.push(piece),
-        Component::CurDir => {},
-        Component::ParentDir if path != self.root => {
-          path.pop();
-        },
-        _ => return Destination::Missing,
-      }
-    }
     if let Some(target) = self.pages.get(&path) {
       return Destination::Page(target);
     }
@@ -213,12 +188,71 @@ impl ExportLinks {
     if matches!(
       path.extension().and_then(|s| s.to_str()),
       Some("md" | "csv") | None
-    ) && let Some(id) = trailing_id(&decoded)
+    ) && let Some(id) = path
+      .file_name()
+      .and_then(|s| s.to_str())
+      .and_then(trailing_id)
       && let Some(Some(target)) = self.ids.get(&id)
     {
       return Destination::Page(target);
     }
     Destination::Missing
+  }
+
+  fn local_path(&self, source: &Path, url: &str) -> Option<PathBuf> {
+    let decoded = percent_decode_str(url).decode_utf8().ok()?;
+    if decoded.is_empty() || decoded.contains(['\\', '\0']) || decoded.starts_with('/') {
+      return None;
+    }
+    let absolute = std::path::absolute(source).ok()?;
+    let source = match absolute.strip_prefix(&self.source_root) {
+      Ok(relative) => self.root.join(relative),
+      Err(_) => absolute,
+    };
+    let mut path = source.parent()?.to_owned();
+    if !path.starts_with(&self.root) {
+      return None;
+    }
+    for component in Path::new(decoded.as_ref()).components() {
+      match component {
+        Component::Normal(piece) => path.push(piece),
+        Component::CurDir => {},
+        Component::ParentDir if path != self.root => {
+          path.pop();
+        },
+        _ => return None,
+      }
+    }
+    Some(path)
+  }
+
+  fn record_missing_attachment(
+    &self,
+    source: &Path,
+    url: &str,
+    file_hint: bool,
+    missing: &mut BTreeSet<String>,
+  ) {
+    let Some(path) = self.local_path(source, split_url(url.trim())) else {
+      return;
+    };
+    let extension = path
+      .extension()
+      .and_then(|s| s.to_str())
+      .unwrap_or_default();
+    if extension.eq_ignore_ascii_case("md")
+      || extension.eq_ignore_ascii_case("csv")
+      || (!file_hint && extension.is_empty())
+    {
+      return;
+    }
+    if let Ok(relative) = path.strip_prefix(&self.root)
+      && let Some(name) = relative.to_str()
+      && !name.is_empty()
+      && !name.chars().any(char::is_control)
+    {
+      missing.insert(name.to_owned());
+    }
   }
 
   fn csv_asset(&self, source: &Path, value: &str) -> Option<&PathBuf> {
@@ -263,11 +297,15 @@ impl ExportLinks {
     source: &Path,
     cell: &str,
     file_column: bool,
+    mut missing: Option<&mut BTreeSet<String>>,
   ) -> Result<(), ImporterError> {
-    if !self.require_local_targets || self.csv_assets(source, cell).is_some() {
+    if (!self.require_local_targets && missing.is_none()) || self.csv_assets(source, cell).is_some()
+    {
       return Ok(());
     }
-    let parts: Vec<_> = cell.split(", ").collect();
+    // The exact archive lookup above takes precedence for filenames that contain
+    // literal commas. Split remaining file lists the same way as csv_assets.
+    let parts: Vec<_> = cell.split(',').map(str::trim).collect();
     let file_list = parts
       .iter()
       .any(|piece| self.csv_asset(source, piece).is_some());
@@ -306,12 +344,16 @@ impl ExportLinks {
         });
       let notion_page = trailing_id(&decoded).is_some()
         || (matches!(extension, Some("md" | "csv")) && (parent.is_some() || named.is_some()));
-      if markdown.is_some()
+      let looks_like_link = markdown.is_some()
         || file_list
         || notion_page
-        || (extension.is_some() && (file_column || archive_directory))
+        || (file_column && (extension.is_some() || parent.is_some()))
+        || (archive_directory && extension.is_some());
+      if looks_like_link
+        && matches!(self.checked_target(source, path)?, Destination::Missing)
+        && let Some(missing) = missing.as_deref_mut()
       {
-        self.checked_target(source, path)?;
+        self.record_missing_attachment(source, path, file_column, missing);
       }
     }
     Ok(())
@@ -349,8 +391,12 @@ impl ExportLinks {
     )
   }
 
-  pub(crate) fn unreferenced(&self, sources: &[PathBuf]) -> Result<Vec<PathBuf>, ImporterError> {
-    let mut missing = self.assets.clone();
+  pub(crate) fn scan_attachments(
+    &mut self,
+    sources: &[PathBuf],
+  ) -> Result<Vec<PathBuf>, ImporterError> {
+    let mut unreferenced = self.assets.clone();
+    let mut missing = BTreeSet::new();
     for file in sources {
       let absolute = std::path::absolute(file)?;
       let relative = absolute
@@ -368,8 +414,14 @@ impl ExportLinks {
         Some("md") => {
           let text = std::fs::read_to_string(file)?;
           for link in self.markdown_links(file, &text)? {
-            if let Destination::Asset(path) = self.checked_target(file, &link.url)? {
-              missing.remove(path);
+            match self.checked_target(file, &link.url)? {
+              Destination::Asset(path) => {
+                unreferenced.remove(path);
+              },
+              Destination::Missing => {
+                self.record_missing_attachment(file, &link.url, link.image, &mut missing)
+              },
+              _ => {},
             }
           }
         },
@@ -387,7 +439,7 @@ impl ExportLinks {
           let mut media_columns = vec![Some(HashSet::new()); headers.len()];
           for record in records {
             for (index, (column, cell)) in media_columns.iter_mut().zip(record.iter()).enumerate() {
-              self.check_csv_links(file, cell, file_columns[index])?;
+              self.check_csv_links(file, cell, file_columns[index], Some(&mut missing))?;
               if index == 0 {
                 continue;
               }
@@ -403,15 +455,16 @@ impl ExportLinks {
             }
           }
           for path in media_columns.into_iter().flatten().flatten() {
-            missing.remove(path);
+            unreferenced.remove(path);
           }
         },
         _ => {},
       }
     }
-    let mut missing: Vec<_> = missing.into_iter().collect();
-    missing.sort();
-    Ok(missing)
+    self.missing_attachments = missing.into_iter().collect();
+    let mut unreferenced: Vec<_> = unreferenced.into_iter().collect();
+    unreferenced.sort();
+    Ok(unreferenced)
   }
 
   pub(super) fn is_asset(&self, path: &Path) -> bool {

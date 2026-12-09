@@ -43,7 +43,7 @@ pub(super) struct MdLink {
   span: Range<usize>,
   label: String,
   label_span: Option<Range<usize>>,
-  image: bool,
+  pub(super) image: bool,
   layout: LinkLayout,
 }
 
@@ -294,8 +294,8 @@ pub(super) async fn blob_url(
   ))
 }
 
-fn materialize(block: &mut Block, url: &str, name: &str, image: bool) {
-  block.ty = if image {
+fn materialize(block: &mut Block, url: &str, name: &str, image_alt: Option<&str>) {
+  block.ty = if image_alt.is_some() {
     BlockType::Image
   } else {
     BlockType::File
@@ -303,7 +303,8 @@ fn materialize(block: &mut Block, url: &str, name: &str, image: bool) {
   .to_string();
   block.data.clear();
   block.data.insert("url".into(), json!(url));
-  if image {
+  if let Some(alt) = image_alt {
+    block.data.insert("alt".into(), json!(alt));
     block.data.insert("image_type".into(), json!(1));
   } else {
     block.data.insert("name".into(), json!(name));
@@ -386,10 +387,8 @@ impl ExportLinks {
             LinkLayout::Standalone | LinkLayout::CodePreview(_)
           ) {
             let marker = format!("appflowy-import-{}", uuid::Uuid::new_v4());
-            markers.insert(
-              marker.clone(),
-              (url, name.to_string(), link.image && image_path(asset)),
-            );
+            let image_alt = (link.image && image_path(asset)).then(|| link.label.clone());
+            markers.insert(marker.clone(), (url, name.to_string(), image_alt));
             let file_block = format!("![attachment]({marker})");
             if !link.image && !link.label.is_empty() && link.label != name {
               // The web file block shows its download filename. Keep an authored
@@ -435,9 +434,9 @@ impl ExportLinks {
     for block in data.blocks.values_mut() {
       if block.ty == BlockType::Image.to_string()
         && let Some(marker) = block.data.get("url").and_then(|v| v.as_str())
-        && let Some((url, name, image)) = markers.remove(marker)
+        && let Some((url, name, image_alt)) = markers.remove(marker)
       {
-        materialize(block, &url, &name, image);
+        materialize(block, &url, &name, image_alt.as_deref());
       }
     }
     if !markers.is_empty() {
@@ -483,7 +482,7 @@ impl ExportLinks {
         external_type: None,
         data: Default::default(),
       };
-      materialize(&mut block, &url, name, false);
+      materialize(&mut block, &url, name, None);
       data
         .meta
         .children_map

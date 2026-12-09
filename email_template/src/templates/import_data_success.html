@@ -20,6 +20,17 @@ bodyClass: bg-purple-50
           <p class="w-full text-center break-words whitespace-normal text-2xl">
             <span class="text-3xl font-bold">{{ workspaceName }}</span>
           </p>
+          <raw>
+            {{#if missing_attachments}}
+            <p><strong>Missing attachments ({{missing_attachment_count}})</strong></p>
+            <p>The export referenced these files but did not contain them.</p>
+            <ul>
+              {{#each missing_attachments}}
+              <li>{{this}}</li>
+              {{/each}}
+            </ul>
+            {{/if}}
+          </raw>
           <x-divider space-x="20%"/>
           <table align="center">
             <tr>

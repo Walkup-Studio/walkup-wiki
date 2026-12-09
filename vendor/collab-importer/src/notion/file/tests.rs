@@ -32,7 +32,7 @@ async fn markdown_keeps_scoped_files_rows_and_relative_pages() {
       },
     ),
   ]);
-  let links = ExportLinks::new(
+  let mut links = ExportLinks::new(
     root.clone(),
     metadata,
     HashSet::from([photo.clone(), pdf.clone(), hidden.clone()]),
@@ -53,7 +53,7 @@ async fn markdown_keeps_scoped_files_rows_and_relative_pages() {
     Destination::Blocked
   ));
   assert_eq!(
-    links.unreferenced(std::slice::from_ref(&page)).unwrap(),
+    links.scan_attachments(std::slice::from_ref(&page)).unwrap(),
     vec![hidden.clone()]
   );
   let (document, resource) = links
@@ -80,6 +80,7 @@ async fn markdown_keeps_scoped_files_rows_and_relative_pages() {
     )
   );
   assert_eq!(image.data["image_type"], 1);
+  assert_eq!(image.data["alt"], "diagram");
   assert_eq!(
     file.data["url"],
     format!(
@@ -124,12 +125,12 @@ async fn csv_keeps_raw_values_stable_rows_and_native_attachments() {
   let csv = root.join("Data.csv");
   let asset = root.join("Photo file.png");
   fs::write(&asset, b"data").unwrap();
-  let links = ExportLinks::new(root, HashMap::new(), HashSet::from([asset.clone()])).unwrap();
+  let mut links = ExportLinks::new(root, HashMap::new(), HashSet::from([asset.clone()])).unwrap();
   let source = "Name,Notes,Photos\n00123,50%25,Photo%20file.png\n0007,%FF,\n";
   fs::write(&csv, source).unwrap();
   assert_eq!(
     links
-      .unreferenced(std::slice::from_ref(&csv))
+      .scan_attachments(std::slice::from_ref(&csv))
       .unwrap()
       .len(),
     0
@@ -216,10 +217,10 @@ async fn preview_indented_image_only_code_and_preserve_all_original_code() {
   for (name, path) in names.iter().zip(&paths) {
     fs::write(path, name.as_bytes()).unwrap();
   }
-  let links = ExportLinks::new(root, HashMap::new(), paths.iter().cloned().collect()).unwrap();
+  let mut links = ExportLinks::new(root, HashMap::new(), paths.iter().cloned().collect()).unwrap();
   let md = "# Actual syntax\n\n    ![one](a.png)\n\n    ![two](b.png)\n\n---\n\n~~~\n![fenced](fenced.png)\n~~~\n\n---\n\n    ![mixed](mixed.png)\n    keep this code sample\n\n---\n\n    ![one](remote.png)\n    ![other](https://example.invalid/a.png)";
   fs::write(&file, md).unwrap();
-  let unlinked = links.unreferenced(std::slice::from_ref(&file)).unwrap();
+  let unlinked = links.scan_attachments(std::slice::from_ref(&file)).unwrap();
   assert_eq!(unlinked, paths[2..]);
   let (doc, resources) = links
     .render_markdown(&file, md, "https://wiki.example", "workspace", "document")
@@ -380,12 +381,12 @@ async fn previews_stay_inside_their_nested_list_and_url_labels_keep_the_authored
   let file = root.join("Index.md");
   let image = root.join("original.png");
   fs::write(&image, b"synthetic image").unwrap();
-  let links = ExportLinks::new(root, HashMap::new(), HashSet::from([image])).unwrap();
+  let mut links = ExportLinks::new(root, HashMap::new(), HashSet::from([image])).unwrap();
   let md = "- Alpha\n\n      ![one](original.png)\n\n  - Beta\n\n        ![two](original.png)\n\n    Continued\n\nA [https://example.net/shown](https://example.org/target?a=1&b=2), plus https://example.test/direct.\n\n[https://example.org/a_b?one=1&two=2#here](https://example.org/a_b?one=1&two=2#here)";
   fs::write(&file, md).unwrap();
   assert!(
     links
-      .unreferenced(std::slice::from_ref(&file))
+      .scan_attachments(std::slice::from_ref(&file))
       .unwrap()
       .is_empty()
   );
@@ -396,6 +397,8 @@ async fn previews_stay_inside_their_nested_list_and_url_labels_keep_the_authored
   assert_eq!(resources.files.len(), 1);
   let data = doc.get_document_data().unwrap();
   let previews: Vec<_> = data.blocks.values().filter(|b| b.ty == "image").collect();
+  let alt_texts: HashSet<_> = previews.iter().map(|b| b.data["alt"].as_str()).collect();
+  assert_eq!(alt_texts, HashSet::from([Some("one"), Some("two")]));
   assert_eq!(previews.len(), 2);
   for block in previews {
     let parent = &data.blocks[&block.parent];
@@ -451,13 +454,13 @@ fn files_only_in_mixed_text_cells_get_a_native_download_on_the_attachment_page()
   )
   .unwrap();
   fs::write(&md, "[Other copy](linked.pdf)").unwrap();
-  let links = ExportLinks::new(
+  let mut links = ExportLinks::new(
     root,
     HashMap::new(),
     HashSet::from([loose.clone(), linked, native]),
   )
   .unwrap();
-  assert_eq!(links.unreferenced(&[csv, md]).unwrap(), vec![loose]);
+  assert_eq!(links.scan_attachments(&[csv, md]).unwrap(), vec![loose]);
 }
 
 #[tokio::test]
@@ -500,7 +503,7 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
   let table = root.join("Table.csv");
   let present = root.join("attached.pdf");
   fs::write(&present, b"pdf").unwrap();
-  let links = ExportLinks::new(root, HashMap::new(), HashSet::from([present]))
+  let mut links = ExportLinks::new(root, HashMap::new(), HashSet::from([present]))
     .unwrap()
     .require_local_targets(true);
   for text in [
@@ -510,7 +513,7 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
     "[file](missing.pdf)",
   ] {
     fs::write(&page, text).unwrap();
-    assert!(links.unreferenced(std::slice::from_ref(&page)).is_err());
+    assert!(links.scan_attachments(std::slice::from_ref(&page)).is_err());
     assert!(
       links
         .render_markdown(&page, text, "https://wiki.example", "w", "doc")
@@ -526,18 +529,22 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
     "Name,Custom\nA,attached.pdf\nB,missing.pdf\n",
   ] {
     fs::write(&table, text).unwrap();
-    assert!(links.unreferenced(std::slice::from_ref(&table)).is_err());
+    assert!(
+      links
+        .scan_attachments(std::slice::from_ref(&table))
+        .is_err()
+    );
   }
   fs::write(
     &table,
     "Name,Notes\nproject.csv,A title with an ordinary filename\n",
   )
   .unwrap();
-  assert!(links.unreferenced(std::slice::from_ref(&table)).is_ok());
+  assert!(links.scan_attachments(std::slice::from_ref(&table)).is_ok());
   let literal_csv =
     "Name,Notes\nItem (word/word),example.test/user.bright\nTitle (2/3),example.test/user.c\n";
   fs::write(&table, literal_csv).unwrap();
-  assert!(links.unreferenced(std::slice::from_ref(&table)).is_ok());
+  assert!(links.scan_attachments(std::slice::from_ref(&table)).is_ok());
   let (template, _) = links
     .csv_template(
       &table,
@@ -559,7 +566,7 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
   }
   let placeholder = "Keep [**unfinished**]() and []() here.";
   fs::write(&page, placeholder).unwrap();
-  assert!(links.unreferenced(std::slice::from_ref(&page)).is_ok());
+  assert!(links.scan_attachments(std::slice::from_ref(&page)).is_ok());
   let (empty, _) = links
     .render_markdown(&page, placeholder, "h", "w", "v")
     .await
@@ -578,7 +585,7 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
   }
   let passive = "[Unsafe](javascript:blocked)";
   fs::write(&page, passive).unwrap();
-  assert!(links.unreferenced(std::slice::from_ref(&page)).is_ok());
+  assert!(links.scan_attachments(std::slice::from_ref(&page)).is_ok());
   let (safe, _) = links
     .render_markdown(&page, passive, "https://wiki.example", "w", "doc")
     .await
@@ -707,4 +714,65 @@ fn csv_media_root_fallback_uses_exact_members_and_prefers_source_relative_assets
   );
   assert!(links.csv_assets(&source, "/My%20table/cover.png").is_none());
   assert!(links.csv_assets(&source, "unrelated/cover.png").is_none());
+}
+
+#[test]
+fn missing_attachment_report_uses_distinct_archive_paths_and_excludes_nonfiles() {
+  let dir = tempdir().unwrap();
+  let root = dir.path().canonicalize().unwrap();
+  let page = root.join("Home.md");
+  let nested = root.join("Notes");
+  fs::create_dir(&nested).unwrap();
+  let other = nested.join("Page.md");
+  let csv = root.join("Table.csv");
+  fs::write(&page, "![a](Notes/lost%20photo.png) [same](Notes/./lost%20photo.png#x) [page](Absent.md) [site](https://example.invalid/file.pdf) [unsafe](../private.pdf)").unwrap();
+  fs::write(&other, "![duplicate](lost%20photo.png) [other](lost.pdf)").unwrap();
+  fs::write(&csv, "Name,Files\nA,Notes/lost.pdf\nB,other.pdf\n").unwrap();
+  let mut links = ExportLinks::new(root, HashMap::new(), HashSet::new()).unwrap();
+  assert!(
+    links
+      .scan_attachments(&[page, other, csv])
+      .unwrap()
+      .is_empty()
+  );
+  assert_eq!(
+    links.missing_attachments,
+    ["Notes/lost photo.png", "Notes/lost.pdf", "other.pdf"]
+  );
+}
+
+#[test]
+fn csv_missing_attachment_report_matches_file_list_syntax() {
+  let dir = tempdir().unwrap();
+  let root = dir.path().canonicalize().unwrap();
+  let csv = root.join("Table.csv");
+  let present = root.join("present.pdf");
+  let comma = root.join("draft,final.pdf");
+  for file in [&present, &comma] {
+    fs::write(file, b"fixture").unwrap();
+  }
+  fs::write(
+    &csv,
+    concat!(
+      "Name,Files,Notes\n",
+      "A,\"present.pdf,missing.pdf\",\"revised,final.pdf\"\n",
+      "B,\"gone-a.pdf,gone-b.pdf\",unrelated/LICENSE\n",
+      "C,\"draft,final.pdf\",example.test/user.name\n",
+      "D,assets/LICENSE,release draft\n",
+      "E,\"draft%2Cfinal.pdf, absent.pdf\",\n",
+    ),
+  )
+  .unwrap();
+  let mut links = ExportLinks::new(root, HashMap::new(), HashSet::from([present, comma])).unwrap();
+  links.scan_attachments(&[csv]).unwrap();
+  assert_eq!(
+    links.missing_attachments,
+    [
+      "absent.pdf",
+      "assets/LICENSE",
+      "gone-a.pdf",
+      "gone-b.pdf",
+      "missing.pdf"
+    ]
+  );
 }
