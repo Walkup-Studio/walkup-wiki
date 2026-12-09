@@ -92,7 +92,7 @@ async fn stress_test_run_multiple_text_edits() {
   let expected = test_scenario.execute(collab.clone(), 20_000).await;
   {
     let collab = collab.read().await;
-    let state_vector = (*collab).borrow().transact().state_vector();
+    let state_vector = collab.transact().state_vector();
     eprintln!(
       "WIKI_SYNC_DIAG writer object={object_id} characters={} state={state_vector:?}",
       expected.len(),
