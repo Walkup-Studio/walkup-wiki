@@ -92,8 +92,13 @@ def date_cell(raw, zone, evidence):
         rendered = [parse_visible(v) for v in visible.split(' → ')]
         if rendered != [(start, include_time)] + ([(end, include_time)] if end else []):
             raise ValueError('HTML and CSV date precision or range disagree')
-    return dict(start=epoch(start, zone), end=epoch(end, zone) if end else None,
+    cell = dict(start=epoch(start, zone), end=epoch(end, zone) if end else None,
                 include_time=include_time)
+    if not include_time:
+        cell['start_day'] = start.date().isoformat()
+        if end:
+            cell['end_day'] = end.date().isoformat()
+    return cell
 
 
 def timestamp_witnesses(files):
