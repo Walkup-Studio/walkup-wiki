@@ -1729,8 +1729,42 @@ mod completion_report_tests {
     }))
     .unwrap();
 
-    for missing in [vec!["Reviews/<evidence>.png".to_string()], vec![]] {
-      notify_user(&task, Ok(missing.clone()), notifier.clone(), &None)
+    let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/workspace/asset");
+    let mut cases = vec![(
+      vec!["Reviews/<evidence>.png".to_string()],
+      Some("Reviews/&lt;evidence&gt;.png"),
+    )];
+    for (archive, expected) in [
+      ("notion-row-complete.zip", None),
+      (
+        "notion-row-missing-attachment.zip",
+        Some("Reviews/Launch review/evidence.png"),
+      ),
+    ] {
+      let staging = tempfile::tempdir().unwrap();
+      let unpacked = sync_unzip(
+        fixture_dir.join(archive),
+        staging.path().to_path_buf(),
+        Some(task.workspace_name.clone()),
+      )
+      .unwrap();
+      let imported = NotionImporter::new(
+        task.uid,
+        unpacked.unzip_dir,
+        task.workspace_id.clone(),
+        task.host.clone(),
+      )
+      .unwrap()
+      .import()
+      .await
+      .unwrap();
+      let missing = imported.missing_attachments().to_vec();
+      assert_eq!(missing, expected.into_iter().collect::<Vec<_>>());
+      cases.push((missing, expected));
+    }
+
+    for (missing, expected) in cases {
+      notify_user(&task, Ok(missing), notifier.clone(), &None)
         .await
         .unwrap();
       let ImportProgress::Finished(result) = receiver.try_recv().unwrap() else {
@@ -1740,12 +1774,12 @@ mod completion_report_tests {
       let html = templates
         .render(IMPORT_SUCCESS_TEMPLATE, &result.value)
         .unwrap();
-      if missing.is_empty() {
-        assert!(!html.contains("Missing attachments"));
-      } else {
+      if let Some(path) = expected {
         assert!(html.contains("Missing attachments (1)"));
-        assert!(html.contains("Reviews/&lt;evidence&gt;.png"));
+        assert!(html.contains(path));
         assert!(!html.contains("<evidence>"));
+      } else {
+        assert!(!html.contains("Missing attachments"));
       }
     }
   }

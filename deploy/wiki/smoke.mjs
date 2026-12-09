@@ -169,14 +169,66 @@ async function importWorkspace(token, fixture, name) {
   assert.fail('Notion import did not complete within 150 seconds');
 }
 
-async function verifyImportedRowAttachment({ owner, other, workspaceId, documentId, content, bytes }) {
+async function verifyImportedRowAttachment({ owner, other, workspaceId, documentId, content, bytes, extension = 'pdf' }) {
   const hash = createHash('sha256').update(bytes).digest('base64').replaceAll('/', '_').replaceAll('+', '-');
-  const assetPath = `/api/file_storage/${workspaceId}/v1/blob/${documentId}/${hash}.pdf`;
+  const assetPath = `/api/file_storage/${workspaceId}/v1/blob/${documentId}/${hash}.${extension}`;
   assert.ok(decodeURIComponent(content).includes(assetPath), 'Missing file link on the imported row document');
   const ownerFile = await ok(assetPath, json('GET', undefined, owner));
   assert.deepEqual(Buffer.from(await ownerFile.arrayBuffer()), bytes);
   assert.equal((await request(assetPath)).status, 401);
   assert.equal((await request(assetPath, json('GET', undefined, other))).status, 403);
+}
+
+async function verifyRowImageImport(owner, other, missing) {
+  const fixture = missing ? 'notion-row-missing-attachment.zip' : 'notion-row-complete.zip';
+  const workspaceId = await importWorkspace(owner, fixture, fixture.slice(0, -4));
+  const path = `/api/workspace/${workspaceId}`;
+  const get = (url) => appData(url, json('GET', undefined, owner));
+  const tables = await get(`${path}/database`);
+  const reviews = tables.find((table) => table.views.some((view) => view.name === 'Reviews'));
+  assert.ok(reviews, 'Missing Reviews database');
+  const grid = reviews.views.find((view) => view.name === 'Reviews');
+  const rowPath = `${path}/database/${reviews.id}/row`;
+  const rows = await get(rowPath);
+  assert.equal(rows.length, 1);
+  const [row] = await get(`${rowPath}/detail?ids=${rows[0].id}`);
+  assert.ok(row.has_doc);
+  assert.equal(row.cells.Name, 'Launch review');
+  assert.equal(row.cells.Code, 'R-17');
+  assert.equal(String(row.cells.Estimate), '8');
+  const documentId = rowDocumentId(row.id);
+  const rowView = await get(`${path}/folder?root_view_id=${documentId}&depth=1`);
+  assert.equal(rowView.parent_view_id, grid.view_id);
+  assert.equal(rowView.view_id, documentId);
+  assert.equal(rowView.children.length, 1);
+  const [child] = rowView.children;
+  assert.equal(child.name, 'Handoff notes');
+  assert.equal(child.parent_view_id, documentId);
+
+  const collabPath = (id) => `/api/workspace/v1/${workspaceId}/collab/${id}`;
+  const doc = (await get(`${collabPath(documentId)}/json?collab_type=0`)).collab.document;
+  const childDoc = (await get(`${collabPath(child.view_id)}/json?collab_type=0`)).collab.document;
+  assert.ok(JSON.stringify(doc).includes('Confirm the release checklist.'));
+  assert.ok(JSON.stringify(childDoc).includes('Verify the blue swatch before approval.'));
+  const { doc_state: state } = await get(`${collabPath(documentId)}?collab_type=0`);
+  assert.ok(Buffer.from(state).includes(Buffer.from(new URL(`/app/${workspaceId}/${child.view_id}`, origin).href)),
+    'The row link should target its nested page');
+
+  const images = Object.values(doc.blocks).filter((block) => block.ty === 'image');
+  if (missing) {
+    assert.equal(images.length, 0);
+    assert.ok(JSON.stringify(doc).includes('Evidence swatch (not included in export)'));
+    assert.deepEqual(await get(`/api/file_storage/${workspaceId}/blobs`), []);
+    console.log('Missing-PNG fixture completed with its nested page, placeholder and zero uploaded files');
+  } else {
+    assert.equal(images.length, 1);
+    const data = JSON.parse(images[0].data);
+    assert.equal(data.alt, 'Evidence swatch');
+    const archive = fileURLToPath(new URL(`../../tests/workspace/asset/${fixture}`, import.meta.url));
+    const bytes = execFileSync('unzip', ['-p', archive, 'Reviews/Launch review/evidence.png']);
+    await verifyImportedRowAttachment({ owner, other, workspaceId, documentId, content: data.url, bytes, extension: 'png' });
+    console.log('Complete PNG fixture retained the row, nested page, link, image alt text, PNG bytes and file access controls');
+  }
 }
 
 async function verifyModernNotionImport(owner, other, credentials) {
@@ -381,6 +433,8 @@ await expectDenied(wikiPathEndpoint, json('POST', {
   workspace: ownerToDos.workspace_slug, page: ownerToDos.page_slug,
 }, other), 'The same workspace title allowed access to a different member’s Wiki address', { concealed: true });
 await verifyModernNotionImport(owner, other, ownerCredentials);
+await verifyRowImageImport(owner, other, false);
+await verifyRowImageImport(owner, other, true);
 const projectId = await importWorkspace(owner, 'project&task.zip', 'Wiki project fixture');
 const projectFolder = await folder(owner, projectId);
 const projectPage = projectFolder.children.find((space) => space.name === 'Imported Space')
