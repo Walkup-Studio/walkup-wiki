@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# AppFlowy Cloud Local Development Server
+# Walkup Wiki Local Development Server
 # =====================================
 #
-# Sets up and runs a complete local development environment for AppFlowy Cloud.
-# Includes PostgreSQL database, authentication services, and the AppFlowy Cloud application.
+# Sets up and runs a complete local development environment for Walkup Wiki.
+# Includes PostgreSQL database, authentication services, and the Walkup Wiki application.
 #
 # USAGE:
 #   ./script/run_local_server.sh             # Normal run (no DB reset)
@@ -31,7 +31,7 @@
 #
 # KEY ENVIRONMENT VARIABLES:
 #   SKIP_SQLX_PREPARE=true     # Skip SQLx preparation (faster restarts)
-#   SKIP_APPFLOWY_CLOUD=true   # Skip AppFlowy Cloud build
+#   SKIP_APPFLOWY_CLOUD=true   # Skip Walkup Wiki build
 #   SQLX_OFFLINE=false         # Connect to DB during build (default: true)
 #
 # TROUBLESHOOTING:
@@ -124,7 +124,7 @@ show_banner() {
     # Temporarily disable command printing
     set +x
     echo -e "${BLUE}=============================================="
-    echo -e "  AppFlowy Cloud Local Development Setup"
+    echo -e "  Walkup Wiki Local Development Setup"
     echo -e "===============================================${NC}"
     echo ""
     set -x
@@ -233,12 +233,12 @@ fi
 echo ""
 set +x
 echo -e "${GREEN}=============================================="
-echo -e "✓ AppFlowy Cloud Local Development Setup Complete!"
+echo -e "✓ Walkup Wiki Local Development Setup Complete!"
 echo -e "==============================================${NC}"
 echo ""
 echo -e "${CYAN}Services running:${NC}"
 echo -e "  ${YELLOW}• PostgreSQL Database:${NC} ${BLUE}localhost:${DB_PORT}${NC}"
-echo -e "  ${YELLOW}• AppFlowy Cloud API:${NC} ${BLUE}localhost:9999${NC}"
+echo -e "  ${YELLOW}• Walkup Wiki API:${NC} ${BLUE}localhost:9999${NC}"
 echo -e "  ${YELLOW}• Authentication Service:${NC} ${BLUE}(Check docker-compose-dev.yml for ports)${NC}"
 echo ""
 echo -e "${CYAN}Build configuration:${NC}"
@@ -249,18 +249,18 @@ echo -e "${CYAN}To view logs:${NC} ${BLUE}docker compose --file ./docker-compose
 echo ""
 set -x
 
-# Build AppFlowy Cloud (unless explicitly skipped)
+# Build Walkup Wiki (unless explicitly skipped)
 if [[ -z "${SKIP_APPFLOWY_CLOUD+x}" ]]; then
     set +x
-    echo -e "${BLUE}Building AppFlowy Cloud...${NC}"
+    echo -e "${BLUE}Building Walkup Wiki...${NC}"
     set -x
     cargo run --package xtask
     set +x
-    echo -e "${GREEN}✓ AppFlowy Cloud build completed${NC}"
+    echo -e "${GREEN}✓ Walkup Wiki build completed${NC}"
     set -x
 else
     set +x
-    echo -e "${YELLOW}AppFlowy Cloud build skipped (SKIP_APPFLOWY_CLOUD is set)${NC}"
+    echo -e "${YELLOW}Walkup Wiki build skipped (SKIP_APPFLOWY_CLOUD is set)${NC}"
     set -x
 fi
 

@@ -7,6 +7,7 @@ use crate::user::UserMessage;
 use crate::{AwarenessSync, BroadcastSync, CollabAck, InitSync, ServerInit, UpdateSync};
 use bytes::{BufMut, Bytes};
 use collab::core::origin::CollabOrigin;
+use infra::env_util::read_env_var;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
 use std::ops::{Deref, DerefMut};
@@ -15,10 +16,10 @@ pub const MAXIMUM_REALTIME_MESSAGE_SIZE: usize = 10 * 1024 * 1024; // 10 MB
 
 /// Get the maximum realtime message size from environment variable or use default.
 ///
-/// Reads from the `APPFLOWY_REALTIME_MESSAGE_SIZE` environment variable.
+/// Reads from the `WIKI_REALTIME_MESSAGE_SIZE` environment variable.
 /// If not set or invalid, falls back to `MAXIMUM_REALTIME_MESSAGE_SIZE`.
 pub fn max_sync_message_size() -> usize {
-  std::env::var("APPFLOWY_REALTIME_MESSAGE_SIZE")
+  read_env_var("WIKI_REALTIME_MESSAGE_SIZE")
     .ok()
     .and_then(|s| s.parse().ok())
     .unwrap_or(MAXIMUM_REALTIME_MESSAGE_SIZE)

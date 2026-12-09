@@ -2,7 +2,6 @@ use crate::collab_indexer::IndexerProvider;
 use crate::entity::{EmbeddingRecord, UnindexedCollab};
 use crate::scheduler::{batch_insert_records, IndexerScheduler};
 use crate::vector::embedder::AFEmbedder;
-use appflowy_ai_client::dto::EmbeddingModel;
 use collab::core::collab::{default_client_id, CollabOptions, DataSource};
 use collab::core::origin::CollabOrigin;
 use collab::preclude::Collab;
@@ -21,6 +20,7 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
 use tracing::{error, info, instrument, trace};
 use uuid::Uuid;
+use wiki_ai_client::dto::EmbeddingModel;
 
 /// # index given workspace
 ///

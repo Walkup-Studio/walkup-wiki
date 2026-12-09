@@ -17,7 +17,7 @@ async fn server_info_handler(
       .with_data(ServerInfoResponseItem {
         supported_client_features: vec![],
         minimum_supported_client_version: None,
-        appflowy_web_url: state.config.appflowy_web_url.clone(),
+        wiki_web_url: state.config.wiki_web_url.clone(),
       })
       .into(),
   )

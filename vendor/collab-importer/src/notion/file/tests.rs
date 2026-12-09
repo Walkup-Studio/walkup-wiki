@@ -60,6 +60,14 @@ async fn markdown_keeps_scoped_files_rows_and_relative_pages() {
     .render_markdown(&page, body, "https://wiki.example", "workspace", "page")
     .await
     .unwrap();
+  let route = "/app/workspace/wview?r=wrow";
+  assert!(!document.to_json_value().to_string().contains(route));
+  let encoded = document.encode_collab().unwrap().doc_state;
+  assert!(
+    encoded
+      .windows(route.len())
+      .any(|part| part == route.as_bytes())
+  );
   let data = document.get_document_data().unwrap();
   let image = data.blocks.values().find(|b| b.ty == "image").unwrap();
   let file = data.blocks.values().find(|b| b.ty == "file").unwrap();
@@ -514,6 +522,8 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
     "Name,Files\nA,\"attached.pdf, lost.pdf\"\n",
     "Name,Link\nA,Project (Missing.md)\n",
     "Name,File\nA,Files/missing.bin\n",
+    "Name,Caption\nA,[guide](missing.pdf)\n",
+    "Name,Custom\nA,attached.pdf\nB,missing.pdf\n",
   ] {
     fs::write(&table, text).unwrap();
     assert!(links.unreferenced(std::slice::from_ref(&table)).is_err());
@@ -524,6 +534,48 @@ async fn manifest_imports_report_missing_local_links_before_any_publication() {
   )
   .unwrap();
   assert!(links.unreferenced(std::slice::from_ref(&table)).is_ok());
+  let literal_csv =
+    "Name,Notes\nItem (word/word),example.test/user.bright\nTitle (2/3),example.test/user.c\n";
+  fs::write(&table, literal_csv).unwrap();
+  assert!(links.unreferenced(std::slice::from_ref(&table)).is_ok());
+  let (template, _) = links
+    .csv_template(
+      &table,
+      literal_csv,
+      &["1".into(), "2".into()],
+      "h",
+      "w",
+      "v",
+    )
+    .await
+    .unwrap();
+  for (source, row) in csv::Reader::from_reader(literal_csv.as_bytes())
+    .records()
+    .zip(&template.rows)
+  {
+    for (expected, field) in source.unwrap().iter().zip(&template.fields) {
+      assert_eq!(row.cells[&field.field_id]["data"].to_string(), expected);
+    }
+  }
+  let placeholder = "Keep [**unfinished**]() and []() here.";
+  fs::write(&page, placeholder).unwrap();
+  assert!(links.unreferenced(std::slice::from_ref(&page)).is_ok());
+  let (empty, _) = links
+    .render_markdown(&page, placeholder, "h", "w", "v")
+    .await
+    .unwrap();
+  let text = empty
+    .get_document_data()
+    .unwrap()
+    .meta
+    .text_map
+    .unwrap()
+    .into_values()
+    .collect::<String>();
+  assert!(text.contains("unfinished"));
+  for unexpected in ["href", "not included", "Attachment"] {
+    assert!(!text.contains(unexpected));
+  }
   let passive = "[Unsafe](javascript:blocked)";
   fs::write(&page, passive).unwrap();
   assert!(links.unreferenced(std::slice::from_ref(&page)).is_ok());

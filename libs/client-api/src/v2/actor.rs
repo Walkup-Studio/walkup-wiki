@@ -4,9 +4,6 @@ use crate::v2::db::Db;
 use crate::v2::ObjectId;
 use crate::{sync_debug, sync_error, sync_info, sync_trace, sync_warn};
 use app_error::AppError;
-use appflowy_proto::{
-  AccessChangedReason, ClientMessage, Rid, ServerMessage, UpdateFlags, WorkspaceNotification,
-};
 use arc_swap::ArcSwap;
 use bytes::BytesMut;
 use client_api_entity::CollabType;
@@ -34,6 +31,9 @@ use tokio_tungstenite::{connect_async_with_config, MaybeTlsStream};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, instrument};
 use uuid::Uuid;
+use wiki_proto::{
+  AccessChangedReason, ClientMessage, Rid, ServerMessage, UpdateFlags, WorkspaceNotification,
+};
 use yrs::block::ClientID;
 use yrs::sync::{Awareness, AwarenessUpdate};
 use yrs::updates::decoder::Decode;

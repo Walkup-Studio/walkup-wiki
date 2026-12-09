@@ -191,7 +191,10 @@ async function verifyModernNotionImport(owner, other, credentials) {
   }
   assert.ok(index, 'Missing index page');
   const second = details.find((row) => row.cells.Code === 'Second');
-  assert.ok((await doc(index.view_id)).includes(`/app/${id}/${view.view_id}?r=${second.id}`),
+  // The JSON projection flattens Y.Text to its visible label. The document
+  // update returned by page-view retains the formatting attribute with the href.
+  const indexPage = await get(`/api/workspace/${id}/page-view/${index.view_id}`);
+  assert.ok(Buffer.from(indexPage.data.encoded_collab).includes(`/app/${id}/${view.view_id}?r=${second.id}`),
     'The index did not link to the correct duplicate-title row');
   if (process.env.WIKI_BROWSER_SMOKE === '1') {
     await recordBrowserCheck(verifyImportedRowInBrowser({

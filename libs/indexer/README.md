@@ -56,7 +56,7 @@ When a document is created or updated and requires immediate indexing:
 
 ```mermaid
 sequenceDiagram
-    participant App as AppFlowy
+    participant App as Wiki
     participant Scheduler as IndexerScheduler
     participant Indexer as DocumentIndexer
     participant Embedder as AFEmbedder
@@ -75,7 +75,7 @@ For non-urgent indexing, tasks are queued for background processing:
 
 ```mermaid
 sequenceDiagram
-    participant App as AppFlowy
+    participant App as Wiki
     participant Scheduler as IndexerScheduler
     participant Redis as Redis Queue
     participant Worker as Background Worker
@@ -222,7 +222,7 @@ erDiagram
 
 The embedding system is configurable through environment variables:
 
-- `APPFLOWY_INDEXER_ENABLED`: Enable/disable the indexing system (default: `true`)
-- `APPFLOWY_INDEXER_SCHEDULER_NUM_THREAD`: Number of threads for processing (default: `50`)
+- `WIKI_INDEXER_ENABLED`: Enable/disable the indexing system (default: `true`)
+- `WIKI_INDEXER_SCHEDULER_NUM_THREAD`: Number of threads for processing (default: `50`)
 - `AI_OPENAI_API_KEY`: OpenAI API key for embeddings
 - `AI_AZURE_OPENAI_API_KEY`, `AI_AZURE_OPENAI_API_BASE`, `AI_AZURE_OPENAI_API_VERSION`: Azure OpenAI configuration

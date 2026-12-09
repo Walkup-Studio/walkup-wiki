@@ -33,6 +33,7 @@ pub(super) enum Destination<'a> {
   Page(&'a ImportTarget),
   Asset(&'a PathBuf),
   External,
+  Empty,
   Blocked,
   Missing,
 }
@@ -140,6 +141,9 @@ impl ExportLinks {
 
   pub(super) fn resolve(&self, source: &Path, value: &str) -> Destination<'_> {
     let value = value.trim();
+    if value.is_empty() {
+      return Destination::Empty;
+    }
     let url = split_url(value);
     if let Some((scheme, remainder)) = value.split_once(':')
       && !scheme.is_empty()
@@ -233,40 +237,81 @@ impl ExportLinks {
       .collect()
   }
 
-  pub(super) fn check_csv_links(&self, source: &Path, cell: &str) -> Result<(), ImporterError> {
+  pub(super) fn check_csv_links(
+    &self,
+    source: &Path,
+    cell: &str,
+    file_column: bool,
+  ) -> Result<(), ImporterError> {
     if !self.require_local_targets || self.csv_assets(source, cell).is_some() {
       return Ok(());
     }
-    // Notion CSV has no field schema. Titles and comments can be literal
-    // filenames. Validate destination syntax and members of a known file list,
-    // without guessing that an ordinary word or number names an attachment.
     let parts: Vec<_> = cell.split(", ").collect();
-    let has_asset = parts
+    let file_list = parts
       .iter()
       .any(|piece| matches!(self.resolve(source, piece), Destination::Asset(_)));
     for piece in parts {
+      let markdown = piece
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(')'))
+        .and_then(|s| s.rsplit_once("]("))
+        .map(|(_, path)| path);
       let named = piece
         .strip_suffix(')')
         .and_then(|s| s.rsplit_once(" ("))
-        .map(|(_, path)| path)
-        .or_else(|| {
-          piece
-            .strip_prefix('[')?
-            .strip_suffix(')')?
-            .rsplit_once("](")
-            .map(|(_, path)| path)
-        });
-      let path = named.unwrap_or(piece).trim();
+        .map(|(_, path)| path);
+      let path = markdown.or(named).unwrap_or(piece).trim();
       let decoded = percent_decode_str(split_url(path)).decode_utf8_lossy();
-      let has_extension = Path::new(decoded.as_ref()).extension().is_some();
-      let exported_path =
-        !path.chars().any(char::is_whitespace) && decoded.contains('/') && has_extension;
-      if has_asset || exported_path || (named.is_some() && (has_extension || decoded.contains('/')))
+      let relative = Path::new(decoded.as_ref());
+      let extension = relative.extension().and_then(|s| s.to_str());
+      let parent = relative
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty());
+      // CSV has no field schema. A dotted username on a scheme-less website,
+      // or a title such as "Item (2/3)", is not evidence of an attachment.
+      let archive_directory = parent
+        .and_then(|p| p.components().next())
+        .is_some_and(|first| {
+          if let Component::Normal(first) = first
+            && let Some(directory) = source.parent().map(|p| p.join(first))
+            && let Ok(directory) = directory.canonicalize()
+          {
+            return directory.starts_with(&self.root) && directory.is_dir();
+          }
+          false
+        });
+      let notion_page = trailing_id(&decoded).is_some()
+        || (matches!(extension, Some("md" | "csv")) && (parent.is_some() || named.is_some()));
+      if markdown.is_some()
+        || file_list
+        || notion_page
+        || (extension.is_some() && (file_column || archive_directory))
       {
         self.checked_target(source, path)?;
       }
     }
     Ok(())
+  }
+
+  pub(super) fn csv_file_columns(
+    &self,
+    source: &Path,
+    headers: &csv::StringRecord,
+    records: &[csv::StringRecord],
+  ) -> Vec<bool> {
+    headers
+      .iter()
+      .enumerate()
+      .map(|(index, name)| {
+        matches!(
+          name.to_ascii_lowercase().as_str(),
+          "file" | "files" | "attachment" | "attachments" | "files & media"
+        ) || records
+          .iter()
+          .filter_map(|r| r.get(index))
+          .any(|cell| self.csv_assets(source, cell).is_some())
+      })
+      .collect()
   }
 
   pub(super) fn markdown_links(
@@ -309,12 +354,16 @@ impl ExportLinks {
           // Only non-primary columns containing exclusively local attachments
           // become clickable media cells. Files used only in a mixed text
           // column also need an open action on the private attachments page.
-          let column_count = reader.headers().map_err(anyhow::Error::from)?.len();
-          let mut media_columns = vec![Some(HashSet::new()); column_count];
-          for record in reader.records() {
-            let record = record.map_err(anyhow::Error::from)?;
+          let headers = reader.headers().map_err(anyhow::Error::from)?.clone();
+          let records = reader
+            .records()
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(anyhow::Error::from)?;
+          let file_columns = self.csv_file_columns(file, &headers, &records);
+          let mut media_columns = vec![Some(HashSet::new()); headers.len()];
+          for record in records {
             for (index, (column, cell)) in media_columns.iter_mut().zip(record.iter()).enumerate() {
-              self.check_csv_links(file, cell)?;
+              self.check_csv_links(file, cell, file_columns[index])?;
               if index == 0 {
                 continue;
               }

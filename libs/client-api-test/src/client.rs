@@ -5,7 +5,7 @@ use std::env;
 use tracing::warn;
 use uuid::Uuid;
 
-// When running appflowy with Nginx, you need to set the environment variables in your .env file.
+// When running the Wiki with Nginx, you need to set the environment variables in your .env file.
 // LOCALHOST_URL=http://localhost
 // LOCALHOST_WS=ws://localhost/ws/v1
 // LOCALHOST_WS_V2=ws://localhost/ws/v2

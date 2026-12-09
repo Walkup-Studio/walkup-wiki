@@ -13,7 +13,7 @@ async fn insert_snapshot_test(pool: PgPool) {
 
   let user_uuid = Uuid::new_v4();
   let name = user_uuid.to_string();
-  let email = format!("{}@appflowy.io", name);
+  let email = format!("{}@example.test", name);
   let user = create_test_user(&pool, user_uuid, &email, &name)
     .await
     .unwrap();

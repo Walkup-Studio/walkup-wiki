@@ -1,4 +1,6 @@
-# Docs
-- Directory to contain information about usage and development.
-- [Appflowy Cloud Deployment](./DEPLOYMENT.md)
-- [Appflowy with Cloud](https://docs.appflowy.io/docs/guides/appflowy/self-hosting-appflowy)
+# Walkup Wiki documentation
+
+- [Deployment on Kit](./DEPLOYMENT.md)
+- [Authentication](./AUTHENTICATION.md)
+- [Source layout and service routes](./GUIDE.md)
+- [Contributing](./CONTRIBUTING.md)

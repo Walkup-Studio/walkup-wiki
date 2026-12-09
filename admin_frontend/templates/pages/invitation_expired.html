@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Walkup Wiki | Invitation unavailable</title>
+  </head>
+  <body>
+    <h1>This invitation is unavailable</h1>
+    {% match workspace_name %}
+    {% when Some with (name) %}
+    <p>Ask the owner of {{ name }} for a new invitation.</p>
+    {% when None %}
+    <p>Ask the workspace owner for a new invitation.</p>
+    {% endmatch %}
+    <p><a href="/app">Open Walkup Wiki</a></p>
+  </body>
+</html>

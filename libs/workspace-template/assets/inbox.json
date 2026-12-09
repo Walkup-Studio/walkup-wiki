@@ -154,7 +154,7 @@
           "field_type": 0,
           "last_modified": 1723792576,
           "created_at": 1723792501,
-          "data": "Follow us on Twitter @appflowy"
+          "data": "Draft a project update"
         },
         "SqwRg1": { "field_type": 3, "data": "CEZD" },
         "wdX8DG": {
@@ -175,13 +175,13 @@
       "cells": {
         "phVRgL": {
           "field_type": 0,
-          "data": "Try out AI Chat 💬",
+          "data": "Prepare a meeting agenda",
           "last_modified": 1723792781,
           "created_at": 1723792584
         },
         "KinVda": {
           "field_type": 7,
-          "data": "{\"options\":[{\"id\":\"HJlI\",\"name\":\"Create an AI chat \",\"color\":\"Purple\"},{\"id\":\"4Ik2\",\"name\":\"Ask a question about your pages\",\"color\":\"Purple\"}],\"selected_option_ids\":[\"HJlI\"]}",
+          "data": "{\"options\":[{\"id\":\"HJlI\",\"name\":\"Gather discussion topics\",\"color\":\"Purple\"},{\"id\":\"4Ik2\",\"name\":\"Write the agenda\",\"color\":\"Purple\"}],\"selected_option_ids\":[\"HJlI\"]}",
           "created_at": 1723793102,
           "last_modified": 1723793133
         },
@@ -219,7 +219,7 @@
           "field_type": 0,
           "created_at": 1723792611,
           "last_modified": 1723792623,
-          "data": "Install AppFlowy Mobile"
+          "data": "Organize shared reference pages"
         }
       },
       "height": 60,
@@ -232,7 +232,7 @@
       "database_id": "4e1b59a3-0767-43bc-86f2-8078dd6c0c49",
       "cells": {
         "phVRgL": {
-          "data": "Love AppFlowy and open source",
+          "data": "Review team notes",
           "last_modified": 1723792862,
           "field_type": 0,
           "created_at": 1723792815
@@ -268,7 +268,7 @@
         },
         "phVRgL": {
           "field_type": 0,
-          "data": "Create an AppFlowy Cloud account"
+          "data": "Create a project page"
         }
       },
       "height": 60,

@@ -14,7 +14,7 @@ pub async fn select_recent_page_mentions<'a, E: Executor<'a, Database = Postgres
     days: 0,
     microseconds: Duration::from_secs(recency_seconds + grace_period_seconds).as_micros() as i64,
   };
-  // Use FOR UPDATE SKIP LOCKED in case there is multiple instances of appflowy cloud running.
+  // Use FOR UPDATE SKIP LOCKED in case there is multiple Wiki server processes running.
   // For instance, when both old and new server version are running during new deployment.
   let recent_page_mentions = sqlx::query_as!(
     PageMentionNotification,

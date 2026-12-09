@@ -63,7 +63,7 @@ jobs:
       - name: Verify Notion conversion and attachment readback
         run: |
           cargo test --locked -p collab-importer --lib --test nested_document
-          cargo test --locked --lib -p appflowy-worker attachment_verification_tests
+          cargo test --locked --lib -p wiki-worker attachment_verification_tests
       - name: Check PostgreSQL timestamps, imports and time zones
         run: cargo test --locked -p database --test timestamp_compat
 
@@ -102,9 +102,9 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      - name: Check out compatible AppFlowy Web source
+      - name: Check out the pinned browser client source
         run: |
-          web_source="$RUNNER_TEMP/appflowy-web"
+          web_source="$RUNNER_TEMP/wiki-web"
           git init "$web_source"
           git -C "$web_source" fetch --depth=1 https://github.com/AppFlowy-IO/AppFlowy-Web.git 5ac3ac00efc8576c66d737d0ae10acb4a25f65d9
           git -C "$web_source" checkout --detach FETCH_HEAD
@@ -115,7 +115,8 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-logout.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-dependencies.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-branding.patch"
-          echo "APPFLOWY_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-naming.patch"
+          echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
         run: |
@@ -198,7 +199,7 @@ jobs:
           node "$GITHUB_WORKSPACE/deploy/wiki/smoke-google.mjs"
 
       - name: Check the production web lockfile against npm advisories
-        run: npm exec --yes --package=pnpm@10.9.0 -- pnpm --dir "$APPFLOWY_WEB_SOURCE" audit --prod --registry=https://registry.npmjs.org
+        run: npm exec --yes --package=pnpm@10.9.0 -- pnpm --dir "$WIKI_WEB_SOURCE" audit --prod --registry=https://registry.npmjs.org
 
       - name: Install the dependency scanner
         uses: taiki-e/install-action@3d36addfaf2da3693f98adde65f3f040f0bcdf73 # cargo-deny installer
@@ -220,5 +221,5 @@ jobs:
           if-no-files-found: error
 
       - name: Stop the disposable stack
-        if: ${{ always() && env.APPFLOWY_WEB_SOURCE != '' }}
+        if: ${{ always() && env.WIKI_WEB_SOURCE != '' }}
         run: docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml down --volumes

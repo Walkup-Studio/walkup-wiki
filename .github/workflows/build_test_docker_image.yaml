@@ -20,7 +20,7 @@ on:
         required: false
         default: false
       build_appflowy_cloud:
-        description: "Build AppFlowy Cloud image"
+        description: "Build Wiki server image"
         type: boolean
         required: false
         default: true
@@ -30,7 +30,7 @@ on:
         required: false
         default: false
       build_appflowy_worker:
-        description: "Build AppFlowy Worker image"
+        description: "Build Wiki worker image"
         type: boolean
         required: false
         default: true
@@ -113,7 +113,7 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
-      - name: Build and push AppFlowy Cloud image
+      - name: Build and push Wiki server image
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -194,11 +194,11 @@ jobs:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
-      - name: Build and push AppFlowy Worker image
+      - name: Build and push Wiki worker image
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ./services/appflowy-worker/Dockerfile
+          file: ./services/wiki-worker/Dockerfile
           platforms: linux/${{ matrix.arch }}
           push: true
           tags: |

@@ -29,7 +29,7 @@ prometheus-client.workspace = true
 zstd = "0.13"
 loole = "0.4.0"
 dashmap.workspace = true
-appflowy-proto.workspace = true
+wiki-proto.workspace = true
 
 [dev-dependencies]
 futures = "0.3.30"

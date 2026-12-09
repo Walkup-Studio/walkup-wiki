@@ -1,4 +1,4 @@
-name: AppFlowy-Cloud Stress Test
+name: Walkup Wiki stress test
 
 on: [ pull_request ]
 

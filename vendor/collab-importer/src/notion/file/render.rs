@@ -395,6 +395,8 @@ impl ExportLinks {
           &target.url(host.trim_end_matches('/'), workspace),
         ),
         Destination::External => href(&formatted, &link.url),
+        Destination::Empty if link.label.is_empty() => String::new(),
+        Destination::Empty => formatted,
         Destination::Blocked | Destination::Missing => {
           format!("{} (not included in export)", escape_label(label))
         },
