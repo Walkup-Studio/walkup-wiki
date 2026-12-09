@@ -89,11 +89,17 @@ jobs:
       - name: Run Server and Test
         shell: bash
         run: |
-          set -o pipefail
           git rev-parse HEAD
-          cargo run --package xtask -- --stress-test | tee "$RUNNER_TEMP/wiki-stress.log"
-          grep -Eq '^test .*stress_test_run_multiple_text_edits[[:space:]]+\.\.\.[[:space:]]+ok[[:space:]]*$' "$RUNNER_TEMP/wiki-stress.log"
-          grep -Fxq 'handle_process_exit: cargo test stress_test exited normally.' "$RUNNER_TEMP/wiki-stress.log"
+          stress_log="$RUNNER_TEMP/wiki-stress.log"
+          stress_status=0
+          # Background servers inherit stdout. Use a file so they cannot hold a pipe open.
+          cargo run --package xtask -- --stress-test > "$stress_log" 2>&1 || stress_status=$?
+          tail -n 200 "$stress_log"
+          if [[ "$stress_status" -ne 0 ]]; then
+            exit "$stress_status"
+          fi
+          grep -E '^test .*stress_test_run_multiple_text_edits[[:space:]]+\.\.\.[[:space:]]+ok[[:space:]]*$' "$stress_log"
+          grep -Fx 'handle_process_exit: cargo test stress_test exited normally.' "$stress_log"
 
       - name: Stop Docker Compose Services
         if: always()
