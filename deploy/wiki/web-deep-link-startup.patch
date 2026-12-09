@@ -1,0 +1,160 @@
+diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
+index a209e1d14d95be7d5007d8c8a06878409d004d0e..cafe5da815e4a2c3460ebf774d8d45650a206239 100644
+--- a/src/application/services/js-services/http/http_api.ts
++++ b/src/application/services/js-services/http/http_api.ts
+@@ -350,7 +350,7 @@ export async function getUserWorkspaceInfo(): Promise<{
+       visiting_workspace: AFWorkspace;
+       workspaces: AFWorkspace[];
+     };
+-  }>(url);
++  }>(url, { timeout: 10000 });
+
+   const data = response?.data;
+
+diff --git a/src/application/session/token.ts b/src/application/session/token.ts
+index dd08f1c5f26c83473f3d693df0a17bb924ef068a..043f9dda180b41275e3003e75aec74a121a582af 100644
+--- a/src/application/session/token.ts
++++ b/src/application/session/token.ts
+@@ -58,7 +58,7 @@ export function syncAttachmentSession(renew = false): Promise<boolean> {
+
+       // Serialize cookie changes across open tabs where the browser supports it.
+       if (navigator.locks) {
+-        return navigator.locks.request('appflowy-attachment-session', request);
++        return navigator.locks.request('appflowy-attachment-session', { signal: AbortSignal.timeout(5000) }, request);
+       }
+       return request();
+     })
+diff --git a/src/components/app/layers/AppAuthLayer.tsx b/src/components/app/layers/AppAuthLayer.tsx
+index 8be8a461a0549cbde3a6a0313ef7569419f6ac0a..d0a77f63170ce2101aae43fc2743bfe8700bdf13 100644
+--- a/src/components/app/layers/AppAuthLayer.tsx
++++ b/src/components/app/layers/AppAuthLayer.tsx
+@@ -8,6 +8,7 @@ import { UserWorkspaceInfo } from '@/application/types';
+ import { AFConfigContext, useService } from '@/components/main/app.hooks';
+ import { Button } from '@/components/ui/button';
+ import { AuthInternalContext, AuthInternalContextType } from '../contexts/AuthInternalContext';
++import { WorkspaceLoadingAnimation } from '../WorkspaceLoadingAnimation';
+
+ interface AppAuthLayerProps {
+   children: React.ReactNode;
+@@ -77,14 +78,16 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+     [navigate, service, userWorkspaceInfo, loadUserWorkspaceInfo]
+   );
+
+-  // Let the normal workspace request refresh an expired API token if needed,
+-  // then restore the read-only cookie before its media can mount.
++  // A saved link already supplies its workspace ID. Let its metadata load in
++  // parallel with attachment authorization unless the API token needs refreshing.
+   const openAttachmentSession = useCallback(async (restore: boolean) => {
+     const attempt = ++attachmentAttempt.current;
+     const token = getTokenParsed();
+     if (restore) setAttachmentState('pending');
+-    if (restore || (token && token.expires_at * 1000 <= Date.now())) {
+-      await loadUserWorkspaceInfo();
++    const needsRefresh = token && token.expires_at * 1000 <= Date.now();
++    if (restore || needsRefresh) {
++      const workspaceInfo = loadUserWorkspaceInfo();
++      if (needsRefresh) await workspaceInfo;
+     }
+     if (attempt !== attachmentAttempt.current) return;
+
+@@ -147,7 +150,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+       </div>
+     );
+   }
+-  if (!isAuthenticated || attachmentState !== 'ready') return null;
++  if (!isAuthenticated) return null;
++  if (attachmentState === 'pending') return <WorkspaceLoadingAnimation />;
+
+   return (
+     <AuthInternalContext.Provider value={authContextValue}>
+diff --git a/src/components/app/layers/__tests__/AppAuthLayer.test.tsx b/src/components/app/layers/__tests__/AppAuthLayer.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..f4f7b825e73a2debb7c43cbdd028548238b672cc
+--- /dev/null
++++ b/src/components/app/layers/__tests__/AppAuthLayer.test.tsx
+@@ -0,0 +1,85 @@
++import { act, render, screen } from '@testing-library/react';
++
++import { getTokenParsed, syncAttachmentSession } from '@/application/session/token';
++import type { AFService } from '@/application/services/services.type';
++import { AFConfigContext } from '@/components/main/app.hooks';
++
++import { AppAuthLayer } from '../AppAuthLayer';
++
++jest.mock('@/application/session/token', () => ({
++  getTokenParsed: jest.fn(),
++  invalidToken: jest.fn(),
++  syncAttachmentSession: jest.fn(),
++}));
++jest.mock('@/utils/runtime-config', () => ({
++  getConfigValue: (_key: string, fallback: string) => fallback,
++}));
++jest.mock('react-router-dom', () => ({
++  useNavigate: () => mockNavigate,
++  useParams: () => ({ workspaceId: 'workspace', viewId: 'document' }),
++}));
++jest.mock('@/components/ui/button', () => ({
++  Button: 'button',
++}));
++jest.mock('react-i18next', () => ({
++  useTranslation: () => ({ t: (key: string) => key }),
++}));
++
++const mockNavigate = jest.fn();
++
++function openSavedPage(getUserWorkspaceInfo: AFService['getUserWorkspaceInfo']) {
++  const service = { getUserWorkspaceInfo } as AFService;
++  return render(
++    <AFConfigContext.Provider value={{ service, isAuthenticated: true, openLoginModal: jest.fn() }}>
++      <AppAuthLayer>Saved wiki page</AppAuthLayer>
++    </AFConfigContext.Provider>
++  );
++}
++
++const token = {
++  access_token: 'access',
++  refresh_token: 'refresh',
++  user: { id: 'user', email: 'wiki@example.test' },
++  expires_at: Date.now() / 1000 + 3600,
++};
++
++beforeEach(() => {
++  jest.resetAllMocks();
++  jest.mocked(getTokenParsed).mockReturnValue(token);
++  jest.mocked(syncAttachmentSession).mockResolvedValue(true);
++});
++
++it('opens the saved deep link after attachment authorization while workspace metadata is still pending', async () => {
++  let authorizeAttachments: () => void = () => undefined;
++  jest.mocked(syncAttachmentSession).mockImplementation(() => new Promise<boolean>((resolve) => {
++    authorizeAttachments = () => resolve(true);
++  }));
++  const getUserWorkspaceInfo = jest.fn(() => new Promise<never>(() => undefined));
++  openSavedPage(getUserWorkspaceInfo);
++
++  expect(screen.queryByText('Saved wiki page')).toBeNull();
++  await act(async () => authorizeAttachments());
++  expect(await screen.findByText('Saved wiki page')).toBeTruthy();
++  expect(getUserWorkspaceInfo).toHaveBeenCalledTimes(1);
++  expect(syncAttachmentSession).toHaveBeenCalledTimes(1);
++});
++
++it('lets the workspace request refresh an expired token before opening attachments', async () => {
++  let expired = true;
++  let finishWorkspaceRequest: () => void = () => undefined;
++  jest.mocked(getTokenParsed).mockImplementation(() => expired ? { ...token, expires_at: 0 } : token);
++  type WorkspaceInfo = Awaited<ReturnType<AFService['getUserWorkspaceInfo']>>;
++  const workspaceInfo = { userId: 'user', workspaces: [], selectedWorkspace: { id: 'workspace' } } as WorkspaceInfo;
++  const getUserWorkspaceInfo = jest.fn(() => new Promise<WorkspaceInfo>((resolve) => {
++    finishWorkspaceRequest = () => {
++      expired = false;
++      resolve(workspaceInfo);
++    };
++  }));
++  openSavedPage(getUserWorkspaceInfo);
++
++  expect(syncAttachmentSession).not.toHaveBeenCalled();
++  expect(screen.queryByText('Saved wiki page')).toBeNull();
++  await act(async () => finishWorkspaceRequest());
++  expect(await screen.findByText('Saved wiki page')).toBeTruthy();
++});
