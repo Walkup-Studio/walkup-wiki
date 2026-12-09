@@ -1,5 +1,10 @@
 name: Lint Commit Messages
-on: [pull_request, push]
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   commitlint:

@@ -1,10 +1,8 @@
 name: AppFlowy-Cloud Stress Test
 
-on: [ pull_request ]
-
-concurrency:
-  group: stress-test-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+# This suite requires the configured self-hosted stress runner.
+on:
+  workflow_dispatch:
 
 env:
   SQLX_OFFLINE: true
