@@ -39,7 +39,7 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, canonicalPath,
   let closeSession;
   try {
     const driverUrl = `http://127.0.0.1:${await browserDriverPort(driver)}`;
-    async function command(method, path, body) {
+    async function command(method, path, body, label) {
       const response = await fetch(new URL(path, driverUrl), {
         method,
         ...(body !== undefined && {
@@ -49,7 +49,9 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, canonicalPath,
       });
       const { value } = await response.json();
       // Driver messages may include input or URLs from the browser session.
-      assert.ok(response.ok, `Browser command ${method} ${path.replace(/\/session\/[^/]+/, '/session/id')} failed (${response.status})`);
+      const operation = label || `command ${method} ${path.replace(/\/session\/[^/]+/, '/session/id')}`;
+      const reason = value?.error === 'no such element' ? ', no such element' : '';
+      assert.ok(response.ok, `Browser ${operation} failed (${response.status}${reason})`);
       return value;
     }
 
@@ -64,12 +66,12 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, canonicalPath,
       },
     });
     assert.ok(sessionId, 'ChromeDriver did not return a session');
-    const session = (method, path, body) => command(method, `/session/${sessionId}${path}`, body);
+    const session = (method, path, body, label) => command(method, `/session/${sessionId}${path}`, body, label);
     closeSession = () => session('DELETE', '');
     await session('POST', '/timeouts', { implicit: 25_000, pageLoad: 25_000 });
 
     async function find(selector, using = 'css selector') {
-      const element = await session('POST', '/element', { using, value: selector });
+      const element = await session('POST', '/element', { using, value: selector }, `locating ${selector}`);
       assert.ok(element?.[elementKey], `The browser fixture is missing ${selector}`);
       return `/element/${element[elementKey]}`;
     }
@@ -324,12 +326,18 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...
   });
 }
 
-async function hover(session, element) {
+async function hover(session, element, { fromViewportCorner = false } = {}) {
+  const actions = [];
+  if (fromViewportCorner) {
+    actions.push({ type: 'pointerMove', origin: 'viewport', duration: 0, x: 1, y: 1 });
+  }
+  actions.push({
+    type: 'pointerMove', duration: 150, x: 0, y: 0, origin: { [elementKey]: element.split('/').pop() },
+  });
   await session('POST', '/actions', {
     actions: [{
       type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
-      actions: [{ type: 'pointerMove', duration: 150, x: 0, y: 0,
-        origin: { [elementKey]: element.split('/').pop() } }],
+      actions,
     }],
   });
 }
@@ -401,7 +409,12 @@ export async function verifyImportedRowInBrowser({
       const element = await find(file);
       assert.ok((await session('GET', `${element}/text`)).includes('Second file.pdf'),
         'The opened row did not render its own PDF');
-      await hover(session, element);
+      const fileSurface = await find(`${file} .embed-block`);
+      await session('POST', '/execute/sync', {
+        script: 'arguments[0].scrollIntoView({ block: "center", inline: "nearest" });',
+        args: [{ [elementKey]: fileSurface.split('/').pop() }],
+      }, 'scrolling the imported PDF into view');
+      await hover(session, fileSurface, { fromViewportCorner: true });
       const download = await find(`${file} button[aria-label="Download"]`);
       await session('POST', `${download}/click`, {});
       let downloaded;
