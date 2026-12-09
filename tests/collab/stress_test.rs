@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use collab_entity::CollabType;
 use serde_json::json;
+use shared_entity::dto::workspace_dto::{CreatePageParams, ViewLayout};
 use tokio::time::sleep;
-use uuid::Uuid;
 
 use super::util::TestScenario;
 use client_api_test::{assert_server_collab, TestClient};
@@ -20,12 +20,39 @@ async fn stress_test_run_multiple_text_edits() {
   let mut writer = TestClient::new_user().await;
   sleep(Duration::from_secs(5)).await; // sleep 5 secs to make sure it do not trigger register user too fast in gotrue
 
-  let object_id = Uuid::new_v4();
   let workspace_id = writer.workspace_id().await;
+  let folder = writer
+    .api_client
+    .get_workspace_folder(&workspace_id, Some(2), None)
+    .await
+    .unwrap();
+  let general = folder
+    .children
+    .iter()
+    .find(|view| view.name == "General")
+    .expect("a new workspace has a shared General space");
+  let page = writer
+    .api_client
+    .create_workspace_page_view(
+      workspace_id,
+      &CreatePageParams {
+        parent_view_id: general.view_id,
+        layout: ViewLayout::Document,
+        name: Some("Collab stress test".to_string()),
+        page_data: None,
+        view_id: None,
+        collab_id: None,
+      },
+    )
+    .await
+    .unwrap();
+  let object_id = page.view_id;
+  let collab_type = CollabType::Document;
 
   writer
-    .open_collab(workspace_id, object_id, CollabType::Unknown)
+    .open_collab(workspace_id, object_id, collab_type)
     .await;
+  writer.wait_object_sync_complete(&object_id).await.unwrap();
 
   // create readers and invite them into the same workspace
   let mut readers = Vec::with_capacity(READER_COUNT);
@@ -38,8 +65,9 @@ async fn stress_test_run_multiple_text_edits() {
       .unwrap();
 
     reader
-      .open_collab(workspace_id, object_id, CollabType::Unknown)
+      .open_collab(workspace_id, object_id, collab_type)
       .await;
+    reader.wait_object_sync_complete(&object_id).await.unwrap();
 
     readers.push(reader);
   }
@@ -69,7 +97,7 @@ async fn stress_test_run_multiple_text_edits() {
       workspace_id,
       &mut reader.api_client,
       object_id,
-      &CollabType::Unknown,
+      &collab_type,
       10,
       json!({
         "text-id": &expected,
