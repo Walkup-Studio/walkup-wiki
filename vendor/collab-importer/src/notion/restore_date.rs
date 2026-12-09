@@ -1,4 +1,5 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
+use chrono::NaiveDate;
 use collab_database::entity::FieldType;
 use collab_database::fields::date_type_option::{DateCellData, DateTypeOption};
 use collab_database::rows::Cell;
@@ -22,6 +23,30 @@ struct SourceDate {
   start: i64,
   end: Option<i64>,
   include_time: bool,
+  start_day: Option<String>,
+  end_day: Option<String>,
+}
+
+fn store_calendar_day(
+  cell: &mut Cell,
+  day_key: &str,
+  source_key: &str,
+  day: &str,
+  epoch: i64,
+) -> Result<()> {
+  let civil = NaiveDate::parse_from_str(day, "%Y-%m-%d")?;
+  let midnight = civil
+    .and_hms_opt(0, 0, 0)
+    .context("Invalid source calendar day")?
+    .and_utc()
+    .timestamp();
+  ensure!(
+    civil.to_string() == day && midnight.abs_diff(epoch) <= 14 * 3600,
+    "Invalid Notion civil day or epoch"
+  );
+  cell.insert(day_key.into(), day.to_owned().into());
+  cell.insert(source_key.into(), epoch.to_string().into());
+  Ok(())
 }
 
 impl DateColumn {
@@ -61,7 +86,30 @@ impl DateColumn {
         is_range: date.end.is_some(),
         reminder_id: String::new(),
       };
-      row.cells.insert(field.field_id.clone(), Cell::from(&value));
+      let mut cell = Cell::from(&value);
+      if date.include_time {
+        ensure!(
+          date.start_day.is_none() && date.end_day.is_none(),
+          "Timed values must not have civil-day overrides"
+        );
+      } else {
+        let start = date.start_day.as_deref().context("Missing all-day start")?;
+        store_calendar_day(
+          &mut cell,
+          "notion_start_day",
+          "notion_source_start",
+          start,
+          date.start,
+        )?;
+        ensure!(
+          date.end_day.is_some() == date.end.is_some(),
+          "Inconsistent all-day range"
+        );
+        if let (Some(day), Some(end)) = (&date.end_day, date.end) {
+          store_calendar_day(&mut cell, "notion_end_day", "notion_source_end", day, end)?;
+        }
+      }
+      row.cells.insert(field.field_id.clone(), cell);
     }
     Ok(())
   }

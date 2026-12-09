@@ -28,6 +28,7 @@ class DateRestorationTests(unittest.TestCase):
         self.assertIsNone(col['cells'][1])
         first = col['cells'][0]
         self.assertFalse(first['include_time'])
+        self.assertEqual((first['start_day'], first['end_day']), ('2020-10-30', '2020-10-03'))
         self.assertGreater(first['start'], first['end'])
         with self.assertRaisesRegex(ValueError, 'identity'):
             build_dates(['Title', 'Date'], [['Row', value]], ['b' * 32], lambda _: page, 'UTC')
