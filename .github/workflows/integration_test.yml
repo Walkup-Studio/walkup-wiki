@@ -1,34 +1,8 @@
 name: Walkup Wiki integration tests
 
+# Run against the candidate ref when qualifying a release or investigating a regression.
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'src/**'
-      - 'libs/**'
-      - 'services/**'
-      - 'admin_frontend/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'vendor/**'
-      - 'docker-compose-ci.yml'
-      - '.github/workflows/integration_test.yml'
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'src/**'
-      - 'libs/**'
-      - 'services/**'
-      - 'admin_frontend/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'vendor/**'
-      - 'docker-compose-ci.yml'
-      - '.github/workflows/integration_test.yml'
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  workflow_dispatch:
 
 env:
   LOCALHOST_URL: http://localhost

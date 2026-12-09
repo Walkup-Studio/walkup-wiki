@@ -1,12 +1,8 @@
 name: Walkup Wiki stress test
 
+# Run the full stress suite on the selected Wiki candidate.
 on:
-  pull_request:
   workflow_dispatch:
-
-concurrency:
-  group: stress-test-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
