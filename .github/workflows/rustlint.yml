@@ -2,10 +2,42 @@ name: Lint
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
+    paths:
+      - '.github/workflows/rustlint.yml'
+      - '.cargo/**'
+      - '.sqlx/**'
+      - '**/*.rs'
+      - '**/*.proto'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain*'
+      - 'rustfmt.toml'
+      - 'dev.env'
+      - 'migrations/**'
+      - 'script/code_gen.sh'
+      - 'vendor/**'
   pull_request:
-    types: [ opened, synchronize, reopened ]
-    branches: [ main ]
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+    paths:
+      - '.github/workflows/rustlint.yml'
+      - '.cargo/**'
+      - '.sqlx/**'
+      - '**/*.rs'
+      - '**/*.proto'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain*'
+      - 'rustfmt.toml'
+      - 'dev.env'
+      - 'migrations/**'
+      - 'script/code_gen.sh'
+      - 'vendor/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   SQLX_VERSION: 0.7.1
@@ -17,6 +49,7 @@ env:
 
 jobs:
   test:
+    if: ${{ github.event_name != 'pull_request' || ! github.event.pull_request.draft }}
     name: fmt & clippy
     # Pinned: ubuntu-latest image 26.04 (20261207) has no Ubuntu apt sources, so apt cannot find protobuf-compiler.
     runs-on: ubuntu-24.04
