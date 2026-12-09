@@ -2,14 +2,37 @@ name: ClientAPI Check
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
+    paths:
+      - '.github/workflows/client_api_check.yml'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain*'
+      - 'libs/**'
+      - 'script/client_api_deps_check.sh'
+      - 'vendor/**'
   pull_request:
-    types: [ opened, synchronize, reopened ]
-    branches: [ main ]
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+    paths:
+      - '.github/workflows/client_api_check.yml'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain*'
+      - 'libs/**'
+      - 'script/client_api_deps_check.sh'
+      - 'vendor/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' || ! github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v3
@@ -23,7 +46,7 @@ jobs:
         run: cargo install cargo-tree
 
       - name: Install wasm-pack
-        run: cargo install wasm-pack
+        run: cargo install wasm-pack --locked --version 0.13.1
 
       - name: install prerequisites
         run: |
@@ -32,6 +55,9 @@ jobs:
 
       - name: Build ClientAPI
         working-directory: ./libs/client-api
+        env:
+          # RocksDB 8 requires an explicit include for newer C++ compilers.
+          CXXFLAGS: "-include cstdint"
         run: cargo build --features "enable_brotli"
 
       - name: Check ClientAPI Dependencies
