@@ -54,7 +54,7 @@ jobs:
         run: |
           export DOCKER_DEFAULT_PLATFORM=linux/amd64
           cp deploy.env .env
-          docker compose build \
+          docker compose -f docker-compose-ci.yml build \
             --parallel \
             --build-arg BUILDKIT_INLINE_CACHE=1 \
             --build-arg PROFILE=debug \
@@ -62,6 +62,7 @@ jobs:
 
       - name: Save Docker Images
         run: |
+          set -o pipefail
           docker save appflowyinc/appflowy_cloud:latest | gzip > appflowy_cloud.tar.gz
           docker save appflowyinc/appflowy_worker:latest | gzip > appflowy_worker.tar.gz
           docker save appflowyinc/admin_frontend:latest | gzip > admin_frontend.tar.gz
