@@ -1,11 +1,11 @@
 #!/bin/bash
 
 # =============================================================================
-# AppFlowy Cloud - Diagnostic Tool - Health Checks
+# Walkup Wiki - Diagnostic Tool - Health Checks
 # =============================================================================
 # This module handles service health endpoint checks including:
 # - HTTP health endpoint verification
-# - Service-specific health checks (GoTrue, AppFlowy Cloud)
+# - Service-specific health checks (GoTrue, Walkup Wiki)
 # - Database connectivity checks (PostgreSQL, Redis)
 # - Development vs Production mode detection
 # =============================================================================
@@ -59,7 +59,7 @@ check_health_endpoints() {
     if [[ -n "$gotrue_port" ]]; then
         # Development mode - ports exposed
         check_health_endpoint "GoTrue" "http://localhost:9999/health" 5
-        check_health_endpoint "AppFlowy Cloud" "http://localhost:8000/health" 5
+        check_health_endpoint "Walkup Wiki" "http://localhost:8000/health" 5
     else
         # Production mode - via nginx
         print_verbose "Production mode: Services accessed via nginx reverse proxy"
@@ -68,7 +68,7 @@ check_health_endpoints() {
             check_health_endpoint "GoTrue (via nginx)" "http://localhost/gotrue/health" 5
             # Also try to check appflowy cloud through nginx
             if curl -s http://localhost/api/health &>/dev/null; then
-                check_health_endpoint "AppFlowy Cloud (via nginx)" "http://localhost/api/health" 5
+                check_health_endpoint "Walkup Wiki (via nginx)" "http://localhost/api/health" 5
             fi
         else
             print_warning "Cannot access services via nginx - check if nginx is running"

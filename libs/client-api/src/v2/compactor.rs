@@ -1,10 +1,10 @@
 use crate::sync_error;
 use crate::v2::actor::{ActionSource, WorkspaceAction};
 use crate::v2::ObjectId;
-use appflowy_proto::{ClientMessage, UpdateFlags};
 use client_api_entity::CollabType;
 use smallvec::{smallvec, SmallVec};
 use tokio::sync::mpsc::UnboundedReceiver;
+use wiki_proto::{ClientMessage, UpdateFlags};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 
@@ -158,13 +158,13 @@ mod test {
   use crate::entity::CollabType;
   use crate::v2::actor::{ActionSource, WorkspaceAction};
   use crate::v2::compactor::ChannelReceiverCompactor;
-  use appflowy_proto::{ClientMessage, UpdateFlags};
   use collab::core::collab::default_client_id;
   use collab::preclude::Collab;
   use std::sync::atomic::AtomicUsize;
   use std::sync::Arc;
   use tokio::sync::mpsc::unbounded_channel;
   use uuid::Uuid;
+  use wiki_proto::{ClientMessage, UpdateFlags};
   use yrs::updates::decoder::Decode;
   use yrs::Update;
 
@@ -404,7 +404,7 @@ mod test {
     let mut rx = ChannelReceiverCompactor::new(rx);
 
     let update = vec![1, 2, 3];
-    let rid = appflowy_proto::Rid {
+    let rid = wiki_proto::Rid {
       timestamp: 123456789,
       seq_no: 1,
     };

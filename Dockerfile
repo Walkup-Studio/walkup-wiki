@@ -39,9 +39,9 @@ ENV SQLX_OFFLINE true
 # Build the project
 RUN echo "Building with profile: ${PROFILE}, features: ${FEATURES}, "
 RUN if [ "$PROFILE" = "release" ]; then \
-      cargo build --locked --release --features "${FEATURES}" --bin appflowy_cloud; \
+      cargo build --locked --release --features "${FEATURES}" --bin wiki_cloud; \
     else \
-      cargo build --locked --features "${FEATURES}" --bin appflowy_cloud; \
+      cargo build --locked --features "${FEATURES}" --bin wiki_cloud; \
     fi
 
 # Match the Debian release used by the Rust builder for libc and OpenSSL.
@@ -63,9 +63,9 @@ RUN if [ "$PROFILE" = "release" ]; then \
     else \
       echo "Using debug binary"; \
     fi
-COPY --from=builder /app/target/$PROFILE/appflowy_cloud /usr/local/bin/appflowy_cloud
+COPY --from=builder /app/target/$PROFILE/wiki_cloud /usr/local/bin/wiki_cloud
 RUN status=0; \
-    output="$(LC_ALL=C ldd /usr/local/bin/appflowy_cloud 2>&1)" || status=$?; \
+    output="$(LC_ALL=C ldd /usr/local/bin/wiki_cloud 2>&1)" || status=$?; \
     printf '%s\n' "$output"; \
     test "$status" -eq 0 && ! printf '%s\n' "$output" | grep -Fq 'not found'
 ENV APP_ENVIRONMENT production
@@ -76,4 +76,4 @@ ARG PORT
 ENV PORT=${APPFLOWY_APPLICATION_PORT:-${PORT:-8000}}
 EXPOSE $PORT
 
-CMD ["appflowy_cloud"]
+CMD ["wiki_cloud"]

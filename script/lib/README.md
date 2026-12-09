@@ -1,12 +1,12 @@
-# AppFlowy Cloud Diagnostic Tool - Modular Architecture
+# Walkup Wiki Diagnostic Tool - Modular Architecture
 
-This directory contains the modular components of the AppFlowy Cloud diagnostic tool. The original monolithic script has been refactored into separate, maintainable modules.
+This directory contains the modular components of the Walkup Wiki diagnostic tool. The original monolithic script has been refactored into separate, maintainable modules.
 
 ## Architecture Overview
 
 ```
 script/
-├── diagnose_appflowy.sh          # Main orchestration script
+├── diagnose_wiki.sh          # Main orchestration script
 └── lib/                           # Module library
     ├── utils.sh                   # Utility functions
     ├── check_containers.sh        # Container checks
@@ -117,16 +117,16 @@ script/
 ### Running the Main Script
 ```bash
 # Basic diagnostic
-./script/diagnose_appflowy.sh
+./script/diagnose_wiki.sh
 
 # Verbose with logs
-./script/diagnose_appflowy.sh -v -l
+./script/diagnose_wiki.sh -v -l
 
 # Quick check (skip slow tests)
-./script/diagnose_appflowy.sh --quick
+./script/diagnose_wiki.sh --quick
 
 # Custom compose file
-./script/diagnose_appflowy.sh -f docker-compose-dev.yml
+./script/diagnose_wiki.sh -f docker-compose-dev.yml
 ```
 
 ### Using Individual Modules
@@ -165,7 +165,7 @@ check_my_new_feature() {
 
 ### 2. Call Function in Main Script
 ```bash
-# In script/diagnose_appflowy.sh main() function
+# In script/diagnose_wiki.sh main() function
 check_my_new_feature
 ```
 
@@ -173,7 +173,7 @@ check_my_new_feature
 
 The original monolithic script is preserved as:
 ```
-script/diagnose_appflowy.sh.backup
+script/diagnose_wiki.sh.backup
 ```
 
 ## Benefits of Modular Architecture

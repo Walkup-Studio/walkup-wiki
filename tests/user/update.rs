@@ -83,7 +83,7 @@ async fn update_user_email() {
     .await
     .unwrap();
 
-  let new_email = format!("{}@appflowy.io", Uuid::new_v4());
+  let new_email = format!("{}@example.test", Uuid::new_v4());
   c.update_user(UpdateUserParams::new().with_email(new_email.clone()))
     .await
     .unwrap();
@@ -189,7 +189,7 @@ async fn user_change_notify_test() {
 #[cfg(feature = "sync-v2")]
 #[tokio::test]
 async fn user_change_notify_test_v2() {
-  use appflowy_proto::WorkspaceNotification;
+  use wiki_proto::WorkspaceNotification;
   let test_client = TestClient::new_user().await;
   let workspace_id = test_client.workspace_id().await;
   let mut workspace_changed = test_client.subscribe_workspace_notification(&workspace_id);

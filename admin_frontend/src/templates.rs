@@ -11,8 +11,14 @@ pub struct Redirect {
 }
 
 #[derive(Template)]
-#[template(path = "pages/open_appflowy_or_download.html")]
-pub struct OpenAppFlowyOrDownload {}
+#[template(path = "pages/open_wiki.html")]
+pub struct OpenWiki;
+
+#[derive(Template)]
+#[template(path = "pages/invitation_expired.html")]
+pub struct InvitationExpired<'a> {
+  pub workspace_name: Option<&'a str>,
+}
 
 #[derive(Template)]
 #[template(path = "pages/login_callback.html")]

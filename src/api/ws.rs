@@ -10,10 +10,6 @@ use actix_web::web::{Data, Path, Payload};
 use actix_web::{get, web, HttpRequest, HttpResponse, Result, Scope};
 use actix_web_actors::ws;
 use app_error::AppError;
-use appflowy_collaborate::actix_ws::client::rt_client::RealtimeClient;
-use appflowy_collaborate::actix_ws::server::RealtimeServerActor;
-use appflowy_collaborate::ws2::{SessionInfo, WsSession};
-use appflowy_proto::{ServerMessage, WorkspaceNotification};
 use collab_rt_entity::user::{AFUserChange, RealtimeUser, UserMessage};
 use collab_rt_entity::{max_sync_message_size, RealtimeMessage};
 use collab_stream::model::MessageId;
@@ -24,6 +20,10 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::Sender;
 use tracing::{debug, error, instrument, trace};
 use uuid::Uuid;
+use wiki_collaborate::actix_ws::client::rt_client::RealtimeClient;
+use wiki_collaborate::actix_ws::server::RealtimeServerActor;
+use wiki_collaborate::ws2::{SessionInfo, WsSession};
+use wiki_proto::{ServerMessage, WorkspaceNotification};
 
 pub fn ws_scope() -> Scope {
   web::scope("/ws")

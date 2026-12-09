@@ -1,9 +1,9 @@
 use crate::error::StreamError;
 use crate::model::{CollabStreamUpdate, MessageId, UpdateStreamMessage};
-use appflowy_proto::ObjectId;
 use collab_entity::CollabType;
 use redis::aio::ConnectionManager;
 use tokio::sync::Mutex;
+use wiki_proto::ObjectId;
 
 pub struct CollabUpdateSink {
   conn: Mutex<ConnectionManager>,

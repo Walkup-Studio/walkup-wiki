@@ -4,7 +4,7 @@ use crate::{config::Config, session};
 
 #[derive(Clone)]
 pub struct AppState {
-  pub appflowy_cloud_url: String,
+  pub wiki_cloud_url: String,
   pub gotrue_client: gotrue::api::Client,
   pub session_store: session::SessionStorage,
   pub config: Config,
@@ -64,10 +64,6 @@ pub struct WebAppOAuthLoginRequest {
   // Workspace Invitation
   pub workspace_invitation_id: Option<String>,
   pub workspace_name: Option<String>,
-  pub workspace_icon: Option<String>,
-  pub user_name: Option<String>,
-  pub user_icon: Option<String>,
-  pub workspace_member_count: Option<String>,
 
   // Redirect
   pub redirect_to: Option<String>,

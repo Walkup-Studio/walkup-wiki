@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # =============================================================================
-# AppFlowy Cloud - Diagnostic Tool - Log Analysis
+# Walkup Wiki - Diagnostic Tool - Log Analysis
 # =============================================================================
 # This module handles log analysis and error detection including:
 # - Admin Frontend connectivity and error checks
@@ -13,7 +13,7 @@
 # ==================== ADMIN FRONTEND LOGS ====================
 
 check_admin_frontend_connectivity() {
-    print_verbose "Checking Admin Frontend connectivity to AppFlowy Cloud..."
+    print_verbose "Checking Admin Frontend connectivity to Walkup Wiki..."
 
     local compose_cmd=$(get_compose_command)
 
@@ -28,7 +28,7 @@ check_admin_frontend_connectivity() {
         return 1
     fi
 
-    # Admin Frontend connects to AppFlowy Cloud via APPFLOWY_BASE_URL
+    # Admin Frontend connects to Walkup Wiki via APPFLOWY_BASE_URL
     # Analysis from docker logs and docker-compose.yml:
     # - admin_frontend gets: APPFLOWY_BASE_URL and APPFLOWY_GOTRUE_BASE_URL
     # - It makes API calls to APPFLOWY_BASE_URL (e.g., http://localhost)
@@ -38,7 +38,7 @@ check_admin_frontend_connectivity() {
 
     if [[ -z "$base_url" ]]; then
         print_error "Admin Frontend: APPFLOWY_BASE_URL not configured (CRITICAL)"
-        print_error "  Admin Frontend cannot connect to AppFlowy Cloud without this"
+        print_error "  Admin Frontend cannot connect to Walkup Wiki without this"
         return 1
     fi
 
@@ -75,7 +75,7 @@ check_admin_frontend_connectivity() {
         print_error "Common Admin Frontend login issues:"
         print_error "  1. APPFLOWY_BASE_URL ($base_url) not accessible from admin_frontend container"
         print_error "  2. Nginx not properly routing requests to appflowy_cloud backend"
-        print_error "  3. AppFlowy Cloud service not running or crashed"
+        print_error "  3. Walkup Wiki service not running or crashed"
         print_error "  4. Network connectivity issues between containers"
         print_error ""
         print_error "Fix steps:"
@@ -257,7 +257,7 @@ check_gotrue_auth_errors() {
         if [[ "$found_auth_issues" == "true" ]]; then
             print_error "Common login issue causes:"
             print_error "  1. Incorrect email/password"
-            print_error "  2. JWT secret mismatch between GoTrue and AppFlowy Cloud"
+            print_error "  2. JWT secret mismatch between GoTrue and Walkup Wiki"
             print_error "  3. User email not confirmed (check GOTRUE_MAILER_AUTOCONFIRM)"
             print_error "  4. OAuth configuration errors (if using Google/GitHub login)"
         fi
@@ -316,7 +316,7 @@ check_container_errors() {
             # Find the last version/startup marker (indicates container restart)
             # Only analyze logs after the last restart
             if [[ "$service" == "appflowy_cloud" ]]; then
-                local last_version_line=$(echo "$logs" | grep -n "Using AppFlowy Cloud version:" | tail -1 | cut -d: -f1)
+                local last_version_line=$(echo "$logs" | grep -nE "Using (AppFlowy Cloud|Walkup Wiki) version:" | tail -1 | cut -d: -f1)
                 if [[ -n "$last_version_line" ]]; then
                     logs=$(echo "$logs" | tail -n +$last_version_line)
                 fi
@@ -495,7 +495,7 @@ analyze_service_logs() {
         # Find the last version/startup marker (indicates container restart)
         # Only analyze logs after the last restart
         if [[ "$service" == "appflowy_cloud" ]]; then
-            local last_version_line=$(echo "$logs" | grep -n "Using AppFlowy Cloud version:" | tail -1 | cut -d: -f1)
+            local last_version_line=$(echo "$logs" | grep -nE "Using (AppFlowy Cloud|Walkup Wiki) version:" | tail -1 | cut -d: -f1)
             if [[ -n "$last_version_line" ]]; then
                 logs=$(echo "$logs" | tail -n +$last_version_line)
             fi

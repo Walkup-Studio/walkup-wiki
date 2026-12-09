@@ -1,5 +1,5 @@
-use appflowy_ai_client::dto::{CompleteTextParams, CompletionMetadata, CompletionType};
 use client_api_test::{ai_test_enabled, collect_completion_v2, TestClient};
+use wiki_ai_client::dto::{CompleteTextParams, CompletionMetadata, CompletionType};
 
 #[tokio::test]
 async fn generate_chat_message_answer_test() {

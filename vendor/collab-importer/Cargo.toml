@@ -8,11 +8,11 @@ repository = "https://github.com/AppFlowy-IO/AppFlowy-Collab"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-collab-folder = { path = "../appflowy-collab/collab-folder" }
-collab-database = { path = "../appflowy-collab/collab-database" }
-collab-document = { path = "../appflowy-collab/collab-document" }
-collab = { path = "../appflowy-collab/collab" }
-collab-entity = { path = "../appflowy-collab/collab-entity" }
+collab-folder = { path = "../collab/collab-folder" }
+collab-database = { path = "../collab/collab-database" }
+collab-document = { path = "../collab/collab-document" }
+collab = { path = "../collab/collab" }
+collab-entity = { path = "../collab/collab-entity" }
 thiserror = "1.0.39"
 anyhow = "1.0.94"
 chrono = { package = "sad-chrono", version = "=0.4.48", default-features = false, features = ["clock"] }

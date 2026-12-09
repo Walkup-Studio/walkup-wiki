@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # =============================================================================
-# AppFlowy Cloud - Diagnostic Tool - Report Generation
+# Walkup Wiki - Diagnostic Tool - Report Generation
 # =============================================================================
 # This module handles report generation and recommendation output including:
 # - Generating diagnostic reports with environment, version, and check results
@@ -18,7 +18,7 @@ generate_report() {
 
     {
         echo "=========================================="
-        echo "AppFlowy Cloud Diagnostic Report"
+        echo "Walkup Wiki Diagnostic Report"
         echo "=========================================="
         echo "Generated: $(date)"
         echo "Version: $SCRIPT_VERSION"
@@ -33,9 +33,9 @@ generate_report() {
 
         echo "=== SERVICE VERSIONS ==="
         if [[ -n "$APPFLOWY_CLOUD_VERSION" ]]; then
-            echo "AppFlowy Cloud: $APPFLOWY_CLOUD_VERSION"
+            echo "Walkup Wiki: $APPFLOWY_CLOUD_VERSION"
         else
-            echo "AppFlowy Cloud: Unknown"
+            echo "Walkup Wiki: Unknown"
         fi
         if [[ -n "$ADMIN_FRONTEND_VERSION" ]]; then
             echo "Admin Frontend: $ADMIN_FRONTEND_VERSION"
@@ -86,7 +86,7 @@ generate_recommendations() {
     for issue in "${ISSUES[@]}"; do
         if echo "$issue" | grep -qi "jwt"; then
             echo "Priority 1 (CRITICAL): JWT Secret Mismatch"
-            echo "  - Issue: JWT secrets between GoTrue and AppFlowy Cloud don't match"
+            echo "  - Issue: JWT secrets between GoTrue and Walkup Wiki don't match"
             echo "  - Fix: Edit .env and ensure GOTRUE_JWT_SECRET equals APPFLOWY_GOTRUE_JWT_SECRET"
             echo "  - Then restart: docker compose down && docker compose up -d"
             echo ""

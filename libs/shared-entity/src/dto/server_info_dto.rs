@@ -10,5 +10,6 @@ pub enum SupportedClientFeatures {
 pub struct ServerInfoResponseItem {
   pub supported_client_features: Vec<SupportedClientFeatures>,
   pub minimum_supported_client_version: Option<String>,
-  pub appflowy_web_url: String,
+  #[serde(rename = "appflowy_web_url")]
+  pub wiki_web_url: String,
 }

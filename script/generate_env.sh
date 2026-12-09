@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # =============================================================================
-# AppFlowy Cloud - Environment File Generator
+# Walkup Wiki - Environment File Generator
 # =============================================================================
 # This script generates a .env file from deploy.env or dev.env with optional
 # environment-specific secret files for private values.
@@ -380,7 +380,7 @@ generate_env_file() {
 
 # Function to show help
 show_help() {
-    echo "AppFlowy Cloud Environment File Generator"
+    echo "Walkup Wiki Environment File Generator"
     echo
     echo "This script helps you generate a .env file from either deploy.env or dev.env"
     echo "with optional environment-specific secret file integration."
@@ -424,7 +424,7 @@ main() {
             ;;
     esac
     
-    print_header "AppFlowy Cloud Environment Generator"
+    print_header "Walkup Wiki Environment Generator"
     echo "This script will help you generate a .env file from your environment templates."
     echo
     
@@ -438,7 +438,7 @@ main() {
     generate_env_file
     
     echo
-    print_info "You can now use the generated .env file with your AppFlowy Cloud deployment."
+    print_info "You can now use the generated .env file with your Walkup Wiki deployment."
     print_info "Remember to never commit .env files containing sensitive information to version control!"
 }
 

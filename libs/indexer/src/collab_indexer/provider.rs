@@ -1,7 +1,6 @@
 use crate::collab_indexer::DocumentIndexer;
 use crate::vector::embedder::AFEmbedder;
 use app_error::AppError;
-use appflowy_ai_client::dto::EmbeddingModel;
 use async_trait::async_trait;
 use collab::preclude::Collab;
 use collab_entity::CollabType;
@@ -11,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tracing::info;
 use uuid::Uuid;
+use wiki_ai_client::dto::EmbeddingModel;
 
 #[async_trait]
 pub trait Indexer: Send + Sync {
@@ -43,7 +43,7 @@ pub struct IndexerProvider {
 impl IndexerProvider {
   pub fn new() -> Arc<Self> {
     let mut cache: HashMap<CollabType, Arc<dyn Indexer>> = HashMap::new();
-    let enabled = get_env_var("APPFLOWY_INDEXER_ENABLED", "true")
+    let enabled = get_env_var("WIKI_INDEXER_ENABLED", "true")
       .parse::<bool>()
       .unwrap_or(true);
 

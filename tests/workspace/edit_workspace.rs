@@ -22,7 +22,9 @@ async fn init_sync_workspace_with_member_permission() {
     .unwrap();
   guest.open_workspace_collab(workspace_id).await;
 
-  owner.insert_into(&workspace_id, "name", "AppFlowy").await;
+  owner
+    .insert_into(&workspace_id, "name", "Walkup Wiki")
+    .await;
   owner
     .wait_object_sync_complete(&workspace_id)
     .await
@@ -32,7 +34,7 @@ async fn init_sync_workspace_with_member_permission() {
     &mut owner,
     &workspace_id,
     "name",
-    json!({"name": "AppFlowy"}),
+    json!({"name": "Walkup Wiki"}),
     60,
   )
   .await;
@@ -40,7 +42,7 @@ async fn init_sync_workspace_with_member_permission() {
     &mut guest,
     &workspace_id,
     "name",
-    json!({"name": "AppFlowy"}),
+    json!({"name": "Walkup Wiki"}),
     60,
   )
   .await;

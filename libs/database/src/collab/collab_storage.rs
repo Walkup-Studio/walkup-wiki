@@ -3,12 +3,12 @@ use async_trait::async_trait;
 
 use database_entity::dto::{CollabParams, QueryCollab, QueryCollabResult};
 
-use appflowy_proto::TimestampedEncodedCollab;
 use collab_entity::CollabType;
 use serde::{Deserialize, Serialize};
 use sqlx::Transaction;
 use std::collections::HashMap;
 use uuid::Uuid;
+use wiki_proto::TimestampedEncodedCollab;
 
 pub const COLLAB_SNAPSHOT_LIMIT: i64 = 30;
 pub const SNAPSHOT_PER_HOUR: i64 = 6;

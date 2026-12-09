@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # =============================================================================
-# AppFlowy Cloud - Diagnostic Tool - Functional Tests
+# Walkup Wiki - Diagnostic Tool - Functional Tests
 # =============================================================================
-# This module handles functional testing of AppFlowy Cloud components including:
+# This module handles functional testing of Walkup Wiki components including:
 # - Storage verification (Minio/S3)
 # - Database schema validation
 # - API endpoint testing
@@ -266,7 +266,7 @@ check_websocket_connection_simulation() {
         return 1
     elif [[ "$response" == "502" || "$response" == "503" ]]; then
         print_error "WebSocket Connection: Backend unavailable ($response)"
-        print_error "  AppFlowy Cloud service may not be running properly"
+        print_error "  Walkup Wiki service may not be running properly"
         print_error "  Check: docker compose ps appflowy_cloud"
         echo ""
         return 1

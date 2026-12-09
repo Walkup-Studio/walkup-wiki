@@ -1,7 +1,7 @@
 use std::ops::DerefMut;
 use std::sync::Arc;
 
-use crate::mailer::AFCloudMailer;
+use crate::mailer::WikiMailer;
 use crate::{
   biz::collab::folder_view::{to_dto_view_icon, to_dto_view_layout},
   mailer::{WorkspaceAccessRequestApprovedMailerParam, WorkspaceAccessRequestMailerParam},
@@ -9,7 +9,6 @@ use crate::{
 use access_control::workspace::WorkspaceAccessControl;
 use anyhow::Context;
 use app_error::AppError;
-use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
 use database::{
   access_request::{
     insert_new_access_request, select_access_request_by_request_id, update_access_request_status,
@@ -21,11 +20,12 @@ use database_entity::dto::AFRole;
 use shared_entity::dto::access_request_dto::{AccessRequest, AccessRequestView};
 use sqlx::PgPool;
 use uuid::Uuid;
+use wiki_collaborate::ws2::WorkspaceCollabInstanceCache;
 
 pub async fn create_access_request(
   pg_pool: &PgPool,
-  mailer: AFCloudMailer,
-  appflowy_web_url: &str,
+  mailer: WikiMailer,
+  wiki_web_url: &str,
   workspace_id: Uuid,
   view_id: Uuid,
   uid: i64,
@@ -35,7 +35,7 @@ pub async fn create_access_request(
   let cloned_mailer = mailer.clone();
   let approve_url = format!(
     "{}/app/approve-request?request_id={}",
-    appflowy_web_url, request_id
+    wiki_web_url, request_id
   );
   let email = access_request.workspace.owner_email.clone();
   let recipient_name = access_request.workspace.owner_name.clone();
@@ -109,8 +109,8 @@ pub async fn get_access_request(
 pub async fn approve_or_reject_access_request(
   pg_pool: &PgPool,
   workspace_access_control: Arc<dyn WorkspaceAccessControl>,
-  mailer: AFCloudMailer,
-  appflowy_web_url: &str,
+  mailer: WikiMailer,
+  wiki_web_url: &str,
   request_id: Uuid,
   uid: i64,
   is_approved: bool,
@@ -140,7 +140,7 @@ pub async fn approve_or_reject_access_request(
     let cloned_mailer = mailer.clone();
     let launch_workspace_url = format!(
       "{}/app/{}",
-      appflowy_web_url, &access_request.workspace.workspace_id
+      wiki_web_url, &access_request.workspace.workspace_id
     );
 
     // use default icon until we have workspace icon

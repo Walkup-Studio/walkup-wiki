@@ -1,7 +1,6 @@
 use crate::vector::open_ai;
 use crate::vector::open_ai::async_embed;
 use app_error::AppError;
-use appflowy_ai_client::dto::EmbeddingModel;
 pub use async_openai::config::{AzureConfig, OpenAIConfig};
 pub use async_openai::types::{
   CreateEmbeddingRequest, CreateEmbeddingRequestArgs, CreateEmbeddingResponse, EmbeddingInput,
@@ -9,6 +8,7 @@ pub use async_openai::types::{
 };
 use infra::env_util::get_env_var_opt;
 use tracing::{info, warn};
+use wiki_ai_client::dto::EmbeddingModel;
 
 #[derive(Debug, Clone)]
 pub enum AFEmbedder {

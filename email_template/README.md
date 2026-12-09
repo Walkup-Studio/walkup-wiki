@@ -1,6 +1,5 @@
 ## About
-This contains the source code for the mail templates used by GoTrue and
-AppFlowy Cloud services.
+GoTrue and the Wiki server and import worker use these email templates.
 
 ## Development
 

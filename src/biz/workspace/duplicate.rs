@@ -4,12 +4,11 @@ use super::page_view::{
 use crate::biz::collab::utils::get_latest_collab;
 use crate::state::AppState;
 use crate::{
-  api::metrics::AppFlowyWebMetrics,
+  api::metrics::WikiWebMetrics,
   biz::collab::{database::PostgresDatabaseCollabService, utils::collab_from_doc_state},
 };
 use anyhow::anyhow;
 use app_error::AppError;
-use appflowy_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
 use collab::core::collab::default_client_id;
 use collab_database::{
   database::{gen_database_id, gen_row_id, timestamp, Database, DatabaseContext, DatabaseData},
@@ -30,6 +29,7 @@ use std::{
   sync::Arc,
 };
 use uuid::Uuid;
+use wiki_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
 use yrs::block::ClientID;
 
 #[allow(clippy::too_many_arguments)]
@@ -41,7 +41,7 @@ pub async fn duplicate_view_tree_and_collab(
   suffix: &str,
 ) -> Result<(), AppError> {
   let collab_storage = state.collab_storage.clone();
-  let appflowy_web_metrics = &state.metrics.appflowy_web_metrics;
+  let wiki_web_metrics = &state.metrics.wiki_web_metrics;
 
   let uid = user.uid;
   let client_id = default_client_id();
@@ -88,7 +88,7 @@ pub async fn duplicate_view_tree_and_collab(
   })?;
 
   duplicate_database(
-    appflowy_web_metrics,
+    wiki_web_metrics,
     &state.ws_server,
     user.clone(),
     collab_storage.clone(),
@@ -116,7 +116,7 @@ pub async fn duplicate_view_tree_and_collab(
     txn.encode_update_v1()
   };
   update_workspace_folder_data(
-    appflowy_web_metrics,
+    wiki_web_metrics,
     &state.ws_server,
     user,
     workspace_id,
@@ -182,7 +182,7 @@ fn duplicate_database_data_with_context(
 
 #[allow(clippy::too_many_arguments)]
 async fn duplicate_database(
-  appflowy_web_metrics: &AppFlowyWebMetrics,
+  wiki_web_metrics: &WikiWebMetrics,
   update_publisher: &impl CollabUpdatePublisher,
   user: RealtimeUser,
   collab_storage: Arc<dyn CollabStore>,
@@ -275,7 +275,7 @@ async fn duplicate_database(
     };
     let workspace_database_id = Uuid::parse_str(workspace_database.collab.object_id())?;
     update_workspace_database_data(
-      appflowy_web_metrics,
+      wiki_web_metrics,
       update_publisher,
       user.clone(),
       workspace_id,

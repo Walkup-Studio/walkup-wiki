@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Report a problem in Walkup Wiki
 title: "[Bug] Untitled Bug Issue"
 labels: ''
 assignees: ''

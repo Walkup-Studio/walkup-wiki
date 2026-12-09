@@ -4,8 +4,6 @@ use crate::{
   api::metrics::RequestMetrics, biz::collab::folder_view::private_space_and_trash_view_ids,
 };
 use app_error::AppError;
-use appflowy_ai_client::dto::EmbeddingModel;
-use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
 use collab_folder::{Folder, View};
 use database::index::{search_documents, SearchDocumentParams};
 use indexer::scheduler::IndexerScheduler;
@@ -21,6 +19,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use tracing::{error, trace};
 use uuid::Uuid;
+use wiki_ai_client::dto::EmbeddingModel;
+use wiki_collaborate::ws2::WorkspaceCollabInstanceCache;
 
 static MAX_SEARCH_DEPTH: i32 = 10;
 

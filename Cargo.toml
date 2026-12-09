@@ -1,5 +1,5 @@
 [package]
-name = "appflowy-cloud"
+name = "wiki-cloud"
 version = "0.1.0"
 edition = "2021"
 
@@ -92,10 +92,10 @@ semver = "1.0.22"
 tonic.workspace = true
 prost.workspace = true
 tonic-proto.workspace = true
-appflowy-collaborate = { path = "services/appflowy-collaborate" }
+wiki-collaborate = { path = "services/wiki-collaborate" }
 
 # ai
-appflowy-ai-client = { workspace = true, features = ["dto", "client-api"] }
+wiki-ai-client = { workspace = true, features = ["dto", "client-api"] }
 
 collab = { workspace = true, features = ["lock_timeout"] }
 collab-document = { workspace = true }
@@ -118,7 +118,7 @@ app-error = { workspace = true, features = [
   "sqlx_error",
   "actix_web_error",
   "tokio_error",
-  "appflowy_ai_error",
+  "wiki_ai_error",
 ] }
 shared-entity = { path = "libs/shared-entity", features = ["cloud"] }
 workspace-template = { workspace = true }
@@ -141,7 +141,7 @@ nanoid = "0.4.0"
 indexer.workspace = true
 llm-client.workspace = true
 async-openai.workspace = true
-appflowy-proto.workspace = true
+wiki-proto.workspace = true
 actix-cors = { version = "0.7.0", optional = true }
 
 [dev-dependencies]
@@ -159,7 +159,7 @@ hex = "0.4.3"
 async-openai.workspace = true
 
 [[bin]]
-name = "appflowy_cloud"
+name = "wiki_cloud"
 path = "src/main.rs"
 
 [lib]
@@ -170,7 +170,7 @@ path = "src/lib.rs"
 #harness = false
 
 [workspace]
-exclude = ["vendor/appflowy-collab"]
+exclude = ["vendor/collab"]
 members = [
   # libs
   "libs/snowflake",
@@ -190,18 +190,18 @@ members = [
   "libs/collab-stream",
   "libs/client-websocket",
   "libs/client-api-test",
-  "libs/appflowy-ai-client",
+  "libs/wiki-ai-client",
   "libs/client-api-entity",
   # services
-  "services/appflowy-collaborate",
-  "services/appflowy-worker",
+  "services/wiki-collaborate",
+  "services/wiki-worker",
   # xtask
   "xtask",
   "libs/tonic-proto",
   "libs/mailer",
   "libs/indexer",
   "libs/llm-client",
-  "libs/appflowy-proto",
+  "libs/wiki-proto",
 ]
 
 [workspace.dependencies]
@@ -214,7 +214,7 @@ shared-entity = { path = "libs/shared-entity" }
 gotrue-entity = { path = "libs/gotrue-entity" }
 access-control = { path = "libs/access-control" }
 llm-client = { path = "libs/llm-client" }
-appflowy-proto = { path = "libs/appflowy-proto" }
+wiki-proto = { path = "libs/wiki-proto" }
 mailer = { path = "libs/mailer" }
 app-error = { path = "libs/app-error" }
 async-trait = "0.1.77"
@@ -268,7 +268,7 @@ lazy_static = "1.4.0"
 tonic = "0.12.3"
 prost = "0.13.3"
 tonic-proto = { path = "libs/tonic-proto" }
-appflowy-ai-client = { path = "libs/appflowy-ai-client", default-features = false }
+wiki-ai-client = { path = "libs/wiki-ai-client", default-features = false }
 pgvector = { version = "0.4", features = ["sqlx"] }
 client-api-entity = { path = "libs/client-api-entity" }
 async_zip = { version = "0.0.17", features = ["full"] }
@@ -322,13 +322,13 @@ sqlx-sqlite = { path = "vendor/timestamp-dependents/sqlx-sqlite-0.8.5" }
 # The 0.16 middleware API needs the upstream private-cookie nonce backport.
 cookie = { path = "vendor/cookie-0.16.2" }
 # These pinned collaboration crates share persisted types with the importer.
-collab = { path = "vendor/appflowy-collab/collab" }
-collab-database = { path = "vendor/appflowy-collab/collab-database" }
-collab-document = { path = "vendor/appflowy-collab/collab-document" }
-collab-entity = { path = "vendor/appflowy-collab/collab-entity" }
-collab-folder = { path = "vendor/appflowy-collab/collab-folder" }
-collab-plugins = { path = "vendor/appflowy-collab/collab-plugins" }
-collab-user = { path = "vendor/appflowy-collab/collab-user" }
+collab = { path = "vendor/collab/collab" }
+collab-database = { path = "vendor/collab/collab-database" }
+collab-document = { path = "vendor/collab/collab-document" }
+collab-entity = { path = "vendor/collab/collab-entity" }
+collab-folder = { path = "vendor/collab/collab-folder" }
+collab-plugins = { path = "vendor/collab/collab-plugins" }
+collab-user = { path = "vendor/collab/collab-user" }
 
 [features]
 history = []

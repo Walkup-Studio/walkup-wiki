@@ -45,7 +45,7 @@ async fn list_shared_views_handler(
   Err(
     AppResponseError::new(
       ErrorCode::FeatureNotAvailable,
-      "this version of appflowy cloud server does not support guest editors",
+      "Guest editing is unavailable in this wiki.",
     )
     .into(),
   )
@@ -60,7 +60,7 @@ async fn put_shared_view_handler(
   Err(
     AppResponseError::new(
       ErrorCode::FeatureNotAvailable,
-      "this version of appflowy cloud server does not support guest editors",
+      "Guest editing is unavailable in this wiki.",
     )
     .into(),
   )
@@ -75,7 +75,7 @@ async fn shared_view_access_details_handler(
   Err(
     AppResponseError::new(
       ErrorCode::FeatureNotAvailable,
-      "this version of appflowy cloud server does not support guest editors",
+      "Guest editing is unavailable in this wiki.",
     )
     .into(),
   )
@@ -90,7 +90,7 @@ async fn revoke_shared_view_access_handler(
   Err(
     AppResponseError::new(
       ErrorCode::FeatureNotAvailable,
-      "this version of appflowy cloud server does not support guest editors",
+      "Guest editing is unavailable in this wiki.",
     )
     .into(),
   )

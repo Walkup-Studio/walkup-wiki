@@ -59,7 +59,7 @@ async fn create_import_handler(
   trace!("[Import] Presigned url: {}", presigned_url);
 
   let (user_name, user_email) = select_name_and_email_from_uuid(&state.pg_pool, &user_uuid).await?;
-  let host = get_host_from_request(&req);
+  let host = get_host_from_request(&req, &state.config.wiki_web_url);
   let workspace = create_empty_workspace(
     &state.pg_pool,
     state.workspace_access_control.clone(),
@@ -153,7 +153,7 @@ async fn import_data_handler(
   check_maximum_task(&state, uid).await?;
 
   let (user_name, user_email) = select_name_and_email_from_uuid(&state.pg_pool, &user_uuid).await?;
-  let host = get_host_from_request(&req);
+  let host = get_host_from_request(&req, &state.config.wiki_web_url);
   let content_length = req
     .headers()
     .get("X-Content-Length")
@@ -383,11 +383,11 @@ pub async fn write_multiple_part(
   })
 }
 
-fn get_host_from_request(req: &HttpRequest) -> String {
+fn get_host_from_request(req: &HttpRequest, wiki_origin: &str) -> String {
   req
     .headers()
     .get("X-Host")
     .and_then(|h| h.to_str().ok())
-    .unwrap_or("https://beta.appflowy.cloud")
+    .unwrap_or(wiki_origin)
     .to_string()
 }
