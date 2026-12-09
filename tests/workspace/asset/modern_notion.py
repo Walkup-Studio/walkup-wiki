@@ -13,7 +13,7 @@ CHILD = "5" * 32
 CSV = b"Name,Code\nReview,First\nReview,Second\n"
 CHILD_CSV = b"Name,Code\nChecklist,Child\n"
 entries = {
-    f"Index {HOME}.md": f"# Index\n\n[Second record](Reviews/Review%20{SECOND}.md)\n",
+    f"Index {HOME}.md": f"# Index\n\n[First record](Reviews/Review%20{FIRST}.md)\n\n[Second record](Reviews/Review%20{SECOND}.md)\n",
     f"Reviews {TABLE}_all.csv": CSV,
     f"Reviews/Review {FIRST}.md": "# Review\n\nCode: First\n\nBody of the first record.\n\n[First file](Files/First%20file.pdf)\n",
     f"Reviews/Review {SECOND}.md": (

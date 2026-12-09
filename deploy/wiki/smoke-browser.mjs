@@ -371,8 +371,47 @@ async function findVisibleText(session, selector, expected, message) {
   assert.fail(message);
 }
 
+async function verifyOpenedRowAndDownload({ session, find, downloads, record }) {
+  const selector = `#editor-${record.documentId}[contenteditable="true"]`;
+  const editor = await find(selector);
+  let body;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    body = await session('GET', `${editor}/text`);
+    if (body.includes(record.body)) break;
+    await wait(250);
+  }
+  assert.ok(body.includes(record.body), 'The opened row did not render its source Markdown');
+  assert.ok(!body.includes(record.otherBody), 'The opened row mixed two duplicate-title pages');
+
+  const file = `${selector} [data-block-type="file"]`;
+  const element = await find(file);
+  assert.ok((await session('GET', `${element}/text`)).includes(record.filename),
+    'The opened row did not render its own PDF');
+  const fileSurface = await find(`${file} .embed-block`);
+  await session('POST', '/execute/sync', {
+    script: 'arguments[0].scrollIntoView({ block: "center", inline: "nearest" });',
+    args: [{ [elementKey]: fileSurface.split('/').pop() }],
+  }, 'scrolling the imported PDF into view');
+  await hover(session, fileSurface, { fromViewportCorner: true });
+  const download = await find(`${file} button[aria-label="Download"]`);
+  await session('POST', `${download}/click`, {});
+  let downloaded;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try {
+      downloaded = await readFile(join(downloads, record.filename));
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    await wait(250);
+  }
+  assert.ok(downloaded, 'The signed-in browser did not download the row PDF from its file toolbar');
+  assert.deepEqual(downloaded, record.bytes, 'The file downloaded from the row has unexpected bytes');
+  return selector;
+}
+
 export async function verifyImportedRowInBrowser({
-  canonicalDatabasePath, rowId, documentId, pdfBytes, nestedDatabase, ...browser
+  canonicalDatabasePath, first, second, nestedDatabase, ...browser
 }) {
   const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
   try {
@@ -411,49 +450,26 @@ export async function verifyImportedRowInBrowser({
       await session('POST', '/goog/cdp/execute', {
         cmd: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: downloads },
       });
+      const firstLink = await find(
+        `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="First record"]`, 'xpath',
+      );
+      const firstUrl = new URL(canonicalDatabasePath, browser.origin);
+      firstUrl.searchParams.set('r', first.rowId);
+      await followBrowserLink(session, firstLink, firstUrl, 'The first source link opened a different row');
+      await session('POST', '/refresh', {});
+      await verifyOpenedRowAndDownload({ session, find, downloads, record: first });
+      await session('POST', '/url', { url: documentUrl.href });
       const link = await find(
         `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="Second record"]`, 'xpath',
       );
       const target = new URL(canonicalDatabasePath, browser.origin);
-      target.searchParams.set('r', rowId);
+      target.searchParams.set('r', second.rowId);
       await followBrowserLink(session, link, target,
         'Clicking the Index link did not open the readable Reviews URL for the Second record');
 
-      const selector = `#editor-${documentId}[contenteditable="true"]`;
-      const editor = await find(selector);
-      let body;
-      for (let attempt = 0; attempt < 80; attempt += 1) {
-        body = await session('GET', `${editor}/text`);
-        if (body.includes('Body of the second record.')) break;
-        await wait(250);
-      }
-      assert.ok(body.includes('Body of the second record.'), 'The opened row did not render its source Markdown');
-      assert.ok(!body.includes('Body of the first record.'), 'The opened row mixed two duplicate-title pages');
-
-      const file = `${selector} [data-block-type="file"]`;
-      const element = await find(file);
-      assert.ok((await session('GET', `${element}/text`)).includes('Second file.pdf'),
-        'The opened row did not render its own PDF');
-      const fileSurface = await find(`${file} .embed-block`);
-      await session('POST', '/execute/sync', {
-        script: 'arguments[0].scrollIntoView({ block: "center", inline: "nearest" });',
-        args: [{ [elementKey]: fileSurface.split('/').pop() }],
-      }, 'scrolling the imported PDF into view');
-      await hover(session, fileSurface, { fromViewportCorner: true });
-      const download = await find(`${file} button[aria-label="Download"]`);
-      await session('POST', `${download}/click`, {});
-      let downloaded;
-      for (let attempt = 0; attempt < 80; attempt += 1) {
-        try {
-          downloaded = await readFile(join(downloads, 'Second file.pdf'));
-          break;
-        } catch (error) {
-          if (error.code !== 'ENOENT') throw error;
-        }
-        await wait(250);
-      }
-      assert.ok(downloaded, 'The signed-in browser did not download the row PDF from its file toolbar');
-      assert.deepEqual(downloaded, pdfBytes, 'The file downloaded from the row has unexpected bytes');
+      // Each saved row URL starts a new document load, including a fresh readable-path lookup.
+      await session('POST', '/refresh', {});
+      const selector = await verifyOpenedRowAndDownload({ session, find, downloads, record: second });
 
       if (nestedDatabase) {
         const nestedLink = await findVisibleText(session, `${selector} [data-slate-string]`, nestedDatabase.linkTitle,
