@@ -44,7 +44,8 @@ async fn async_calculate_file_id(file_path: &PathBuf) -> Result<String, Error> {
   let mut reader = BufReader::new(file);
   let mut buffer = vec![0u8; 1024 * 1024];
   let mut hasher = Sha256::new();
-  while let Ok(bytes_read) = reader.read(&mut buffer).await {
+  loop {
+    let bytes_read = reader.read(&mut buffer).await?;
     if bytes_read == 0 {
       break;
     }

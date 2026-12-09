@@ -133,6 +133,28 @@ impl NotionPage {
   }
 
   pub async fn as_document(&self) -> Result<(Document, CollabResource), ImporterError> {
+    if let Some(links) = self.csv_relation.links.get() {
+      match &self.notion_file {
+        NotionFile::Markdown { file_path, .. } => {
+          let content = fs::read_to_string(file_path).await?;
+          return links
+            .render_markdown(
+              file_path,
+              &content,
+              &self.host,
+              &self.workspace_id,
+              &self.view_id,
+            )
+            .await;
+        },
+        NotionFile::Attachments { files } => {
+          return links
+            .render_landing(files, &self.host, &self.workspace_id, &self.view_id)
+            .await;
+        },
+        _ => {},
+      }
+    }
     let external_link_views = self.get_external_link_notion_view();
     match &self.notion_file {
       NotionFile::Markdown { file_path, .. } => {
@@ -494,6 +516,45 @@ impl NotionPage {
         ..
       } => {
         let content = fs::read_to_string(file_path).await?;
+        if let Some(links) = self.csv_relation.links.get() {
+          let row_ids = self
+            .csv_relation
+            .row_ids(file_path)
+            .ok_or_else(|| ImporterError::InvalidFileType("Missing source row plan".into()))?;
+          let (template, resource) = links
+            .csv_template(
+              file_path,
+              &content,
+              row_ids,
+              &self.host,
+              &self.workspace_id,
+              &self.view_id,
+            )
+            .await?;
+          let service = Arc::new(NoPersistenceDatabaseCollabService::new(default_client_id()));
+          let mut database =
+            Database::create_with_template(template, service.clone(), service).await?;
+          let mut by_document = HashMap::new();
+          for id in row_ids {
+            let row_id = RowId::from(id.as_str());
+            by_document.insert(get_row_document_id(&row_id)?, row_id);
+          }
+          for document in row_documents {
+            let row = by_document.remove(&document.page.view_id).ok_or_else(|| {
+              ImporterError::InvalidFileType("Row document has no matching source row".into())
+            })?;
+            database
+              .update_row_meta(&row, |meta| {
+                meta.update_is_document_empty(false);
+              })
+              .await;
+          }
+          return Ok(DatabaseImportContent {
+            database,
+            row_documents: row_documents.clone(),
+            resource,
+          });
+        }
         let files = self
           .notion_file
           .upload_files()
@@ -596,21 +657,17 @@ impl NotionPage {
 
         let mut row_document_ids = vec![];
         for row_document in content.row_documents {
-          if let Ok((document, resource)) = row_document.page.as_document().await
-            && let Ok(encoded_collab) = document.encode_collab()
-          {
-            resources.push(resource);
-            let imported_collab = ImportedCollab {
-              object_id: row_document.page.view_id.clone(),
-              collab_type: CollabType::Document,
-              encoded_collab,
-            };
-            imported_collabs.push(imported_collab);
-            row_document_ids.push(row_document.page.view_id.clone())
-          }
+          let (document, resource) = row_document.page.as_document().await?;
+          resources.push(resource);
+          imported_collabs.push(ImportedCollab {
+            object_id: row_document.page.view_id.clone(),
+            collab_type: CollabType::Document,
+            encoded_collab: document.encode_collab()?,
+          });
+          row_document_ids.push(row_document.page.view_id.clone());
 
           for child in row_document.page.children {
-            if let Ok(Some(value)) = child.build_imported_collab().await {
+            if let Some(value) = child.build_imported_collab().await? {
               imported_collabs.extend(value.imported_collabs);
               resources.extend(value.resources);
             }
@@ -628,7 +685,7 @@ impl NotionPage {
           },
         }))
       },
-      NotionFile::Markdown { .. } => {
+      NotionFile::Markdown { .. } | NotionFile::Attachments { .. } => {
         let (document, collab_resource) = self.as_document().await?;
         let encoded_collab = document.encode_collab()?;
         let imported_collab = ImportedCollab {
@@ -672,9 +729,9 @@ pub async fn build_imported_collab_recursively<'a>(
 ) -> ImportedCollabInfoStream<'a> {
   let imported_collab_info = notion_page.build_imported_collab().await;
   let initial_stream: ImportedCollabInfoStream = match imported_collab_info {
-    Ok(Some(info)) => Box::pin(stream::once(async { info })),
+    Ok(Some(info)) => Box::pin(stream::once(async { Ok(info) })),
     Ok(None) => Box::pin(stream::empty()),
-    Err(_) => Box::pin(stream::empty()),
+    Err(error) => Box::pin(stream::once(async { Err(error) })),
   };
 
   let child_streams = notion_page

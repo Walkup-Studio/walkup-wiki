@@ -1,3 +1,10 @@
+mod csv;
+mod export_links;
+mod render;
+#[cfg(test)]
+mod tests;
+pub(crate) use export_links::{ExportLinks, ImportTarget};
+
 use crate::notion::page::ImportedRowDocument;
 use markdown::mdast::Node;
 use markdown::{ParseOptions, to_mdast};
@@ -22,6 +29,9 @@ pub enum NotionFile {
     size: u64,
     resources: Vec<Resource>,
     row_documents: Vec<ImportedRowDocument>,
+  },
+  Attachments {
+    files: Vec<PathBuf>,
   },
   CSVPart {
     file_path: PathBuf,
