@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Google Workspace Directory · Walkup Wiki Admin</title>
+    <link href="{{ path_prefix }}/assets/base.css" rel="stylesheet" />
+    <link href="{{ path_prefix }}/assets/directory.css" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="wiki-header">
+      <a href="{{ path_prefix }}/web/admin/home">
+        {% include "../assets/logo.html" %}
+        Walkup Wiki
+      </a>
+      <span>Admin</span>
+    </header>
+    <main class="directory">
+      <a href="{{ path_prefix }}/web/admin/home">← Admin home</a>
+      <header class="directory-heading">
+        <div>
+          <h1>Google Workspace Directory</h1>
+          <p>Preview staff accounts from <strong>walkup.studio</strong>. Syncing updates this roster only. Wiki invitations, roles and content access are managed separately.</p>
+        </div>
+        <form method="post" action="{{ path_prefix }}/web/admin/directory">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+          <button type="submit" class="button cyan" {% if !configured || running %}disabled{% endif %}>Sync directory</button>
+        </form>
+      </header>
+
+      {% if !configured %}
+      <p class="notice">Directory sync is not configured. An administrator must configure a read-only Google Directory token.</p>
+      {% endif %}
+      {% if running %}
+      <p class="notice" role="status">Sync in progress. <a href="{{ path_prefix }}/web/admin/directory">Refresh status</a></p>
+      {% endif %}
+      {% if let Some(reason) = error %}
+      <p class="notice error" role="alert"><strong>Sync failed.</strong> {{ reason }} {% if snapshot.is_some() %}Showing the last successful sync.{% endif %}</p>
+      {% endif %}
+
+      <dl class="summary">
+        <div>
+          <dt>Directory source</dt>
+          <dd>{% if configured %}Configured{% else %}Unconfigured{% endif %}</dd>
+        </div>
+        <div>
+          <dt>Last successful sync</dt>
+          <dd>
+            {% match snapshot %}
+            {% when Some with (saved) %}
+              <time data-unix-seconds="{{ saved.synced_at }}">{{ saved.synced_at|relative_utc_time }}</time>
+            {% when None %}Never{% endmatch %}
+          </dd>
+        </div>
+        {% if let Some(saved) = snapshot %}
+        <div>
+          <dt>Last sync changes</dt>
+          <dd>{{ saved.changes.added }} added · {{ saved.changes.updated }} updated · {{ saved.changes.removed }} removed</dd>
+        </div>
+        {% endif %}
+      </dl>
+
+      <section aria-labelledby="staff">
+        <h2 id="staff">Staff accounts{% if snapshot.is_some() %} ({{ total }}){% endif %}</h2>
+        {% if snapshot.is_none() %}
+        <p>The first successful sync will populate the roster.</p>
+        {% else if entries.is_empty() %}
+        <p>The last sync returned no staff accounts.</p>
+        {% else %}
+        <table class="roster">
+          <thead><tr><th scope="col">Name</th><th scope="col">Primary email</th><th scope="col">Google account status</th></tr></thead>
+          <tbody>
+            {% for entry in entries %}
+            <tr>
+              <td>{% if entry.name.is_empty() %}—{% else %}{{ entry.name }}{% endif %}</td>
+              <td>{{ entry.email }}</td>
+              <td>{% if entry.archived && entry.suspended %}Archived, Suspended{% else if entry.archived %}Archived{% else if entry.suspended %}Suspended{% else %}Active{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if pages > 1 %}
+        <nav class="pagination" aria-label="Roster pages">
+          {% if page > 1 %}<a rel="prev" href="?page={{ page - 1 }}">Previous</a>{% endif %}
+          <span>Page {{ page }} of {{ pages }}</span>
+          {% if page < pages %}<a rel="next" href="?page={{ page + 1 }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% endif %}
+      </section>
+    </main>
+    <script src="{{ path_prefix }}/assets/directory-time.js" defer></script>
+  </body>
+</html>
