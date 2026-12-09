@@ -433,6 +433,106 @@ fn equal_table_names_keep_distinct_row_documents_and_nested_pages() {
 }
 
 #[tokio::test]
+async fn native_row_owns_its_nested_page_and_all_descendant_documents() {
+  use collab::core::collab::{Collab, CollabOptions, default_client_id};
+  use collab::core::origin::CollabOrigin;
+  use collab_folder::{Folder, FolderData, Workspace};
+
+  let root = tempfile::tempdir().unwrap();
+  fs::create_dir_all(root.path().join("Reviews/Launch review/Handoff notes")).unwrap();
+  fs::write(
+    root.path().join(format!("Reviews {DB}_all.csv")),
+    "Name\nLaunch review\n",
+  )
+  .unwrap();
+  fs::write(
+    root
+      .path()
+      .join(format!("Reviews/Launch review {DOC_A}.md")),
+    format!("# Launch review\n\n[Open notes](Launch%20review/Handoff%20notes%20{DOC_B}.md)"),
+  )
+  .unwrap();
+  fs::write(
+    root
+      .path()
+      .join(format!("Reviews/Launch review/Handoff notes {DOC_B}.md")),
+    "# Handoff notes",
+  )
+  .unwrap();
+  fs::write(
+    root
+      .path()
+      .join("Reviews/Launch review/Handoff notes/Signoff.md"),
+    "# Signoff",
+  )
+  .unwrap();
+  let imported = super::super::importer::NotionImporter::new(
+    1,
+    root.path(),
+    Uuid::new_v4().to_string(),
+    "http://localhost".into(),
+  )
+  .unwrap()
+  .import()
+  .await
+  .unwrap();
+  let workspace = &imported.workspace_id;
+  let client = default_client_id();
+  let data = FolderData::new(1, Workspace::new(workspace.clone(), "Fixture".into(), 1));
+  let collab = Collab::new_with_options(
+    CollabOrigin::Empty,
+    CollabOptions::new(workspace.clone(), client),
+  )
+  .unwrap();
+  let mut folder = Folder::create(collab, None, data);
+  let nested = imported.build_nested_views().await;
+  let tree = nested.flatten_views();
+  folder.insert_nested_views(nested.into_inner(), 1);
+  let state = folder
+    .encode_collab_v1(|_| Ok::<(), anyhow::Error>(()))
+    .unwrap();
+  let folder =
+    Folder::from_collab_doc_state(CollabOrigin::Empty, state.into(), workspace, client).unwrap();
+  for view in &tree {
+    let stored = folder.get_view(&view.id, 1).unwrap();
+    assert_eq!(stored.parent_view_id, view.parent_view_id);
+    let parent = folder.get_view(&stored.parent_view_id, 1).unwrap();
+    assert!(parent.children.iter().any(|child| child.id == view.id));
+  }
+  let view = |name: &str| tree.iter().find(|v| v.name == name).unwrap();
+  let row = view("Launch review");
+  let notes = view("Handoff notes");
+  let signoff = view("Signoff");
+  assert_eq!(row.parent_view_id, view("Reviews").id);
+  assert_eq!(notes.parent_view_id, row.id);
+  assert_eq!(signoff.parent_view_id, notes.id);
+
+  let items = imported
+    .into_collab_stream()
+    .await
+    .try_collect::<Vec<_>>()
+    .await
+    .unwrap();
+  for view in [row, notes, signoff] {
+    let records = items
+      .iter()
+      .flat_map(|item| &item.imported_collabs)
+      .filter(|record| record.object_id == view.id)
+      .collect::<Vec<_>>();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].collab_type, collab_entity::CollabType::Document);
+  }
+  let db = items.iter().find(|item| item.name == "Reviews").unwrap();
+  let crate::imported_collab::ImportType::Database {
+    row_document_ids, ..
+  } = &db.import_type
+  else {
+    panic!("Expected the native row document to be associated with the database")
+  };
+  assert_eq!(row_document_ids, std::slice::from_ref(&row.id));
+}
+
+#[tokio::test]
 async fn verified_row_can_open_its_own_nested_database() {
   let tmp = tempfile::tempdir().unwrap();
   let root = tmp.path();
@@ -479,9 +579,10 @@ async fn verified_row_can_open_its_own_nested_database() {
     panic!()
   };
   assert_eq!(outer_rows.len(), 1);
-  assert_eq!(outer.children.len(), 1);
-  let inner = &outer.children[0];
+  assert!(outer.children.is_empty());
   let row = &outer_rows[0].page;
+  assert_eq!(row.children.len(), 1);
+  let inner = &row.children[0];
   assert_eq!(row.notion_id.as_deref(), Some(DOC_A));
   assert_eq!(inner.notion_id, row.notion_id);
   assert_ne!(row.view_id, inner.view_id);

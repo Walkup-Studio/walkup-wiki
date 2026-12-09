@@ -208,6 +208,9 @@ async function verifyModernNotionImport(owner, other, credentials) {
     const documentId = rowDocumentId(row.id);
     const rowPage = await get(`/api/workspace/${id}/page-view/${documentId}`);
     assert.equal(rowPage.view.view_id, documentId);
+    if (code === 'Second') {
+      assert.equal(rowPage.view.parent_view_id, view.view_id, 'The row that owns Follow-ups lost its Reviews parent');
+    }
     assert.ok(rowPage.data.encoded_collab.length > 0, `The ${code} row page has no readable document`);
     const content = await doc(documentId);
     assert.ok(content.includes(`Body of the ${code.toLowerCase()} record.`), 'The imported row opened the wrong page');
@@ -244,6 +247,7 @@ async function verifyModernNotionImport(owner, other, credentials) {
   assert.ok(checklist?.has_doc, 'The nested Checklist row has no native page');
   const childPage = await get(`/api/workspace/${id}/page-view/${childGrid.view_id}`);
   assert.equal(childPage.view.view_id, childGrid.view_id);
+  assert.equal(childPage.view.parent_view_id, rowDocumentId(second.id), 'The nested Grid was moved out of its row page');
   assert.equal(childPage.view.layout, 1);
   assert.ok(childPage.data.encoded_collab.length > 0, 'The nested Grid has no readable collab');
   assert.deepEqual(Object.keys(childPage.data.row_data), [childRow.id]);

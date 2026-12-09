@@ -126,7 +126,7 @@ impl ExportLinks {
       let mut has_media = false;
       for record in &records {
         let value = record.get(index).ok_or(ImporterError::InvalidPathFormat)?;
-        self.check_csv_links(source, value, file_columns[index])?;
+        self.check_csv_links(source, value, file_columns[index], None)?;
         let mut media = Vec::new();
         if let Some(paths) = self.csv_assets(source, value) {
           let mut converted = Vec::new();

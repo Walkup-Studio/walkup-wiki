@@ -267,3 +267,36 @@ diff --git a/src/components/editor/components/blocks/file/FileBlock.tsx b/src/co
 +      if (dataUrl.startsWith(`${window.location.origin}/api/file_storage/`) || isURL(dataUrl)) {
          return dataUrl;
        }
+diff --git a/src/application/types.ts b/src/application/types.ts
+index a319371..759e907 100644
+--- a/src/application/types.ts
++++ b/src/application/types.ts
+@@ -123,2 +123,3 @@ export enum ImageType {
+ export interface ImageBlockData extends BlockData {
++  alt?: string;
+   url?: string;
+diff --git a/src/components/editor/components/blocks/image/ImageRender.tsx b/src/components/editor/components/blocks/image/ImageRender.tsx
+index 3c3f10e..5417525 100644
+--- a/src/components/editor/components/blocks/image/ImageRender.tsx
++++ b/src/components/editor/components/blocks/image/ImageRender.tsx
+@@ -67,2 +67,3 @@ function ImageRender({
+         imgRef={imgRef}
++        alt={node.data.alt ?? ''}
+         url={url}
+diff --git a/src/components/editor/components/blocks/image/Img.tsx b/src/components/editor/components/blocks/image/Img.tsx
+index 3aef54b..e35e13a 100644
+--- a/src/components/editor/components/blocks/image/Img.tsx
++++ b/src/components/editor/components/blocks/image/Img.tsx
+@@ -8,2 +8,3 @@ import { checkImage } from '@/utils/image';
+ function Img({
++  alt,
+   onLoad,
+@@ -13,2 +14,3 @@ function Img({
+ }: {
++  alt: string;
+   url: string;
+@@ -102,3 +104,3 @@ function Img({
+         src={localUrl}
+-        alt={''}
++        alt={alt}
+         onLoad={() => {

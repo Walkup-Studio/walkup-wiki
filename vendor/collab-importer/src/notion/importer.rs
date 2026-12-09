@@ -135,6 +135,16 @@ impl ImportedInfo {
     &self.views
   }
 
+  /// Archive-relative file references absent from an ordinary Notion export.
+  pub fn missing_attachments(&self) -> &[String] {
+    // Discovery shares a single archive link inventory across all pages.
+    self
+      .views
+      .first()
+      .and_then(|page| page.csv_relation.links.get())
+      .map_or(&[], |links| links.missing_attachments.as_slice())
+  }
+
   fn has_space_view(&self) -> bool {
     !self.views.iter().any(|view| !view.is_dir)
   }
@@ -260,7 +270,7 @@ async fn convert_notion_page_to_parent_child(
     .with_layout(view_layout)
     .with_view_id(&notion_page.view_id);
 
-  for child_notion_page in &notion_page.children {
+  for child_notion_page in notion_page.folder_children() {
     view_builder = view_builder
       .with_child_view_builder(|_| async {
         convert_notion_page_to_parent_child(&notion_page.view_id, child_notion_page, uid).await

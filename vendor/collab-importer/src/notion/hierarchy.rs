@@ -428,13 +428,23 @@ fn make_tree(
   id: &Path,
   pages: &mut BTreeMap<PathBuf, NotionPage>,
   branches: &BTreeMap<PathBuf, Vec<PathBuf>>,
+  rows: &BTreeMap<PathBuf, Vec<PathBuf>>,
 ) -> Result<NotionPage> {
   let mut page = pages
     .remove(id)
     .context("Duplicate or cyclic page in Notion hierarchy")?;
   if let Some(children) = branches.get(id) {
     for child in children {
-      page.children.push(make_tree(child, pages, branches)?);
+      page.children.push(make_tree(child, pages, branches, rows)?);
+    }
+  }
+  if let NotionFile::CSV { row_documents, .. } = &mut page.notion_file
+    && let Some(paths) = rows.get(id)
+  {
+    for path in paths {
+      row_documents.push(ImportedRowDocument {
+        page: make_tree(path, pages, branches, rows)?,
+      });
     }
   }
   Ok(page)
@@ -493,10 +503,10 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
     );
     db_of_row.insert(doc.clone(), db.clone());
   }
-  let links = ExportLinks::new(root.clone(), targets, assets)?
+  let mut links = ExportLinks::new(root.clone(), targets, assets)?
     .require_local_targets(root.join(SIDECAR).try_exists()?);
   let source_paths = sources.keys().cloned().collect::<Vec<_>>();
-  let unlinked = links.unreferenced(&source_paths)?;
+  let unlinked = links.scan_attachments(&source_paths)?;
   relation
     .links
     .set(links)
@@ -510,9 +520,8 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
       wrappers.insert(id, p);
     }
   }
-  // A row can itself contain a full database. Row documents live on native
-  // records, so the nested database is shown beneath the outer table in the
-  // folder and the row's own Markdown links directly to its nested view.
+  // A row wrapper can also represent a full database. Pages inside that
+  // database belong to its grid, and the grid belongs to the row wrapper.
   let nested_tables: HashMap<_, _> = tables
     .keys()
     .filter_map(|table| {
@@ -562,10 +571,7 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
       && let Some(wrapper) = s.id.as_deref().and_then(|id| wrappers.get(id))
       && wrapper.parent() == p.parent()
     {
-      parents.insert(
-        p.clone(),
-        db_of_row.get(*wrapper).unwrap_or(*wrapper).clone(),
-      );
+      parents.insert(p.clone(), (*wrapper).clone());
       continue;
     }
     let mut child = p.clone();
@@ -574,10 +580,7 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
         break;
       }
       if let Some(o) = owner.get(&dir) {
-        let parent = nested_tables
-          .get(o)
-          .or_else(|| db_of_row.get(o))
-          .unwrap_or(o);
+        let parent = nested_tables.get(o).unwrap_or(o);
         parents.insert(child, parent.clone());
         break;
       }
@@ -603,20 +606,13 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
   }
   let mut sorted_rows: Vec<_> = row_pages.into_iter().collect();
   sorted_rows.sort_by(|(a, _), (b, _)| a.cmp(b));
-  for ((db, _i), path) in sorted_rows {
-    let row = pages.remove(&path).context("Missing planned row page")?;
-    let NotionFile::CSV { row_documents, .. } = &mut pages
-      .get_mut(&db)
-      .context("Missing planned database")?
-      .notion_file
-    else {
-      anyhow::bail!("Invalid row parent")
-    };
-    row_documents.push(ImportedRowDocument { page: row });
+  let mut rows: BTreeMap<_, Vec<_>> = BTreeMap::new();
+  for ((db, _), path) in sorted_rows {
+    rows.entry(db).or_default().push(path);
   }
   let roots = pages
     .keys()
-    .filter(|p| !parents.contains_key(*p))
+    .filter(|p| !parents.contains_key(*p) && !db_of_row.contains_key(*p))
     .cloned()
     .collect::<Vec<_>>();
   let mut branches: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
@@ -625,7 +621,7 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
   }
   let mut result = Vec::new();
   for r in roots {
-    result.push(make_tree(&r, &mut pages, &branches)?);
+    result.push(make_tree(&r, &mut pages, &branches, &rows)?);
   }
   ensure!(pages.is_empty(), "Unreachable pages in Notion hierarchy");
   if !unlinked.is_empty() {
