@@ -26,7 +26,7 @@ function browserDriverPort(driver) {
   });
 }
 
-async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, beforeSignIn }, run) {
+async function withSignedInBrowser({ origin, workspaceId, viewId, canonicalPath, credentials, beforeSignIn }, run) {
   assert.equal(origin.protocol, 'http:');
   assert.ok(['localhost', '127.0.0.1'].includes(origin.hostname));
   const driverPath = process.env.CHROMEWEBDRIVER
@@ -74,17 +74,18 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, b
       return `/element/${element[elementKey]}`;
     }
 
-    const documentUrl = new URL(`/app/${workspaceId}/${viewId}`, origin);
+    const legacyDocumentUrl = new URL(`/app/${workspaceId}/${viewId}`, origin);
+    const documentUrl = new URL(canonicalPath, origin);
     await beforeSignIn?.({ session, find, origin });
     const login = new URL('/login', origin);
     login.search = new URLSearchParams({
-      action: 'enterPassword', email: credentials.email, redirectTo: documentUrl.href,
+      action: 'enterPassword', email: credentials.email, redirectTo: legacyDocumentUrl.href,
     });
     await session('POST', '/url', { url: login.href });
     const passwordInput = await find('input[type="password"]');
     await session('POST', `${passwordInput}/value`, { text: `${credentials.password}\uE007` });
 
-    await run({ session, find, documentUrl });
+    await run({ session, find, documentUrl, legacyDocumentUrl });
   } finally {
     try {
       await closeSession?.();
@@ -92,6 +93,14 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, b
       driver.kill();
     }
   }
+}
+
+async function expectBrowserUrl(session, expectedUrl, message) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (await session('GET', '/url') === expectedUrl.href) return;
+    await wait(200);
+  }
+  assert.fail(message);
 }
 
 async function verifySignInBranding({ session, find, origin }) {
@@ -113,9 +122,12 @@ async function verifySignInBranding({ session, find, origin }) {
   }), false, 'Vendor branding remains on the sign-in screen or in its metadata');
 }
 
-export async function verifyWikiInBrowser({ documentName, ...browser }) {
-  await withSignedInBrowser({ ...browser, beforeSignIn: verifySignInBranding }, async ({ session, find, documentUrl }) => {
+export async function verifyWikiInBrowser({ documentName, parent, ...browser }) {
+  await withSignedInBrowser({ ...browser, beforeSignIn: verifySignInBranding }, async ({
+    session, find, documentUrl, legacyDocumentUrl,
+  }) => {
     const editorSelector = `#editor-${browser.viewId}[contenteditable="true"]`;
+    await expectBrowserUrl(session, documentUrl, 'The UUID bookmark did not become the readable document URL');
     await find(editorSelector);
     let title = await session('GET', '/title');
     for (let attempt = 0; attempt < 20 && !title.includes(documentName); attempt += 1) {
@@ -126,12 +138,43 @@ export async function verifyWikiInBrowser({ documentName, ...browser }) {
     assert.match(title, /Walkup Wiki/);
     assert.doesNotMatch(title, /appflowy/i);
 
+    const bookmarked = new URL(documentUrl);
+    bookmarked.searchParams.set('wiki-smoke', 'bookmark');
+    bookmarked.hash = 'wiki-smoke';
+    await session('POST', '/url', { url: bookmarked.href });
+    await expectBrowserUrl(session, bookmarked, 'Opening a readable bookmark changed its query or fragment');
+    await find(editorSelector);
+    await session('POST', '/refresh', {});
+    await expectBrowserUrl(session, bookmarked, 'Refreshing a readable bookmark changed its destination');
+    await find(editorSelector);
+
+    assert.ok(await session('POST', '/execute/sync', {
+      script: `const crumb = [...document.querySelectorAll('.appflowy-top-bar span')]
+          .find(element => element.textContent.trim() === arguments[0] && element.getClientRects().length > 0);
+        if (!crumb) return false;
+        crumb.click();
+        return true;`,
+      args: [parent.name.trim()],
+    }), 'The document’s parent breadcrumb was unavailable');
+    const parentUrl = new URL(parent.path, browser.origin);
+    const parentEditor = `#editor-${parent.viewId}[contenteditable="true"]`;
+    await expectBrowserUrl(session, parentUrl, 'The parent breadcrumb did not open its readable URL');
+    await find(parentEditor);
+    await session('POST', '/back', {});
+    await expectBrowserUrl(session, bookmarked, 'Back did not restore the readable bookmark');
+    await find(editorSelector);
+    await session('POST', '/forward', {});
+    await expectBrowserUrl(session, parentUrl, 'Forward did not restore the readable parent page');
+    await find(parentEditor);
+
     for (const action of ['change_plan', 'upgrade_ai_max']) {
-      const oldLink = new URL(documentUrl);
+      const oldLink = new URL(legacyDocumentUrl);
       oldLink.searchParams.set('action', action);
+      const expected = new URL(documentUrl);
+      expected.search = oldLink.search;
       await session('POST', '/url', { url: oldLink.href });
+      await expectBrowserUrl(session, expected, 'A legacy plan link did not resolve to its readable document URL');
       await find(editorSelector);
-      assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
 
       const workspaceMenu = await find('[data-testid="workspace-menu"]');
       await session('POST', `${workspaceMenu}/click`, {});
@@ -168,7 +211,7 @@ async function browserCanReadAttachment(session, asset) {
   });
 }
 
-async function verifyCallbackReturn({ session, find, documentUrl, browser, asset }) {
+async function verifyCallbackReturn({ session, find, documentUrl, legacyDocumentUrl, browser, asset }) {
   assert.equal(await browserCanReadAttachment(session, asset), false, 'A prior attachment session survived sign-out');
   const issued = await fetch(new URL('/gotrue/token?grant_type=password', browser.origin), {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -179,8 +222,14 @@ async function verifyCallbackReturn({ session, find, documentUrl, browser, asset
   assert.ok(grant.access_token && grant.refresh_token && grant.user?.id, 'Incomplete callback fixture');
 
   // A real OAuth click saves the local destination before leaving for the provider.
+  const destination = new URL(legacyDocumentUrl);
+  destination.searchParams.set('wiki-smoke', 'callback');
+  destination.hash = 'wiki-smoke';
+  const expected = new URL(documentUrl);
+  expected.search = destination.search;
+  expected.hash = destination.hash;
   await session('POST', '/execute/sync', {
-    script: 'localStorage.setItem("redirectTo", arguments[0]);', args: [documentUrl.href],
+    script: 'localStorage.setItem("redirectTo", arguments[0]);', args: [destination.href],
   });
   const callback = new URL('/auth/callback', browser.origin);
   callback.hash = new URLSearchParams({
@@ -188,6 +237,7 @@ async function verifyCallbackReturn({ session, find, documentUrl, browser, asset
     token_type: 'bearer', expires_in: String(grant.expires_in),
   }).toString();
   await session('POST', '/url', { url: callback.href });
+  await expectBrowserUrl(session, expected, 'The callback did not open the readable destination with its query and fragment');
   await find(`#editor-${browser.viewId}[contenteditable="true"]`);
   // Assertions never print the current URL or a token-bearing response.
   assert.ok(await session('POST', '/execute/sync', {
@@ -195,16 +245,16 @@ async function verifyCallbackReturn({ session, find, documentUrl, browser, asset
       return location.href === arguments[0] && localStorage.getItem('redirectTo') === null &&
         token?.user?.id === arguments[1] && Boolean(token.access_token && token.refresh_token) &&
         token.expires_at > Date.now() / 1000;`,
-    args: [documentUrl.href, grant.user.id],
+    args: [expected.href, grant.user.id],
   }), 'The callback did not return to the saved document with a refreshed session');
   assert.equal(await browserCanReadAttachment(session, asset), true, 'The callback session could not read the protected attachment');
 }
 
 export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...browser }) {
-  await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
+  await withSignedInBrowser(browser, async ({ session, find, documentUrl, legacyDocumentUrl }) => {
     const { viewId } = browser;
+    await expectBrowserUrl(session, documentUrl, 'The named member’s UUID bookmark did not become a readable URL');
     const editor = await find(`#editor-${viewId}[contenteditable="true"]`);
-    assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
     let text = await session('GET', `${editor}/text`);
     for (let attempt = 0; attempt < 32 && !text.includes(savedText); attempt += 1) {
       await wait(250);
@@ -241,7 +291,7 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...
     });
     assert.equal(expired.status, 400, 'The signed-out browser could still refresh');
     assert.equal((await expired.json()).error, 'invalid_grant');
-    await verifyCallbackReturn({ session, find, documentUrl, browser, asset });
+    await verifyCallbackReturn({ session, find, documentUrl, legacyDocumentUrl, browser, asset });
   });
 }
 
@@ -268,25 +318,24 @@ async function followRowLink(session, element, expected) {
         switched = true;
       }
     }
-    const url = new URL(await session('GET', '/url'));
-    if (url.origin === expected.origin && url.pathname === expected.pathname &&
-        url.searchParams.get('r') === expected.searchParams.get('r')) return;
+    if (await session('GET', '/url') === expected.href) return;
     await wait(250);
   }
-  assert.fail('Clicking the Index link did not open the expected database and Second record');
+  assert.fail('Clicking the Index link did not open the readable Reviews URL for the Second record');
 }
 
-export async function verifyImportedRowInBrowser({ databaseViewId, rowId, documentId, pdfBytes, ...browser }) {
+export async function verifyImportedRowInBrowser({ canonicalDatabasePath, rowId, documentId, pdfBytes, ...browser }) {
   const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
   try {
-    await withSignedInBrowser(browser, async ({ session, find }) => {
+    await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
+      await expectBrowserUrl(session, documentUrl, 'The imported Index UUID bookmark did not become its readable URL');
       await session('POST', '/goog/cdp/execute', {
         cmd: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: downloads },
       });
       const link = await find(
         `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="Second record"]`, 'xpath',
       );
-      const target = new URL(`/app/${browser.workspaceId}/${databaseViewId}`, browser.origin);
+      const target = new URL(canonicalDatabasePath, browser.origin);
       target.searchParams.set('r', rowId);
       await followRowLink(session, link, target);
 
@@ -332,8 +381,9 @@ export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, do
     }
 
     const newRowButton = '[data-testid="database-new-row"]';
+    await expectBrowserUrl(session, documentUrl, 'The database UUID bookmark did not become a readable URL');
     await click(newRowButton);
-    assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
+    await expectBrowserUrl(session, documentUrl, 'Adding a database row changed the readable view URL');
     const rowId = await waitForNewRow();
     const row = `[data-row-id="${rowId}"]`;
     await hover(session, await find(row));

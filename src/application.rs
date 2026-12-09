@@ -61,6 +61,7 @@ use crate::api::search::search_scope;
 use crate::api::server_info::server_info_scope;
 use crate::api::template::template_scope;
 use crate::api::user::user_scope;
+use crate::api::wiki_path::wiki_path_resource;
 use crate::api::workspace::{collab_scope, workspace_scope};
 use crate::api::ws::ws_scope;
 use crate::biz::notification::email::EmailNotificationWorker;
@@ -155,6 +156,7 @@ pub async fn run_actix_server(
     app
       .service(server_info_scope())
       .service(user_scope())
+      .service(wiki_path_resource())
       .service(workspace_scope(public_features_enabled))
       .service(
         invite_code_scope().guard(actix_web::guard::fn_guard(move |_| public_features_enabled)),

@@ -12,6 +12,7 @@ assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
 assert.ok(['localhost', '127.0.0.1'].includes(origin.hostname), 'Use a loopback stack');
 
 const browserFailures = [];
+const wikiPathEndpoint = '/api/wiki/path';
 
 async function recordBrowserCheck(result, successMessage) {
   try {
@@ -67,6 +68,16 @@ async function expectDenied(path, options, message, { concealed = false } = {}) 
   );
 }
 
+function resolveWikiPath(token, workspace, page) {
+  return appData(wikiPathEndpoint, json('POST', { workspace, page }, token));
+}
+
+function readablePagePath({ workspace_slug: workspace, page_slug: page }) {
+  assert.match(workspace, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  assert.match(page, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  return `/app/${workspace}/${page}`;
+}
+
 function userCredentials() {
   return {
     email: `wiki-${randomUUID()}@example.com`,
@@ -113,7 +124,13 @@ async function verifyStarterToDos(token) {
     assert.deepEqual(Object.keys(page.data.row_data).sort(), expectedIds,
       `The starter ${view.name} view must return all five database rows`);
   }
+  const address = await resolveWikiPath(token, workspaces[0].workspace_id, board.view_id);
+  assert.match(readablePagePath(address), /^\/app\/my-workspace(?:-[0-9]+)?\/to-dos$/);
+  const reopened = await resolveWikiPath(token, address.workspace_slug, address.page_slug);
+  assert.equal(reopened.workspace_id, workspaces[0].workspace_id);
+  assert.equal(reopened.page_id, board.view_id);
   console.log('Starter To-dos Board and Grid opened with the same five rows');
+  return address;
 }
 
 async function importWorkspace(token, fixture, name) {
@@ -193,12 +210,26 @@ async function verifyModernNotionImport(owner, other, credentials) {
   const second = details.find((row) => row.cells.Code === 'Second');
   assert.ok((await doc(index.view_id)).includes(`/app/${id}/${view.view_id}?r=${second.id}`),
     'The index did not link to the correct duplicate-title row');
+  const [indexAddress, reviewsAddress] = await Promise.all([
+    resolveWikiPath(owner, id, index.view_id),
+    resolveWikiPath(owner, id, view.view_id),
+  ]);
+  const canonicalPath = readablePagePath(indexAddress);
+  const canonicalDatabasePath = readablePagePath(reviewsAddress);
+  assert.match(canonicalPath, /^\/app\/wiki-linked-records-fixture(?:-[0-9]+)?\/index$/);
+  assert.equal(canonicalDatabasePath, `/app/${indexAddress.workspace_slug}/reviews`);
+  for (const [address, pageId] of [[indexAddress, index.view_id], [reviewsAddress, view.view_id]]) {
+    const reopened = await resolveWikiPath(owner, address.workspace_slug, address.page_slug);
+    assert.equal(reopened.workspace_id, id);
+    assert.equal(reopened.page_id, pageId);
+  }
   if (process.env.WIKI_BROWSER_SMOKE === '1') {
     await recordBrowserCheck(verifyImportedRowInBrowser({
-      origin, credentials, workspaceId: id, viewId: index.view_id, databaseViewId: view.view_id,
+      origin, credentials, workspaceId: id, viewId: index.view_id,
+      canonicalPath, canonicalDatabasePath,
       rowId: second.id, documentId: rowDocumentId(second.id),
       pdfBytes: Buffer.from('%PDF-1.4\nSecond private attachment\n%%EOF\n'),
-    }), 'The Index link opened the Second record and its PDF downloaded with the original bytes');
+    }), 'The Index link opened the Second record at its readable URL and its PDF downloaded with the original bytes');
   }
 }
 
@@ -278,10 +309,22 @@ assert.match(shell.headers.get('content-type') ?? '', /text\/html/);
 
 const ownerCredentials = userCredentials();
 const owner = await newUser(ownerCredentials);
-await verifyStarterToDos(owner);
+const ownerToDos = await verifyStarterToDos(owner);
 const otherCredentials = userCredentials();
 const { email: otherEmail } = otherCredentials;
 const other = await newUser(otherCredentials);
+const [otherStarter] = await appData('/api/workspace', json('GET', undefined, other));
+assert.equal(otherStarter.workspace_name, 'My Workspace');
+const otherStarterAddress = await resolveWikiPath(other, otherStarter.workspace_id);
+assert.notEqual(otherStarterAddress.workspace_slug, ownerToDos.workspace_slug);
+const otherReopened = await resolveWikiPath(other, otherStarterAddress.workspace_slug);
+assert.equal(otherReopened.workspace_id, otherStarter.workspace_id);
+await expectDenied(wikiPathEndpoint, json('POST', {
+  workspace: ownerToDos.workspace_slug, page: ownerToDos.page_slug,
+}), 'A signed-out user could resolve the starter Wiki address');
+await expectDenied(wikiPathEndpoint, json('POST', {
+  workspace: ownerToDos.workspace_slug, page: ownerToDos.page_slug,
+}, other), 'The same workspace title allowed access to a different member’s Wiki address', { concealed: true });
 await verifyModernNotionImport(owner, other, ownerCredentials);
 const projectId = await importWorkspace(owner, 'project&task.zip', 'Wiki project fixture');
 const projectFolder = await folder(owner, projectId);
@@ -335,6 +378,7 @@ for (const path of [cellAsset, rowAsset]) {
 
 if (process.env.WIKI_BROWSER_SMOKE === '1') {
   const projectView = projects.views.find((view) => view.name === 'Projects');
+  const projectAddress = await resolveWikiPath(other, projectId, projectView.view_id);
   const fields = await appData(`${databasePath}/${projects.id}/fields`, json('GET', undefined, owner));
   const primary = fields.find((field) => field.is_primary);
   assert.ok(primary, 'The Projects fixture has no primary field');
@@ -343,6 +387,7 @@ if (process.env.WIKI_BROWSER_SMOKE === '1') {
     origin,
     workspaceId: projectId,
     viewId: projectView.view_id,
+    canonicalPath: readablePagePath(projectAddress),
     credentials: otherCredentials,
     documentIdForRow: rowDocumentId,
     waitForNewRow: async (afterId) => {
@@ -429,11 +474,51 @@ assert.equal(await download.text(), htmlFixture);
 await inviteMember(owner, other, otherEmail, blogId);
 await ok(asset, json('GET', undefined, other));
 
-const editorPage = await createDocument(other, blogId, blogPage.view_id, 'Editor fixture');
+const originalEditorName = 'Editor fixture';
+const editorPage = await createDocument(other, blogId, blogPage.view_id, originalEditorName);
 const editorPath = `/api/workspace/${blogId}/page-view/${editorPage.view_id}`;
 const editorName = 'Edited by an invited member';
 const editorText = 'The invited editor can save a paragraph.';
+const editorAddress = await resolveWikiPath(other, blogId, editorPage.view_id);
+const canonicalEditorPath = readablePagePath(editorAddress);
+assert.match(canonicalEditorPath, /^\/app\/wiki-attachment-fixture(?:-[0-9]+)?\/editor-fixture$/);
+await appData('/api/workspace', json('PATCH', {
+  workspace_id: blogId, workspace_name: 'Renamed attachment fixture',
+}, owner));
 await appData(`${editorPath}/update-name`, json('POST', { name: editorName }, other));
+const renamedEditor = await resolveWikiPath(other, editorAddress.workspace_slug, editorAddress.page_slug);
+assert.equal(renamedEditor.workspace_id, blogId);
+assert.equal(renamedEditor.page_id, editorPage.view_id);
+assert.equal(readablePagePath(renamedEditor), canonicalEditorPath,
+  'Renaming a workspace or page changed its previously assigned address');
+assert.equal(readablePagePath(await resolveWikiPath(other, blogId, editorPage.view_id)), canonicalEditorPath,
+  'The UUID deep link lost its original readable address after a rename');
+
+const collision = await createDocument(owner, blogId, blogPage.view_id, originalEditorName);
+const duplicate = await createDocument(owner, blogId, blogPage.view_id, originalEditorName);
+const [collisionAddress, duplicateAddress, retryAddress] = await Promise.all([
+  resolveWikiPath(owner, blogId, collision.view_id),
+  resolveWikiPath(owner, blogId, duplicate.view_id),
+  resolveWikiPath(other, blogId, collision.view_id),
+]);
+assert.equal(readablePagePath(retryAddress), readablePagePath(collisionAddress),
+  'Concurrent requests assigned different addresses to the same page');
+const assignedPaths = [canonicalEditorPath, readablePagePath(collisionAddress), readablePagePath(duplicateAddress)];
+assert.equal(new Set(assignedPaths).size, 3, 'Pages with the same original title were assigned the same address');
+for (const [page, address] of [[collision, collisionAddress], [duplicate, duplicateAddress]]) {
+  const reopened = await resolveWikiPath(other, address.workspace_slug, address.page_slug);
+  assert.equal(reopened.page_id, page.view_id);
+}
+assert.equal((await resolveWikiPath(other, editorAddress.workspace_slug, editorAddress.page_slug)).page_id,
+  editorPage.view_id, 'Reusing the original page title repointed an existing bookmark');
+await appData(`/api/workspace/${blogId}/page-view/${duplicate.view_id}/move-to-trash`, json('POST', undefined, owner));
+const replacement = await createDocument(owner, blogId, blogPage.view_id, originalEditorName);
+const replacementPath = readablePagePath(await resolveWikiPath(owner, blogId, replacement.view_id));
+assert.ok(!assignedPaths.includes(replacementPath), 'A new page reused a previously assigned address');
+await expectDenied(wikiPathEndpoint, json('POST', {
+  workspace: duplicateAddress.workspace_slug, page: duplicateAddress.page_slug,
+}, owner), 'A trashed page address remained open or was assigned to its replacement', { concealed: true });
+
 await appData(`${editorPath}/append-block`, appendParagraph(editorText, other));
 const saved = await appData(editorPath, json('GET', undefined, owner));
 assert.equal(saved.view.name, editorName);
@@ -442,18 +527,22 @@ const editorContentPath = `/api/workspace/v1/${blogId}/collab/${editorPage.view_
 const savedContent = await appData(editorContentPath, json('GET', undefined, owner));
 assert.ok(JSON.stringify(savedContent.collab).includes(editorText), 'The saved paragraph did not read back');
 if (process.env.WIKI_BROWSER_SMOKE === '1') {
+  const parentAddress = await resolveWikiPath(owner, blogId, blogPage.view_id);
   await recordBrowserCheck(verifyWikiInBrowser({
     origin,
     workspaceId: blogId,
     viewId: editorPage.view_id,
+    canonicalPath: canonicalEditorPath,
     documentName: editorName,
+    parent: { name: blogPage.name, viewId: blogPage.view_id, path: readablePagePath(parentAddress) },
     credentials: ownerCredentials,
-  }), 'Walkup Wiki branding, owner menu, and legacy plan links verified in Chrome');
+  }), 'Walkup Wiki branding, readable direct links, history, and legacy plan links verified in Chrome');
   await recordBrowserCheck(verifyEditorInBrowser({
     origin,
     asset,
     workspaceId: blogId,
     viewId: editorPage.view_id,
+    canonicalPath: canonicalEditorPath,
     credentials: otherCredentials,
     savedText: editorText,
     verifySaved: async (browserText) => {
@@ -481,6 +570,11 @@ assert.ok(!hasView(await folder(other, blogId), privatePage.view_id),
   'The private page appeared in another member’s folder');
 await expectDenied(privatePagePath, json('GET', undefined, other),
   'Another member could open a private page', { concealed: true });
+const privateAddress = await resolveWikiPath(owner, blogId, privatePage.view_id);
+assert.equal(privateAddress.page_id, privatePage.view_id);
+await expectDenied(wikiPathEndpoint, json('POST', {
+  workspace: privateAddress.workspace_slug, page: privateAddress.page_slug,
+}, other), 'The readable URL resolver revealed a private page to another member', { concealed: true });
 
 const privateFolder = `/api/file_storage/${blogId}/v1/blob/${privateSpace.view_id}`;
 const { file_id: privateFile } = await appData(privateFolder, {

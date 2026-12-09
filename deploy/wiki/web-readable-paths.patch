@@ -1,0 +1,263 @@
+diff --git a/src/components/app/contexts/AuthInternalContext.ts b/src/components/app/contexts/AuthInternalContext.ts
+index 58a8777..677d43b 100644
+--- a/src/components/app/contexts/AuthInternalContext.ts
++++ b/src/components/app/contexts/AuthInternalContext.ts
+@@ -11,2 +11,3 @@ export interface AuthInternalContextType {
+   currentWorkspaceId?: string;
++  viewId?: string;
+   isAuthenticated: boolean;
+diff --git a/src/components/app/hooks/useWikiPath.ts b/src/components/app/hooks/useWikiPath.ts
+new file mode 100644
+index 0000000..db251f9
+--- /dev/null
++++ b/src/components/app/hooks/useWikiPath.ts
+@@ -0,0 +1,84 @@
++import type { AxiosInstance } from 'axios';
++import { useEffect, useRef, useState } from 'react';
++import { useLocation, useNavigate } from 'react-router-dom';
++import { validate as isUuid } from 'uuid';
++
++type WikiPath = {
++  workspace_id: string;
++  workspace_slug: string;
++  page_id?: string;
++  page_slug?: string;
++};
++
++type Lookup = {
++  workspace: string;
++  page?: string;
++  result: WikiPath | 'missing' | 'error';
++};
++
++export function useWikiPath(client: AxiosInstance | null | undefined, workspace?: string, page?: string) {
++  const location = useLocation();
++  const navigate = useNavigate();
++  const [lookup, setLookup] = useState<Lookup>();
++  const lastLookup = useRef<Lookup>();
++  const [attempt, setAttempt] = useState(0);
++
++  useEffect(() => {
++    if (!client || !workspace) {
++      lastLookup.current = undefined;
++      setLookup(undefined);
++      return;
++    }
++
++    const previous = lastLookup.current?.result;
++    if (previous && typeof previous !== 'string' &&
++      previous.workspace_slug === workspace && previous.page_slug === page) {
++      return;
++    }
++
++    const request = new AbortController();
++    const finish = (result: Lookup['result']) => {
++      if (request.signal.aborted) return;
++      const resolved = { workspace, page, result };
++      lastLookup.current = resolved;
++      setLookup(resolved);
++    };
++
++    void client.post<{ code: number; data?: WikiPath }>('/api/wiki/path', { workspace, page }, {
++      signal: request.signal,
++      timeout: 10000,
++    }).then(({ data }) => {
++      if (data.code === 0 && data.data) finish(data.data);
++      else if (data.code === -2) finish('missing');
++      else finish('error');
++    }).catch(() => finish('error'));
++
++    return () => request.abort();
++  }, [attempt, client, page, workspace]);
++
++  const result = lookup?.result;
++  const resolved = result && typeof result !== 'string' ? result : undefined;
++  const sameRequest = lookup?.workspace === workspace && lookup?.page === page;
++  const sameCanonicalPath = resolved?.workspace_slug === workspace && resolved?.page_slug === page;
++  const path = sameRequest || sameCanonicalPath ? resolved : undefined;
++  const needsLookup = Boolean(workspace && (!isUuid(workspace) || (page && !isUuid(page))));
++  const status = !needsLookup || path ? 'ready' : sameRequest && typeof result === 'string' ? result : 'pending';
++
++  useEffect(() => {
++    if (!client || !path?.page_slug) return;
++    const pathname = `/app/${encodeURIComponent(path.workspace_slug)}/${encodeURIComponent(path.page_slug)}`;
++    if (pathname !== location.pathname) {
++      navigate({ pathname, search: location.search, hash: location.hash }, { replace: true });
++    }
++  }, [client, location.hash, location.pathname, location.search, navigate, path]);
++
++  return {
++    status,
++    workspaceId: path?.workspace_id || (workspace && isUuid(workspace) ? workspace : undefined),
++    viewId: path?.page_id || (page && isUuid(page) ? page : undefined),
++    retry: () => {
++      setLookup(undefined);
++      setAttempt((count) => count + 1);
++    },
++  };
++}
+diff --git a/src/components/app/hooks/useWorkspaceData.ts b/src/components/app/hooks/useWorkspaceData.ts
+index 582a00c..4eee711 100644
+--- a/src/components/app/hooks/useWorkspaceData.ts
++++ b/src/components/app/hooks/useWorkspaceData.ts
+@@ -1,5 +1,4 @@
+ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+-import { useNavigate } from 'react-router-dom';
++import { matchPath, useNavigate } from 'react-router-dom';
+ import { sortBy, uniqBy } from 'lodash-es';
+-import { validate as uuidValidate } from 'uuid';
+
+@@ -31,2 +30,3 @@ export function useWorkspaceData() {
+       if (!service) return;
++      const initialPath = window.location.pathname;
+       try {
+@@ -53,15 +53,7 @@ export function useWorkspaceData() {
+           await service.openWorkspace(workspaceId);
+-          const wId = window.location.pathname.split('/')[2];
+-          const pageId = window.location.pathname.split('/')[3];
+-          const search = window.location.search;
+-
+-          // Skip /app/trash and /app/*other-pages
+-          if (wId && !uuidValidate(wId)) {
+-            return;
+-          }
+-
+-          // Skip /app/:workspaceId/:pageId
+-          if (pageId && uuidValidate(pageId) && wId && uuidValidate(wId) && wId === workspaceId) {
+-            return;
+-          }
++          if (window.location.pathname !== initialPath) return;
++          const workspaceHome = matchPath('/app', initialPath) ||
++            (matchPath('/app/:workspace', initialPath) && !matchPath('/app/trash', initialPath));
++          if (!workspaceHome) return;
++          const { search, hash } = window.location;
+
+@@ -70,5 +62,5 @@ export function useWorkspaceData() {
+           if (lastViewId && findView(res, lastViewId)) {
+-            navigate(`/app/${workspaceId}/${lastViewId}${search}`);
++            navigate(`/app/${workspaceId}/${lastViewId}${search}${hash}`, { replace: true });
+           } else if (firstView) {
+-            navigate(`/app/${workspaceId}/${firstView.view_id}${search}`);
++            navigate(`/app/${workspaceId}/${firstView.view_id}${search}${hash}`, { replace: true });
+           }
+diff --git a/src/components/app/layers/AppAuthLayer.tsx b/src/components/app/layers/AppAuthLayer.tsx
+index 8be8a46..4ec2864 100644
+--- a/src/components/app/layers/AppAuthLayer.tsx
++++ b/src/components/app/layers/AppAuthLayer.tsx
+@@ -8,4 +8,7 @@ import { UserWorkspaceInfo } from '@/application/types';
+ import { AFConfigContext, useService } from '@/components/main/app.hooks';
++import RecordNotFound from '@/components/error/RecordNotFound';
+ import { Button } from '@/components/ui/button';
+ import { AuthInternalContext, AuthInternalContextType } from '../contexts/AuthInternalContext';
++import { useWikiPath } from '../hooks/useWikiPath';
++import { WorkspaceLoadingAnimation } from '../WorkspaceLoadingAnimation';
+
+@@ -29,7 +32,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+
+-  // Calculate current workspace ID from URL params or user info
+-  const currentWorkspaceId = useMemo(
+-    () => params.workspaceId || userWorkspaceInfo?.selectedWorkspace.id,
+-    [params.workspaceId, userWorkspaceInfo?.selectedWorkspace.id]
++  const { workspaceId, viewId, status: pathStatus, retry: retryPath } = useWikiPath(
++    isAuthenticated && attachmentState === 'ready' ? service?.getAxiosInstance() : undefined,
++    params.workspaceId,
++    params.viewId
+   );
++  const currentWorkspaceId = params.workspaceId ? workspaceId : userWorkspaceInfo?.selectedWorkspace.id;
+
+@@ -135,5 +139,6 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+     currentWorkspaceId,
++    viewId,
+     isAuthenticated: !!isAuthenticated,
+     onChangeWorkspace,
+-  }), [service, userWorkspaceInfo, currentWorkspaceId, isAuthenticated, onChangeWorkspace]);
++  }), [service, userWorkspaceInfo, currentWorkspaceId, viewId, isAuthenticated, onChangeWorkspace]);
+
+@@ -151,2 +156,13 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+
++  if (pathStatus === 'pending') return <WorkspaceLoadingAnimation />;
++  if (pathStatus === 'missing') return <RecordNotFound isViewNotFound={Boolean(params.viewId)} />;
++  if (pathStatus === 'error') {
++    return (
++      <div className="flex h-screen items-center justify-center gap-4" role="alert">
++        <p>Could not open this wiki link.</p>
++        <Button onClick={retryPath}>{t('landingPage.error.retry')}</Button>
++      </div>
++    );
++  }
++
+   return (
+diff --git a/src/components/app/layers/AppBusinessLayer.tsx b/src/components/app/layers/AppBusinessLayer.tsx
+index 1ca4a85..dae8b21 100644
+--- a/src/components/app/layers/AppBusinessLayer.tsx
++++ b/src/components/app/layers/AppBusinessLayer.tsx
+@@ -2,4 +2,2 @@ import { debounce } from 'lodash-es';
+ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+-import { useParams } from 'react-router-dom';
+-import { validate as uuidValidate } from 'uuid';
+
+@@ -25,5 +23,4 @@ interface AppBusinessLayerProps {
+ export const AppBusinessLayer: React.FC<AppBusinessLayerProps> = ({ children }) => {
+-  const { currentWorkspaceId } = useAuthInternal();
++  const { currentWorkspaceId, viewId } = useAuthInternal();
+   const { lastUpdatedCollab } = useSyncInternal();
+-  const params = useParams();
+
+@@ -34,10 +31,2 @@ export const AppBusinessLayer: React.FC<AppBusinessLayerProps> = ({ children })
+
+-  // Calculate view ID from params
+-  const viewId = useMemo(() => {
+-    const id = params.viewId;
+-
+-    if (id && !uuidValidate(id)) return;
+-    return id;
+-  }, [params.viewId]);
+-
+   // Initialize workspace data management
+diff --git a/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx b/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx
+index 64bcd2d..f4791b7 100644
+--- a/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx
++++ b/src/components/editor/components/toolbar/block-controls/ControlsMenu.tsx
+@@ -8,2 +8,3 @@ import { notify } from '@/components/_shared/notify';
+ import { Popover } from '@/components/_shared/popover';
++import { AppContext } from '@/components/app/app.hooks';
+ import Depth from '@/components/editor/components/toolbar/block-controls/Depth';
+@@ -14,3 +15,3 @@ import { Button } from '@mui/material';
+ import { PopoverProps } from '@mui/material/Popover';
+-import { useMemo } from 'react';
++import { useContext, useMemo } from 'react';
+ import { useTranslation } from 'react-i18next';
+@@ -44,2 +45,5 @@ function ControlsMenu({
+   const { selectedBlockIds } = useEditorContext();
++  const app = useContext(AppContext);
++  const viewId = app?.viewId;
++  const workspaceId = app?.currentWorkspaceId;
+   const editor = useSlateStatic() as YjsEditor;
+@@ -104,2 +108,6 @@ function ControlsMenu({
+
++          // Pasting a block link into the editor stores the page UUID as a reference.
++          if (workspaceId && viewId && url.pathname.startsWith('/app/')) {
++            url.pathname = `/app/${workspaceId}/${viewId}`;
++          }
+           url.searchParams.set('blockId', blockId);
+@@ -116,3 +124,3 @@ function ControlsMenu({
+     }[];
+-  }, [t, selectedBlockIds, editor, onlySingleBlockSelected]);
++  }, [t, selectedBlockIds, editor, onlySingleBlockSelected, viewId, workspaceId]);
+
+diff --git a/src/components/editor/plugins/withPasted.ts b/src/components/editor/plugins/withPasted.ts
+index 5c8f77f..3dd97b6 100644
+--- a/src/components/editor/plugins/withPasted.ts
++++ b/src/components/editor/plugins/withPasted.ts
+@@ -2,2 +2,3 @@ import { BasePoint, Element, Node, Text, Transforms } from 'slate';
+ import { ReactEditor } from 'slate-react';
++import { validate as uuidValidate } from 'uuid';
+ import isURL from 'validator/lib/isURL';
+@@ -47,5 +48,5 @@ export const withPasted = (editor: ReactEditor) => {
+             const blockId = url.searchParams.get('blockId');
++            const pageId = url.pathname.split('/').pop();
+
+-            if (blockId) {
+-              const pageId = url.pathname.split('/').pop();
++            if (blockId && pageId && uuidValidate(pageId)) {
+               const point = editor.selection?.anchor as BasePoint;
