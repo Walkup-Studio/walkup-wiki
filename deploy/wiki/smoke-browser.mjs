@@ -24,7 +24,7 @@ function browserDriverPort(driver) {
   });
 }
 
-async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, beforeSignIn }, run) {
+export async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, beforeSignIn }, run) {
   assert.equal(origin.protocol, 'http:');
   assert.ok(['localhost', '127.0.0.1'].includes(origin.hostname));
   const driverPath = process.env.CHROMEWEBDRIVER

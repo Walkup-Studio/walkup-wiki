@@ -1,0 +1,209 @@
+diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
+index a209e1d..9307078 100644
+--- a/src/application/services/js-services/http/http_api.ts
++++ b/src/application/services/js-services/http/http_api.ts
+@@ -1544,7 +1544,7 @@ export async function createFolderView(workspaceId: string, payload: CreateFolde
+   return Promise.reject(res?.data);
+ }
+ 
+-export async function addAppPage(workspaceId: string, parentViewId: string, { layout, name }: CreatePagePayload) {
++export async function addAppPage(workspaceId: string, parentViewId: string, { layout, name, page_data }: CreatePagePayload) {
+   const url = `/api/workspace/${workspaceId}/page-view`;
+   const response = await axiosInstance?.post<{
+     code: number;
+@@ -1556,6 +1556,7 @@ export async function addAppPage(workspaceId: string, parentViewId: string, { la
+     parent_view_id: parentViewId,
+     layout,
+     name,
++    page_data,
+   });
+ 
+   if (response?.data.code === 0) {
+diff --git a/src/application/types.ts b/src/application/types.ts
+index a319371..be4cff0 100644
+--- a/src/application/types.ts
++++ b/src/application/types.ts
+@@ -1091,6 +1091,7 @@ export interface ViewComponentProps {
+ 
+ export interface CreatePagePayload {
+   layout: ViewLayout;
++  page_data?: { walkup_template: string };
+   name?: string;
+ }
+ 
+diff --git a/src/components/app/outline/Outline.tsx b/src/components/app/outline/Outline.tsx
+index ab9a6c5..13c5ce5 100644
+--- a/src/components/app/outline/Outline.tsx
++++ b/src/components/app/outline/Outline.tsx
+@@ -62,11 +62,9 @@ export function Outline ({
+ 
+     const shouldHidden = !hovered && menuProps?.view.view_id !== view.view_id;
+ 
+-    if (shouldHidden) return null;
+-
+     return <div
+       onClick={e => e.stopPropagation()}
+-      className={'flex items-center px-2'}
++      className={`flex items-center px-2 ${shouldHidden ? '[@media(hover:hover)]:opacity-0 focus-within:!opacity-100' : ''}`}
+     >
+       <Tooltip
+         disableHoverableContent
+@@ -76,6 +74,7 @@ export function Outline ({
+           <Button
+             variant={'ghost'}
+             size={'icon-sm'}
++            aria-label={isSpace ? t('space.manage') : t('menuAppHeader.moreButtonToolTip')}
+             onClick={(e) => {
+               onClick(e, 'more');
+             }}
+@@ -95,6 +94,9 @@ export function Outline ({
+           <Button
+             variant={'ghost'}
+             size={'icon-sm'}
++            aria-label={isSpace ? t('sideBar.addAPage') : t('menuAppHeader.addPageTooltip')}
++            aria-haspopup='menu'
++            data-add-page-to={view.view_id}
+             onClick={(e) => {
+               onClick(e, 'add');
+             }}
+diff --git a/src/components/app/view-actions/AddPageActions.tsx b/src/components/app/view-actions/AddPageActions.tsx
+index 5768d6c..64d070a 100644
+--- a/src/components/app/view-actions/AddPageActions.tsx
++++ b/src/components/app/view-actions/AddPageActions.tsx
+@@ -1,11 +1,18 @@
+-import { View, ViewLayout } from '@/application/types';
+-import { DropdownMenuGroup, DropdownMenuItem } from '@/components/ui/dropdown-menu';
++import { CreatePagePayload, View, ViewLayout } from '@/application/types';
++import { DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+ import { toast } from 'sonner';
+ import { ViewIcon } from '@/components/_shared/view-icon';
+ import { useAppHandlers } from '@/components/app/app.hooks';
+-import React, { useCallback, useMemo } from 'react';
++import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
++import { ReactComponent as BackIcon } from '@/assets/icons/alt_arrow_left.svg';
++import { ReactComponent as NextIcon } from '@/assets/icons/alt_arrow_right.svg';
++import { ReactComponent as TemplateIcon } from '@/assets/icons/template.svg';
++import templates from './studio-template-index.json';
++
++const categories = [...new Set(templates.map(template => template.category))];
++
+ function AddPageActions ({ view }: {
+   view: View;
+ }) {
+@@ -16,13 +23,26 @@ function AddPageActions ({ view }: {
+     toView,
+   } = useAppHandlers();
+ 
+-  const handleAddPage = useCallback(async (layout: ViewLayout, name?: string) => {
++  // null is the normal add menu; an empty string is the category list.
++  const [category, setCategory] = useState<string | null>(null);
++  const menuHeading = useRef<HTMLDivElement>(null);
++  const templateEntry = useRef<HTMLDivElement>(null);
++  const browsing = useRef(false);
++  useLayoutEffect(() => {
++    if (browsing.current) (menuHeading.current ?? templateEntry.current)?.focus();
++  }, [category]);
++
++  function browse(event: Event, next: string | null) {
++    event.preventDefault();
++    browsing.current = true;
++    setCategory(next);
++  }
++
++  const handleAddPage = useCallback(async (layout: ViewLayout, name?: string, page_data?: CreatePagePayload['page_data']) => {
+     if (!addPage) return;
+-    toast.loading(
+-      t('document.creating'),
+-    );
++    const loadingToast = toast.loading(t('document.creating'));
+     try {
+-      const viewId = await addPage(view.view_id, { layout, name });
++      const viewId = await addPage(view.view_id, { layout, name, page_data });
+ 
+       if (layout === ViewLayout.Document) {
+         void openPageModal?.(viewId);
+@@ -31,10 +51,11 @@ function AddPageActions ({ view }: {
+         void toView(viewId);
+       }
+ 
+-      toast.dismiss();
+       // eslint-disable-next-line
+     } catch (e: any) {
+-      toast.error(e.message);
++      toast.error(e?.message || 'Could not create the page.');
++    } finally {
++      toast.dismiss(loadingToast);
+     }
+   }, [addPage, openPageModal, t, toView, view.view_id]);
+ 
+@@ -87,6 +108,43 @@ function AddPageActions ({ view }: {
+     // },
+   ], [handleAddPage, t]);
+ 
++  if (category !== null) {
++    return (
++      <DropdownMenuGroup className='w-[min(20rem,calc(100vw-3rem))]'>
++        <DropdownMenuItem ref={menuHeading} onSelect={event => browse(event, category ? '' : null)}>
++          <BackIcon />
++          {category ? 'Studio templates' : 'Add page'}
++        </DropdownMenuItem>
++        <DropdownMenuSeparator />
++        <DropdownMenuLabel>{category || 'Studio templates'}</DropdownMenuLabel>
++        {category ? templates.filter(template => template.category === category).map(template => {
++          const layout = template.layout === 'grid' ? ViewLayout.Grid : ViewLayout.Document;
++
++          return (
++            <DropdownMenuItem
++              key={template.id}
++              data-studio-template={template.id}
++              textValue={template.title}
++              className='items-start py-2'
++              onSelect={() => void handleAddPage(layout, template.title, { walkup_template: template.id })}
++            >
++              <ViewIcon layout={layout} size='small' />
++              <span className='min-w-0 whitespace-normal'>
++                <span className='block font-medium'>{template.title}</span>
++                <span className='block text-xs text-text-secondary'>{template.description}</span>
++              </span>
++            </DropdownMenuItem>
++          );
++        }) : categories.map(name => (
++          <DropdownMenuItem key={name} data-studio-category={name} onSelect={event => browse(event, name)}>
++            {name}
++            <NextIcon className='ml-auto text-icon-tertiary' />
++          </DropdownMenuItem>
++        ))}
++      </DropdownMenuGroup>
++    );
++  }
++
+   return (
+     <DropdownMenuGroup>
+       {actions.map(action => (
+@@ -101,6 +159,12 @@ function AddPageActions ({ view }: {
+           {action.label}
+         </DropdownMenuItem>
+       ))}
++      <DropdownMenuSeparator />
++      <DropdownMenuItem ref={templateEntry} onSelect={event => browse(event, '')}>
++        <TemplateIcon />
++        Studio templates
++        <NextIcon className='ml-auto text-icon-tertiary' />
++      </DropdownMenuItem>
+     </DropdownMenuGroup>
+   );
+ }
+diff --git a/src/components/app/view-actions/ViewActionsPopover.tsx b/src/components/app/view-actions/ViewActionsPopover.tsx
+index 3d47518..5694683 100644
+--- a/src/components/app/view-actions/ViewActionsPopover.tsx
++++ b/src/components/app/view-actions/ViewActionsPopover.tsx
+@@ -56,6 +56,7 @@ function ViewActionsPopover ({
+       </DropdownMenuTrigger>
+       <DropdownMenuContent
+         align={'start'}
++        style={{ maxHeight: 'var(--radix-dropdown-menu-content-available-height)' }}
+         onCloseAutoFocus={e => {
+           e.preventDefault();
+         }}
