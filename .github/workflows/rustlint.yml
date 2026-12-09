@@ -44,12 +44,14 @@ env:
   SQLX_FEATURES: "rustls,postgres"
   SQLX_OFFLINE: true
   RUST_TOOLCHAIN: "1.86.0"
+  # RocksDB 8 requires an explicit include for newer C++ compilers.
+  CXXFLAGS: "-include cstdint"
 
 jobs:
   test:
     if: ${{ github.event_name != 'pull_request' || ! github.event.pull_request.draft }}
     name: fmt & clippy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v3
