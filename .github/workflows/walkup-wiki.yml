@@ -135,7 +135,7 @@ jobs:
         id: start_stack
         run: bash deploy/wiki/ci-start-stack.sh docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml
 
-      - name: Test a public Notion export
+      - name: Test the starter workspace and public Notion exports
         run: WIKI_BROWSER_SMOKE=1 node deploy/wiki/smoke.mjs
 
       - name: Verify the Kit Google-only gateway

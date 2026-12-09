@@ -41,9 +41,8 @@ pub enum TemplateObjectId {
   Document(String),
   DatabaseRow(String),
   Database {
-    object_id: String,
-    // It's used to reference the database id from the object_id
     database_id: String,
+    linked_view_ids: Vec<String>,
   },
 }
 

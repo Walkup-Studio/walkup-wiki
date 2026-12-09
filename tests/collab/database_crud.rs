@@ -89,7 +89,10 @@ async fn database_row_upsert() {
       HashMap::from([
         (String::from("Description"), json!("description_1")),
         (String::from("Status"), json!("To Do")),
-        (String::from("Multiselect"), json!(["social", "news"])),
+        (
+          String::from("Multiselect"),
+          json!(["Communication", "Updates"]),
+        ),
       ]),
       Some("".to_string()),
     )
@@ -104,8 +107,8 @@ async fn database_row_upsert() {
       .unwrap()[0];
     assert_eq!(row_detail.cells["Description"], "description_1");
     assert_eq!(row_detail.cells["Status"], "To Do");
-    assert_eq!(row_detail.cells["Multiselect"][0], "social");
-    assert_eq!(row_detail.cells["Multiselect"][1], "news");
+    assert_eq!(row_detail.cells["Multiselect"][0], "Communication");
+    assert_eq!(row_detail.cells["Multiselect"][1], "Updates");
     assert!(!row_detail.has_doc);
   }
 
@@ -120,7 +123,10 @@ async fn database_row_upsert() {
         HashMap::from([
           (String::from("Description"), json!("description_2")),
           (String::from("Status"), json!("Doing")),
-          (String::from("Multiselect"), json!(["fast", "self-host"])),
+          (
+            String::from("Multiselect"),
+            json!(["Organization", "Review"]),
+          ),
         ]),
         Some("This is a document of a database row".to_string()),
       )
@@ -136,8 +142,8 @@ async fn database_row_upsert() {
       .unwrap()[0];
     assert_eq!(row_detail.cells["Description"], "description_2");
     assert_eq!(row_detail.cells["Status"], "Doing");
-    assert_eq!(row_detail.cells["Multiselect"][0], "fast");
-    assert_eq!(row_detail.cells["Multiselect"][1], "self-host");
+    assert_eq!(row_detail.cells["Multiselect"][0], "Organization");
+    assert_eq!(row_detail.cells["Multiselect"][1], "Review");
     assert!(row_detail.has_doc);
     assert_eq!(
       row_detail.doc,
@@ -216,7 +222,10 @@ async fn database_fields_crud() {
         HashMap::from([
           (String::from("Description"), json!(my_description)),
           (String::from("Status"), json!(my_status)),
-          (String::from("Multiselect"), json!(["social", "news"])),
+          (
+            String::from("Multiselect"),
+            json!(["Communication", "Updates"]),
+          ),
           (my_num_field_id, json!(123)),
           (my_datetime_field_id, json!(1733210221)),
           (my_url_field_id, json!("https://appflowy.io")),
@@ -244,8 +253,8 @@ async fn database_fields_crud() {
 
     assert_eq!(new_row_detail.cells["Description"], my_description);
     assert_eq!(new_row_detail.cells["Status"], my_status);
-    assert_eq!(new_row_detail.cells["Multiselect"][0], "social");
-    assert_eq!(new_row_detail.cells["Multiselect"][1], "news");
+    assert_eq!(new_row_detail.cells["Multiselect"][0], "Communication");
+    assert_eq!(new_row_detail.cells["Multiselect"][1], "Updates");
     assert_eq!(new_row_detail.cells["MyNumberColumn"], "123");
     assert_eq!(
       new_row_detail.cells["MyDateTimeColumn"],
@@ -297,7 +306,10 @@ async fn database_fields_unsupported_field_type() {
         HashMap::from([
           (String::from("Description"), json!(my_description)),
           (String::from("Status"), json!(my_status)),
-          (String::from("Multiselect"), json!(["social", "news"])),
+          (
+            String::from("Multiselect"),
+            json!(["Communication", "Updates"]),
+          ),
           (my_rel_field_id, json!("relation_data")),
         ]),
         None,

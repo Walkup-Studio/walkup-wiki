@@ -1,12 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use client_api_test::generate_unique_registered_user_client;
 use collab_entity::CollabType;
 use database_entity::dto::QueryCollabParams;
 use serde_json::json;
-use shared_entity::dto::workspace_dto::AFDatabaseField;
-use shared_entity::dto::workspace_dto::CreateWorkspaceParam;
-use shared_entity::dto::workspace_dto::PatchWorkspaceParam;
+use shared_entity::dto::workspace_dto::{
+  AFDatabaseField, CreateWorkspaceParam, PatchWorkspaceParam, ViewLayout,
+};
 
 #[tokio::test]
 async fn workspace_list_database() {
@@ -17,14 +17,28 @@ async fn workspace_list_database() {
     let dbs = c.list_databases(&workspace_id).await.unwrap();
     assert_eq!(dbs.len(), 1, "{:?}", dbs);
     let todos_db = &dbs[0];
-    assert_eq!(todos_db.views.len(), 1);
-    assert_eq!(todos_db.views[0].name, "To-dos");
-    {
-      let db_row_ids = c
-        .list_database_row_ids(&workspace_id, &todos_db.id)
+    assert_eq!(todos_db.views.len(), 2);
+    let board = todos_db.views.iter().find(|v| v.name == "To-dos").unwrap();
+    let grid = todos_db.views.iter().find(|v| v.name == "Grid").unwrap();
+    assert_eq!(board.layout, ViewLayout::Board);
+    assert_eq!(grid.layout, ViewLayout::Grid);
+    assert_ne!(board.view_id, grid.view_id);
+
+    let row_ids: HashSet<_> = c
+      .list_database_row_ids(&workspace_id, &todos_db.id)
+      .await
+      .unwrap()
+      .into_iter()
+      .map(|row| row.id)
+      .collect();
+    assert_eq!(row_ids.len(), 5);
+    for view in [board, grid] {
+      let page = c
+        .get_workspace_page_view(workspace_id, &view.view_id.parse().unwrap())
         .await
         .unwrap();
-      assert_eq!(db_row_ids.len(), 5, "{:?}", db_row_ids);
+      let view_row_ids: HashSet<_> = page.data.row_data.keys().map(ToString::to_string).collect();
+      assert_eq!(view_row_ids, row_ids);
     }
     {
       let mut db_fields = c
@@ -46,16 +60,16 @@ async fn workspace_list_database() {
               json!({
                 "disable_color": false,
                 "options": [
-                  {"color": "Purple", "id": "4PDn", "name": "get things done"},
-                  {"color": "Blue", "id": "Bpyg", "name": "self-host"},
-                  {"color": "Aqua", "id": "GOQj", "name": "open source"},
-                  {"color": "Green", "id": "BD-T", "name": "looks great"},
-                  {"color": "Lime", "id": "6UxM", "name": "fast"},
-                  {"color": "Yellow", "id": "g2Uq", "name": "Claude 3"},
-                  {"color": "Orange", "id": "Tt-J", "name": "GPT-4o"},
-                  {"color": "LightPink", "id": "5QDY", "name": "Q&A"},
-                  {"color": "Pink", "id": "XYUx", "name": "news"},
-                  {"color": "Purple", "id": "hoZx", "name": "social"},
+                  {"color": "Purple", "id": "4PDn", "name": "Projects"},
+                  {"color": "Blue", "id": "Bpyg", "name": "Review"},
+                  {"color": "Aqua", "id": "GOQj", "name": "Notes"},
+                  {"color": "Green", "id": "BD-T", "name": "Reference"},
+                  {"color": "Lime", "id": "6UxM", "name": "Organization"},
+                  {"color": "Yellow", "id": "g2Uq", "name": "Writing"},
+                  {"color": "Orange", "id": "Tt-J", "name": "Preparation"},
+                  {"color": "LightPink", "id": "5QDY", "name": "Meetings"},
+                  {"color": "Pink", "id": "XYUx", "name": "Updates"},
+                  {"color": "Purple", "id": "hoZx", "name": "Communication"},
                 ],
               }),
             );
