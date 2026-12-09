@@ -31,6 +31,34 @@ index a319371..be4cff0 100644
    name?: string;
  }
  
+diff --git a/src/components/app/layers/AppBusinessLayer.tsx b/src/components/app/layers/AppBusinessLayer.tsx
+index 1ca4a85..ac42d99 100644
+--- a/src/components/app/layers/AppBusinessLayer.tsx
++++ b/src/components/app/layers/AppBusinessLayer.tsx
+@@ -114,8 +114,8 @@ export const AppBusinessLayer: React.FC<AppBusinessLayerProps> = ({ children })
+ 
+   // Load view metadata
+   const loadViewMeta = useCallback(
+-    async (viewId: string, callback?: (meta: View) => void) => {
+-      const view = findView(outline || [], viewId);
++    async (viewId: string, callback?: (meta: View) => void, views = outline) => {
++      const view = findView(views || [], viewId);
+       const deletedView = trashList?.find((v) => v.view_id === viewId);
+ 
+       if (deletedView) {
+@@ -186,9 +186,10 @@ export const AppBusinessLayer: React.FC<AppBusinessLayerProps> = ({ children })
+   // Enhanced toView that uses loadViewMeta
+   const enhancedToView = useCallback(
+     async (viewId: string, blockId?: string, keepSearch?: boolean) => {
+-      return toView(viewId, blockId, keepSearch, loadViewMeta);
++      // A pending create can refresh the outline after this navigation handler was captured.
++      return toView(viewId, blockId, keepSearch, id => loadViewMeta(id, undefined, stableOutlineRef.current));
+     },
+-    [toView, loadViewMeta]
++    [toView, loadViewMeta, stableOutlineRef]
+   );
+ 
+   // Enhanced loadView with outline context
 diff --git a/src/components/app/outline/Outline.tsx b/src/components/app/outline/Outline.tsx
 index ab9a6c5..13c5ce5 100644
 --- a/src/components/app/outline/Outline.tsx
@@ -67,7 +95,7 @@ index ab9a6c5..13c5ce5 100644
                onClick(e, 'add');
              }}
 diff --git a/src/components/app/view-actions/AddPageActions.tsx b/src/components/app/view-actions/AddPageActions.tsx
-index 5768d6c..64d070a 100644
+index 5768d6c..ef8628a 100644
 --- a/src/components/app/view-actions/AddPageActions.tsx
 +++ b/src/components/app/view-actions/AddPageActions.tsx
 @@ -1,11 +1,18 @@
@@ -92,7 +120,7 @@ index 5768d6c..64d070a 100644
  function AddPageActions ({ view }: {
    view: View;
  }) {
-@@ -16,13 +23,26 @@ function AddPageActions ({ view }: {
+@@ -16,25 +23,39 @@ function AddPageActions ({ view }: {
      toView,
    } = useAppHandlers();
  
@@ -124,8 +152,10 @@ index 5768d6c..64d070a 100644
  
        if (layout === ViewLayout.Document) {
          void openPageModal?.(viewId);
-@@ -31,10 +51,11 @@ function AddPageActions ({ view }: {
-         void toView(viewId);
+ 
+       } else {
+-        void toView(viewId);
++        await toView(viewId);
        }
  
 -      toast.dismiss();

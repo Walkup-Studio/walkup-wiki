@@ -88,7 +88,9 @@ export async function verifyStudioTemplatesInBrowser({ parentId, read, ...browse
             edited.add('document');
           }
         } else {
-          await find('[data-testid="database-new-row"]');
+          const expectedPath = viewUrl(view.view_id).pathname;
+          await eventually(async () => new URL(await session('GET', '/url')).pathname === expectedPath,
+            'The picker did not navigate to the created grid');
           const database = (await read(`${root}/database`))
             .find((db) => db.views.some((entry) => entry.view_id === view.view_id));
           assert.ok(database, 'The grid has no registered database');
@@ -115,6 +117,7 @@ export async function verifyStudioTemplatesInBrowser({ parentId, read, ...browse
             assert.ok(saved, `Missing sample row: ${expected[0]}`);
             assert.deepEqual(template.fields.map((field) => String(saved.cells[field.name])), expected);
           }
+          await find('[data-testid="database-new-row"]');
           const first = details.find((row) => row.cells[primary.name] === template.rows[0][0]);
           await expectText(`[data-row-id="${first.id}"]`, template.rows[0][0]);
 
