@@ -675,3 +675,36 @@ async fn authored_file_label_remains_next_to_its_original_download_filename() {
     );
   }
 }
+
+#[test]
+fn csv_media_root_fallback_uses_exact_members_and_prefers_source_relative_assets() {
+  let temp = tempdir().unwrap();
+  let root = temp.path().canonicalize().unwrap();
+  let directory = root.join("My table");
+  fs::create_dir_all(directory.join("My table")).unwrap();
+  let direct = directory.join("My table").join("photo.png");
+  let fallback = directory.join("photo.png");
+  let only_root = directory.join("cover.png");
+  for file in [&direct, &fallback, &only_root] {
+    fs::write(file, b"fixture").unwrap();
+  }
+  let links = ExportLinks::new(
+    root.clone(),
+    HashMap::new(),
+    HashSet::from([direct.clone(), fallback, only_root.clone()]),
+  )
+  .unwrap()
+  .require_local_targets(true);
+  let source = directory.join("Rows.csv");
+  assert_eq!(
+    links.csv_assets(&source, "My%20table/photo.png, My%20table/cover.png"),
+    Some(vec![&direct, &only_root])
+  );
+  assert!(
+    links
+      .csv_assets(&source, "../../My%20table/cover.png")
+      .is_none()
+  );
+  assert!(links.csv_assets(&source, "/My%20table/cover.png").is_none());
+  assert!(links.csv_assets(&source, "unrelated/cover.png").is_none());
+}

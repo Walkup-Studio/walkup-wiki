@@ -203,6 +203,37 @@ async fn legacy_public_fixtures_keep_database_hierarchy_and_rows() {
     );
     if db_count > 0 {
       assert_eq!(imported_names(&items), vec!["Projects", "Tasks"]);
+      let projects = items.iter().find(|item| item.name == "Projects").unwrap();
+      let crate::imported_collab::ImportType::Database { database_id, .. } = &projects.import_type
+      else {
+        panic!()
+      };
+      let media = projects
+        .resources
+        .iter()
+        .find(|resource| resource.object_id == *database_id)
+        .unwrap();
+      let file = media
+        .files
+        .iter()
+        .find(|path| path.ends_with("/appflowy_2x.png"))
+        .expect("Projects must own its exported media file");
+      assert_eq!(
+        crate::util::FileId::from_path(&PathBuf::from(file))
+          .await
+          .unwrap(),
+        "c9Ju1jv95fPw6irxJACDKPDox_-hfd-3_blIEapMaZc=.png"
+      );
+      let media_url =
+        format!("/v1/blob/{database_id}/c9Ju1jv95fPw6irxJACDKPDox_-hfd-3_blIEapMaZc=.png");
+      assert!(projects.imported_collabs.iter().any(|record| {
+        record.collab_type == collab_entity::CollabType::DatabaseRow
+          && record
+            .encoded_collab
+            .doc_state
+            .windows(media_url.len())
+            .any(|s| s == media_url.as_bytes())
+      }));
     }
   }
 }

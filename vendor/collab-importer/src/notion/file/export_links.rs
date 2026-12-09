@@ -221,8 +221,32 @@ impl ExportLinks {
     Destination::Missing
   }
 
+  fn csv_asset(&self, source: &Path, value: &str) -> Option<&PathBuf> {
+    match self.resolve(source, value) {
+      Destination::Asset(path) => return Some(path),
+      Destination::Missing => {},
+      _ => return None,
+    }
+    // Older Notion exports write some CSV file cells relative to the export
+    // root. Prefer the ordinary source-relative match, then require an exact
+    // in-archive path with no parent traversal or absolute components.
+    let decoded = percent_decode_str(split_url(value.trim()))
+      .decode_utf8()
+      .ok()?;
+    let path = Path::new(decoded.as_ref());
+    if decoded.contains(['\\', '\0'])
+      || path.components().count() < 2
+      || !path
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)))
+    {
+      return None;
+    }
+    self.assets.get(&self.root.join(path))
+  }
+
   pub(super) fn csv_assets<'a>(&'a self, source: &Path, cell: &str) -> Option<Vec<&'a PathBuf>> {
-    if let Destination::Asset(path) = self.resolve(source, cell) {
+    if let Some(path) = self.csv_asset(source, cell) {
       return Some(vec![path]);
     }
     if !cell.contains(',') {
@@ -230,10 +254,7 @@ impl ExportLinks {
     }
     cell
       .split(',')
-      .map(|s| match self.resolve(source, s.trim()) {
-        Destination::Asset(path) => Some(path),
-        _ => None,
-      })
+      .map(|s| self.csv_asset(source, s.trim()))
       .collect()
   }
 
@@ -249,7 +270,7 @@ impl ExportLinks {
     let parts: Vec<_> = cell.split(", ").collect();
     let file_list = parts
       .iter()
-      .any(|piece| matches!(self.resolve(source, piece), Destination::Asset(_)));
+      .any(|piece| self.csv_asset(source, piece).is_some());
     for piece in parts {
       let markdown = piece
         .strip_prefix('[')
@@ -261,6 +282,9 @@ impl ExportLinks {
         .and_then(|s| s.rsplit_once(" ("))
         .map(|(_, path)| path);
       let path = markdown.or(named).unwrap_or(piece).trim();
+      if self.csv_asset(source, path).is_some() {
+        continue;
+      }
       let decoded = percent_decode_str(split_url(path)).decode_utf8_lossy();
       let relative = Path::new(decoded.as_ref());
       let extension = relative.extension().and_then(|s| s.to_str());
