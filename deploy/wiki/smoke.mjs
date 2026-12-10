@@ -191,7 +191,7 @@ async function verifyModernNotionImport(owner, other, credentials) {
   const view = db.views.find((item) => item.name === 'Reviews');
   const rowPath = `${api}/${db.id}/row`;
   const rows = await get(rowPath);
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 141, 'The browser fixture must include both bookmarked rows and their siblings');
   const details = await get(`${rowPath}/detail?${new URLSearchParams({ ids: rows.map((row) => row.id).join(',') })}`);
   const reviewsPage = await get(`/api/workspace/${id}/page-view/${view.view_id}`);
   const collabPath = (objectId) => `/api/workspace/v1/${id}/collab/${objectId}`;

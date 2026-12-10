@@ -371,7 +371,7 @@ async function findVisibleText(session, selector, expected, message) {
   assert.fail(message);
 }
 
-async function verifyOpenedRowAndDownload({ session, find, downloads, record }) {
+async function verifyOpenedRow({ session, find, record }) {
   const selector = `#editor-${record.documentId}[contenteditable="true"]`;
   const editor = await find(selector);
   let body;
@@ -382,7 +382,11 @@ async function verifyOpenedRowAndDownload({ session, find, downloads, record }) 
   }
   assert.ok(body.includes(record.body), 'The opened row did not render its source Markdown');
   assert.ok(!body.includes(record.otherBody), 'The opened row mixed two duplicate-title pages');
+  return selector;
+}
 
+async function verifyOpenedRowAndDownload({ session, find, downloads, record }) {
+  const selector = await verifyOpenedRow({ session, find, record });
   const file = `${selector} [data-block-type="file"]`;
   const element = await find(file);
   assert.ok((await session('GET', `${element}/text`)).includes(record.filename),
@@ -417,6 +421,13 @@ export async function verifyImportedRowInBrowser({
   try {
     await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
       await expectBrowserUrl(session, documentUrl, 'The imported Index UUID bookmark did not become its readable URL');
+      const firstUrl = new URL(canonicalDatabasePath, browser.origin);
+      firstUrl.searchParams.set('r', first.rowId);
+      // This browser has never opened the table. The row must hydrate without a prior grid visit.
+      await session('POST', '/url', { url: firstUrl.href });
+      await verifyOpenedRow({ session, find, record: first });
+      await expectBrowserUrl(session, firstUrl, 'The cold bookmark lost its readable page or row ID');
+      await session('POST', '/url', { url: documentUrl.href });
       const sections = '.folder-views button[aria-expanded]';
       const sourceSection = await findVisibleText(session, sections, 'Source records',
         'The imported sidebar did not show the configured source section');
@@ -453,8 +464,6 @@ export async function verifyImportedRowInBrowser({
       const firstLink = await find(
         `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="First record"]`, 'xpath',
       );
-      const firstUrl = new URL(canonicalDatabasePath, browser.origin);
-      firstUrl.searchParams.set('r', first.rowId);
       await followBrowserLink(session, firstLink, firstUrl, 'The first source link opened a different row');
       await session('POST', '/refresh', {});
       await verifyOpenedRowAndDownload({ session, find, downloads, record: first });

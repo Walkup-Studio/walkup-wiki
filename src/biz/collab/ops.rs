@@ -19,7 +19,6 @@ use collab_database::rows::RowId;
 use collab_database::rows::RowMetaKey;
 use collab_database::views::OrderObjectPosition;
 use collab_database::workspace_database::WorkspaceDatabase;
-use collab_database::workspace_database::WorkspaceDatabaseBody;
 use collab_document::document::Document;
 use collab_entity::CollabType;
 use collab_entity::EncodedCollab;
@@ -34,6 +33,7 @@ use database::collab::{CollabStore, GetCollabOrigin};
 use database::publish::select_published_view_ids_for_workspace;
 use database::publish::select_published_view_ids_with_publish_info_for_workspace;
 use database::publish::select_workspace_id_for_publish_namespace;
+use database::workspace::select_workspace_member;
 use database_entity::dto::CollabParams;
 use database_entity::dto::QueryCollab;
 use database_entity::dto::QueryCollabResult;
@@ -82,6 +82,7 @@ use shared_entity::dto::workspace_dto::{FolderView, PublishedView};
 use sqlx::types::Uuid;
 use std::collections::HashSet;
 use std::sync::Arc;
+use wiki_collaborate::collab::cache::ObjectParents;
 use wiki_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
 use yrs::block::ClientID;
 
@@ -342,33 +343,17 @@ pub async fn get_published_view(
 }
 
 pub async fn list_database(
-  pg_pool: &PgPool,
-  collab_instance_cache: &impl WorkspaceCollabInstanceCache,
-  collab_storage: &Arc<dyn CollabStore>,
+  state: &AppState,
   uid: i64,
   workspace_id: Uuid,
 ) -> Result<Vec<AFDatabase>, AppError> {
-  let ws_db_oid = select_workspace_database_oid(pg_pool, &workspace_id).await?;
-
-  let mut ws_body_collab = get_latest_collab(
-    collab_storage,
-    GetCollabOrigin::Server,
-    workspace_id,
-    ws_db_oid,
-    CollabType::WorkspaceDatabase,
-    default_client_id(),
-  )
-  .await?;
-
-  let ws_body = WorkspaceDatabaseBody::open(&mut ws_body_collab).map_err(|e| {
-    AppError::Internal(anyhow::anyhow!(
-      "Failed to open workspace database body: {:?}",
-      e
-    ))
-  })?;
-  let db_metas = ws_body.get_all_meta(&ws_body_collab.transact());
-
-  let folder = collab_instance_cache.get_folder(workspace_id).await?;
+  let member = select_workspace_member(&state.pg_pool, uid, &workspace_id)
+    .await?
+    .ok_or(AppError::NotEnoughPermissions)?;
+  let folder = state.ws_server.get_folder(workspace_id).await?;
+  let mut parents =
+    ObjectParents::new(&state.collab_cache, &folder, workspace_id, uid, &member.role);
+  let db_metas = parents.visible_database_metas().await?;
   let trash = folder
     .get_all_trash_sections(uid)
     .into_iter()
@@ -391,6 +376,13 @@ pub async fn list_database(
     }
   }
 
+  // Directory reads can span many databases. Honor a membership change before returning names.
+  let current_role = select_workspace_member(&state.pg_pool, uid, &workspace_id)
+    .await?
+    .map(|member| member.role);
+  if current_role != Some(member.role) {
+    return Err(AppError::NotEnoughPermissions);
+  }
   Ok(af_databases)
 }
 
