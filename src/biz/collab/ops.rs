@@ -346,14 +346,21 @@ pub async fn list_database(
   state: &AppState,
   uid: i64,
   workspace_id: Uuid,
+  view_id: Option<Uuid>,
 ) -> Result<Vec<AFDatabase>, AppError> {
   let member = select_workspace_member(&state.pg_pool, uid, &workspace_id)
     .await?
     .ok_or(AppError::NotEnoughPermissions)?;
   let folder = state.ws_server.get_folder(workspace_id).await?;
-  let mut parents =
-    ObjectParents::new(&state.collab_cache, &folder, workspace_id, uid, &member.role);
-  let db_metas = parents.visible_database_metas().await?;
+  let mut parents = ObjectParents::new(
+    &state.collab_cache,
+    &folder,
+    workspace_id,
+    uid,
+    &member.role,
+  );
+  let view_id = view_id.map(|id| id.to_string());
+  let db_metas = parents.visible_database_metas(view_id.as_deref()).await?;
   let trash = folder
     .get_all_trash_sections(uid)
     .into_iter()
@@ -365,6 +372,12 @@ pub async fn list_database(
     let id = db_meta.database_id;
     let mut views: Vec<FolderViewMinimal> = Vec::new();
     for linked_view_id in db_meta.linked_views {
+      if view_id
+        .as_ref()
+        .is_some_and(|target| target != &linked_view_id)
+      {
+        continue;
+      }
       if !trash.contains(&linked_view_id) {
         if let Some(folder_view) = folder.get_view(&linked_view_id, uid) {
           views.push(to_dto_folder_view_miminal(&folder_view));

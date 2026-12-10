@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyImportedRowInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
+import { verifyStudioTemplatesInBrowser } from './smoke-studio-templates.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
@@ -72,6 +73,10 @@ function resolveWikiPath(token, workspace, page) {
   return appData(wikiPathEndpoint, json('POST', { workspace, page }, token));
 }
 
+function databaseByView(databasePath, viewId) {
+  return `${databasePath}?${new URLSearchParams({ view_id: viewId })}`;
+}
+
 function readablePagePath({ workspace_slug: workspace, page_slug: page }) {
   assert.match(workspace, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
   assert.match(page, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -119,6 +124,9 @@ async function verifyStarterToDos(token) {
   const expectedIds = rows.map((row) => row.id).sort();
   assert.equal(expectedIds.length, 5, 'The starter database must have five rows');
   for (const view of [board, grid]) {
+    const selected = await get(databaseByView(`${path}/database`, view.view_id));
+    assert.deepEqual(selected, [{ id: todos.id, views: [view] }],
+      `The ${view.name} lookup must return its physical To-dos database and only the requested alias`);
     const page = await get(`${path}/page-view/${view.view_id}`);
     assert.equal(page.view.view_id, view.view_id);
     assert.deepEqual(Object.keys(page.data.row_data).sort(), expectedIds,
@@ -303,7 +311,7 @@ async function verifyModernNotionImport(owner, other, credentials) {
     }), 'A signed-out user could resolve the projected sidebar’s Reviews address');
 
     await recordBrowserCheck(verifyImportedRowInBrowser({
-      origin, credentials, workspaceId: id, viewId: index.view_id,
+      origin, credentials, workspaceId: id, viewId: index.view_id, databaseViewId: view.view_id,
       canonicalPath, canonicalDatabasePath,
       first: {
         rowId: first.id, documentId: rowDocumentId(first.id),
@@ -322,6 +330,48 @@ async function verifyModernNotionImport(owner, other, credentials) {
 
 async function folder(token, workspaceId) {
   return appData(`/api/workspace/${workspaceId}/folder?depth=4`, json('GET', undefined, token));
+}
+
+async function createPrivateSpace(owner, workspaceId, name) {
+  return appData(`/api/workspace/${workspaceId}/space`, json('POST', {
+    name, space_permission: 1, space_icon: 'space_icon_1', space_icon_color: '0xFFA34AFD',
+  }, owner));
+}
+
+async function verifyRestrictedProjectAlias(owner, member, workspaceId, projects, projectView, tasks, taskView) {
+  const workspace = `/api/workspace/${workspaceId}`;
+  const directory = `${workspace}/database`;
+  const get = (path, token) => appData(path, json('GET', undefined, token));
+  const aliasName = 'Projects permission fixture';
+  await appData(`${workspace}/page-view/${projectView.view_id}/database-view`,
+    json('POST', { name: aliasName, layout: 1 }, owner));
+  const catalog = await get(directory, owner);
+  const alias = catalog.find((db) => db.id === projects.id)?.views.find((view) => view.name === aliasName);
+  assert.ok(alias, 'The disposable linked Grid was not registered on Projects');
+  assert.notEqual(alias.view_id, projectView.view_id);
+  const gridPath = databaseByView(directory, projectView.view_id);
+  const aliasPath = databaseByView(directory, alias.view_id);
+  const pagePath = `${workspace}/page-view/${alias.view_id}`;
+  const access = (view) => [{ id: projects.id, views: [view] }];
+  assert.deepEqual(await get(aliasPath, member), access(alias));
+
+  const privateSpace = await createPrivateSpace(owner, workspaceId, 'Private Projects fixture');
+  const moveAlias = (parent) => appData(`${pagePath}/move`, json('POST', { new_parent_view_id: parent }, owner));
+  await moveAlias(privateSpace.view_id);
+  assert.deepEqual(await get(aliasPath, owner), access(alias));
+  assert.deepEqual(await get(gridPath, member), [], 'The public alias revealed a database with a private linked view');
+  assert.deepEqual(await get(aliasPath, member), [], 'The private alias revealed its database to another member');
+  const memberCatalog = await get(directory, member);
+  assert.ok(!memberCatalog.some((db) => db.id === projects.id), 'The full directory exposed a mixed-visibility database');
+  assert.deepEqual(await get(databaseByView(directory, taskView.view_id), member), [{ id: tasks.id, views: [taskView] }],
+    'Hiding Projects also hid the unrelated shared Tasks database');
+
+  await appData(`${pagePath}/move-to-trash`, json('POST', undefined, owner));
+  assert.deepEqual(await get(aliasPath, owner), [], 'The directory returned a trashed alias');
+  assert.deepEqual(await get(gridPath, owner), [], 'A visible alias exposed a database with a trashed linked view');
+  await appData(`${pagePath}/restore-from-trash`, json('POST', undefined, owner));
+  await moveAlias(projectView.view_id);
+  assert.deepEqual(await get(gridPath, member), access(projectView), 'Restoring both shared aliases did not restore member access');
 }
 
 async function inviteMember(owner, member, email, workspaceId) {
@@ -397,6 +447,19 @@ assert.match(shell.headers.get('content-type') ?? '', /text\/html/);
 const ownerCredentials = userCredentials();
 const owner = await newUser(ownerCredentials);
 const ownerToDos = await verifyStarterToDos(owner);
+if (process.env.WIKI_BROWSER_SMOKE === '1') {
+  const starterWorkspace = ownerToDos.workspace_id;
+  const resolveViewPath = async (id) => readablePagePath(await resolveWikiPath(owner, starterWorkspace, id));
+  const space = await appData(`/api/workspace/${starterWorkspace}/space`, json('POST', {
+    name: 'Template workshop', space_permission: 0, space_icon: 'space_icon_1', space_icon_color: '0xFFA34AFD',
+  }, owner));
+  const anchor = await createDocument(owner, starterWorkspace, space.view_id, 'Template workshop notes');
+  await recordBrowserCheck(verifyStudioTemplatesInBrowser({
+    origin, credentials: ownerCredentials, workspaceId: starterWorkspace, viewId: anchor.view_id,
+    parentId: space.view_id, canonicalPath: await resolveViewPath(anchor.view_id), resolveViewPath,
+    read: (path) => appData(path, json('GET', undefined, owner)),
+  }), 'Chrome created all 30 studio templates and reopened saved edits in a document and database');
+}
 const otherCredentials = userCredentials();
 const { email: otherEmail } = otherCredentials;
 const other = await newUser(otherCredentials);
@@ -431,6 +494,17 @@ const databasePath = `/api/workspace/${projectId}/database`;
 const projectDatabases = await appData(databasePath, json('GET', undefined, owner));
 const projects = projectDatabases.find((database) => database.views.some((view) => view.name === 'Projects'));
 assert.ok(projects, 'The imported projects database was not found');
+const projectView = projects.views.find((view) => view.name === 'Projects');
+const tasks = projectDatabases.find((database) => database.views.some((view) => view.name === 'Tasks'));
+assert.ok(tasks && tasks.id !== projects.id, 'The fixture requires two distinct physical databases');
+const taskView = tasks.views.find((view) => view.name === 'Tasks');
+const scopedProjects = databaseByView(databasePath, projectView.view_id);
+assert.deepEqual(await appData(scopedProjects, json('GET', undefined, owner)), [{ id: projects.id, views: [projectView] }],
+  'Looking up Projects also returned an unrelated database or alias');
+assert.deepEqual(await appData(databaseByView(databasePath, randomUUID()), json('GET', undefined, owner)), [],
+  'An unregistered view returned a database');
+await expectDenied(scopedProjects, json('GET'), 'A signed-out request could look up a database by view');
+await expectDenied(scopedProjects, json('GET', undefined, other), 'An uninvited account could look up a database by view');
 const projectStorage = `/api/file_storage/${projectId}`;
 const projectFiles = await appData(`${projectStorage}/blobs`, json('GET', undefined, owner));
 const cellFile = 'c9Ju1jv95fPw6irxJACDKPDox_-hfd-3_blIEapMaZc=.png';
@@ -464,7 +538,6 @@ for (const path of [cellAsset, rowAsset]) {
 }
 
 if (process.env.WIKI_BROWSER_SMOKE === '1') {
-  const projectView = projects.views.find((view) => view.name === 'Projects');
   const projectAddress = await resolveWikiPath(other, projectId, projectView.view_id);
   const fields = await appData(`${databasePath}/${projects.id}/fields`, json('GET', undefined, owner));
   const primary = fields.find((field) => field.is_primary);
@@ -518,6 +591,8 @@ if (process.env.WIKI_BROWSER_SMOKE === '1') {
   }), 'Named member created, opened, edited, and duplicated a database row in Chrome');
 }
 
+await verifyRestrictedProjectAlias(owner, other, projectId, projects, projectView, tasks, taskView);
+console.log('Single-view lookup verified for matching, missing, public, private, and trashed database aliases');
 await appData(`/api/workspace/${projectId}/leave`, json('POST', undefined, other));
 assert.equal((await request(rowAsset, json('GET', undefined, other))).status, 403);
 assert.ok([401, 403].includes(await workspaceConnectionStatus(projectId, other)),
@@ -643,12 +718,7 @@ if (process.env.WIKI_BROWSER_SMOKE === '1') {
   }), 'Browser password sign-in, saved editing, logout, and OAuth callback return verified');
 }
 
-const privateSpace = await appData(`/api/workspace/${blogId}/space`, json('POST', {
-  name: 'Private attachment fixture',
-  space_permission: 1,
-  space_icon: 'space_icon_1',
-  space_icon_color: '0xFFA34AFD',
-}, owner));
+const privateSpace = await createPrivateSpace(owner, blogId, 'Private attachment fixture');
 const privatePage = await createDocument(owner, blogId, privateSpace.view_id, 'Private page fixture');
 const privatePagePath = `/api/workspace/${blogId}/page-view/${privatePage.view_id}`;
 assert.equal((await appData(privatePagePath, json('GET', undefined, owner))).view.view_id,
