@@ -10,7 +10,14 @@ FIRST = "2" * 32
 SECOND = "3" * 32
 HOME = "4" * 32
 CHILD = "5" * 32
-CSV = b"Name,Code\nReview,First\nReview,Second\n"
+# The two bookmarked rows sit inside a full table, so the browser pilot also
+# exercises cold row opening with unrelated siblings ahead of and behind them.
+records = [f"Record {index},Other" for index in range(141)]
+row_pages = [None] * len(records)
+for position, code, notion_id in [(71, "First", FIRST), (77, "Second", SECOND)]:
+    records[position] = f"Review,{code}"
+    row_pages[position] = notion_id
+CSV = ("Name,Code\n" + "\n".join(records) + "\n").encode()
 CHILD_CSV = b"Name,Code\nChecklist,Child\n"
 entries = {
     f"Index {HOME}.md": f"# Index\n\n[First record](Reviews/Review%20{FIRST}.md)\n\n[Second record](Reviews/Review%20{SECOND}.md)\n",
@@ -32,7 +39,7 @@ entries = {
     "walkup-notion-row-map.json": json.dumps({
         "version": 1,
         "tables": [
-            {"notion_id": TABLE, "csv_sha256": hashlib.sha256(CSV).hexdigest(), "row_pages": [FIRST, SECOND]},
+            {"notion_id": TABLE, "csv_sha256": hashlib.sha256(CSV).hexdigest(), "row_pages": row_pages},
             {"notion_id": SECOND, "csv_sha256": hashlib.sha256(CHILD_CSV).hexdigest(), "row_pages": [CHILD]},
         ],
     }),

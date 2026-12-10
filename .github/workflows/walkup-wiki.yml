@@ -50,6 +50,7 @@ jobs:
         run: |
           cargo test --locked -p collab-importer --lib --test nested_document
           cargo test --locked --lib -p wiki-worker attachment_verification_tests
+          cargo test --locked --lib -p wiki-collaborate directory_tests
       - name: Check PostgreSQL timestamps, imports and time zones
         run: cargo test --locked -p database --test timestamp_compat
 
@@ -106,6 +107,7 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-readable-paths.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-translation-copy.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-sidebar.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-startup.patch"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
