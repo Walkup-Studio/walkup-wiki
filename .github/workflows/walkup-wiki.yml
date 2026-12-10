@@ -52,8 +52,11 @@ jobs:
         run: |
           cargo test --locked -p collab-importer --lib --test nested_document
           cargo test --locked --lib -p wiki-worker import_worker::worker::
+          cargo test --locked --lib -p wiki-collaborate directory_tests
       - name: Check PostgreSQL timestamps, imports and time zones
         run: cargo test --locked -p database --test timestamp_compat
+      - name: Verify page-mention email links
+        run: cargo test --locked --lib -p wiki-cloud mailer::tests::page_mention_uses_the_mentioned_page_url
 
   owner-login:
     runs-on: ubuntu-24.04
@@ -109,6 +112,13 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-translation-copy.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-calendar-dates.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-filter-single-select.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-sidebar.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-startup.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-bookmark-recovery.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-final-copy.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-studio-templates.patch"
+          node deploy/wiki/prepare-studio-picker.mjs "$web_source"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-page-navigation.patch"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials

@@ -50,7 +50,7 @@ async fn update_cell_test() {
         cells_update.insert("f1", {
           let mut cell = new_cell_builder(1);
           cell.insert("level".into(), 2.into());
-          cell.insert("name".into(), "appflowy".into());
+          cell.insert("name".into(), "studio".into());
           cell
         });
       });
@@ -66,7 +66,7 @@ async fn update_cell_test() {
   assert_eq!(cell.get_as::<i64>("level").unwrap(), 2);
   assert_eq!(
     cell.get_as::<String>("name").unwrap(),
-    "appflowy".to_string()
+    "studio".to_string()
   );
 }
 

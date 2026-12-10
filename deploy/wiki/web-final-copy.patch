@@ -1,0 +1,363 @@
+diff --git a/.githooks/commit-msg b/.githooks/commit-msg
+index af7010a11f86b922ad9c5ac8363e3e7179c7dec7..25021eb37dd792e5ab2d1486f23b4e9cc991daba 100644
+--- a/.githooks/commit-msg
++++ b/.githooks/commit-msg
+@@ -12,18 +12,18 @@ RED="\e[31m"
+ ENDCOLOR="\e[0m"
+
+ printMessage() {
+-   printf "${YELLOW}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${YELLOW}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+ printSuccess() {
+-   printf "${GREEN}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${GREEN}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+ printError() {
+-   printf "${RED}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${RED}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+-printMessage "Running the AppFlowy commit-msg hook."
++printMessage "Running the Walkup Wiki commit-msg hook."
+
+ # This example catches duplicate Signed-off-by lines.
+
+@@ -43,8 +43,7 @@ test "" = "$(grep '^Signed-off-by: ' "$1" |
+
+ if [ $? -ne 0 ]
+ then
+-    printError "Please fix your commit message to match AppFlowy coding standards"
+-    printError "https://docs.appflowy.io/docs/documentation/software-contributions/conventions/git-conventions"
++    printError "Use a conventional commit subject such as fix: restore workspace navigation"
+     exit 1
+ fi
+
+diff --git a/.githooks/pre-commit b/.githooks/pre-commit
+index be42c93834718f1d2a02b317e867ee9e25cc8202..d3498937f7802fee7ec124bd5374597bc0c8cab6 100644
+--- a/.githooks/pre-commit
++++ b/.githooks/pre-commit
+@@ -6,18 +6,18 @@ RED="\e[31m"
+ ENDCOLOR="\e[0m"
+
+ printMessage() {
+-   printf "${YELLOW}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${YELLOW}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+ printSuccess() {
+-   printf "${GREEN}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${GREEN}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+ printError() {
+-   printf "${RED}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${RED}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+-printMessage "Running local AppFlowy pre-commit hook."
++printMessage "Running local Walkup Wiki pre-commit hook."
+
+ #flutter format .
+ ##https://gist.github.com/benmccallum/28e4f216d9d72f5965133e6c43aaff6e
+diff --git a/.githooks/pre-push b/.githooks/pre-push
+index ee7c8cb79c5bb5a8820ea24a406fa103d63aecf1..83900458d289907a163f7c5befab07392d1688c3 100644
+--- a/.githooks/pre-push
++++ b/.githooks/pre-push
+@@ -6,18 +6,18 @@ RED="\e[31m"
+ ENDCOLOR="\e[0m"
+
+ printMessage() {
+-   printf "${YELLOW}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${YELLOW}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+ printSuccess() {
+-   printf "${GREEN}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${GREEN}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+ printError() {
+-   printf "${RED}AppFlowy : $1${ENDCOLOR}\n"
++   printf "${RED}Walkup Wiki : $1${ENDCOLOR}\n"
+ }
+
+-printMessage "Running local AppFlowy pre-push hook."
++printMessage "Running local Walkup Wiki pre-push hook."
+
+ if [[ `git status --porcelain` ]]; then
+   printError "This script needs to run against committed code only. Please commit or stash you changes."
+diff --git a/.github/ISSUE_TEMPLATE/bug_report.yaml b/.github/ISSUE_TEMPLATE/bug_report.yaml
+index 6f421168f0d023fb15ce235916c185bb1b39bcd6..22852d7e276342b73614e4ec46ad50a5258fe33d 100644
+--- a/.github/ISSUE_TEMPLATE/bug_report.yaml
++++ b/.github/ISSUE_TEMPLATE/bug_report.yaml
+@@ -1,12 +1,12 @@
+ name: Bug Report
+-description: Report a bug in the AppFlowy Web 
++description: Report a bug in Walkup Wiki
+ title: "[Bug] "
+ body:
+   - type: textarea
+     id: bug_desc
+     attributes:
+       label: Bug Description
+-      description: "Provide a clear and concise description of the issue you encountered in AppFlowy Web."
++      description: "Provide a clear and concise description of the issue you encountered in Walkup Wiki."
+     validations:
+       required: true
+
+@@ -14,7 +14,7 @@ body:
+     id: steps_to_reproduce
+     attributes:
+       label: Steps to Reproduce
+-      description: "List the steps to reproduce the bug in AppFlowy Web. Include specific details like page interactions, actions, or conditions."
++      description: "List the steps to reproduce the bug in Walkup Wiki. Include specific details like page interactions, actions, or conditions."
+     validations:
+       required: true
+
+@@ -37,8 +37,8 @@ body:
+   - type: input
+     id: wiki_version
+     attributes:
+-      label: AppFlowy Version(s)
+-      description: "Specify the version(s) of AppFlowy Web where this bug was encountered (e.g., v0.10.1)."
++      label: Wiki Revision
++      description: "Include the installed Wiki revision if you know it."
+     validations:
+       required: true
+
+diff --git a/.github/ISSUE_TEMPLATE/feature_request.yaml b/.github/ISSUE_TEMPLATE/feature_request.yaml
+index 8c952889125ea902962e5e2594d3d9975cbfeceb..8f810e9d585a2583c23da31d0b97f3e9d202c1cf 100644
+--- a/.github/ISSUE_TEMPLATE/feature_request.yaml
++++ b/.github/ISSUE_TEMPLATE/feature_request.yaml
+@@ -1,12 +1,12 @@
+ name: Feature Request
+-description: Suggest a new feature or enhancement for the AppFlowy Web 
++description: Suggest an improvement to Walkup Wiki
+ title: "[FR] "
+ body:
+   - type: textarea
+     id: feature_description
+     attributes:
+       label: Feature Description
+-      description: "Describe the feature you'd like to see in AppFlowy Web. Include its purpose, functionality, and how it would improve the user experience."
++      description: "Describe the feature you'd like to see in Walkup Wiki. Include its purpose, functionality, and how it would improve the user experience."
+     validations:
+       required: true
+
+diff --git a/.github/PULL_REQUEST_TEMPLATE.md b/.github/PULL_REQUEST_TEMPLATE.md
+index f3b75d9d376a53a39c533a9b61ecbd546e479235..8dd18e712f3319f48437d84936c9dcf39bf86949 100644
+--- a/.github/PULL_REQUEST_TEMPLATE.md
++++ b/.github/PULL_REQUEST_TEMPLATE.md
+@@ -1,11 +1,6 @@
+-<!---
+-Thank you for submitting a pull request to the AppFlowy Web! The team will dedicate their best efforts to reviewing and approving your PR. If you have any questions or feedback, feel free to join our [Discord](https://discord.gg/wdjWUXXhtw).
+--->
+-
+-
+ ### **Description**
+ <!---
+-Provide a clear and concise description of the changes introduced in this pull request for AppFlowy Web. What problem does it solve? What value does it add?
++Provide a clear and concise description of the changes introduced in this pull request for Walkup Wiki. What problem does it solve? What value does it add?
+ -->
+
+ ---
+@@ -20,7 +15,7 @@ Before marking your pull request as ready for review, ensure the following check
+ - [ ] I've tested the changes in multiple environments (e.g., different browsers, operating systems).
+
+ #### **Testing**
+-- [ ] I've added or updated tests to validate the changes introduced for AppFlowy Web.
++- [ ] I've added or updated tests to validate the changes introduced for Walkup Wiki.
+
+ #### **Feature-Specific**
+ - [ ] For feature additions, I've added a preview (video, screenshot, or demo) in the "Feature Preview" section.
+diff --git a/.github/workflows/web_docker.yml b/.github/workflows/web_docker.yml
+index fa381c62d792e0ec6ca92041c9d26b801a60cc5d..1e8fb5fe5f86315939d4d340cb626a1ea17c1d3b 100644
+--- a/.github/workflows/web_docker.yml
++++ b/.github/workflows/web_docker.yml
+@@ -1,9 +1,9 @@
+-name: Public AppFlowy Web image build and push
++name: Build and publish the web image
+ on:
+   workflow_dispatch:
+     inputs:
+       version:
+-        description: 'AppFlowy Web version'
++        description: 'Web image version'
+         required: true
+ env:
+   IMAGE_NAME: ${{ secrets.DOCKER_HUB_USERNAME }}/appflowy_web
+diff --git a/.github/workflows/web_docker_manual.yml b/.github/workflows/web_docker_manual.yml
+index d362ef5883d98318ff1ae403a75a97b6ed0ca57a..208303c790ebd10ca028b250a7c9591bbad47da5 100644
+--- a/.github/workflows/web_docker_manual.yml
++++ b/.github/workflows/web_docker_manual.yml
+@@ -1,4 +1,4 @@
+-name: Manually Build Public AppFlowy Web Docker Images
++name: Build and publish web images manually
+
+ on:
+   workflow_dispatch:
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a3e74ea81aeefb2bea39ac74cc2439f8acb798ee..939b1ee7e8ddd5d6f556032b2d8513cb7a0ffd36 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,12 +1,12 @@
+-# Claude Code Guidelines for AppFlowy-Web-Premium
++# Claude Code Guidelines for Walkup Wiki Web
+
+-This document provides clear instructions for Claude Code when working with the AppFlowy-Web-Premium repository.
++These guidelines apply to the assembled Walkup Wiki browser client.
+
+ ## Project Overview
+
+-AppFlowy-Web-Premium is the premium web version of AppFlowy built with modern web technologies.
++Walkup Wiki Web is the browser client for Walkup Studio’s private team wiki.
+
+-**Backend Integration**: The backend service is AppFlowy-Cloud-Premium. All API definitions are declared in the cloud repository under `libs/client-api` (Rust implementation). This web project must adhere to the client-api definitions.
++The Wiki server’s Rust client API in `libs/client-api` defines the backend contract.
+
+ ## Development Environment
+
+@@ -32,7 +32,7 @@ pnpm cypress run     # Run end-to-end tests
+
+ ## Protocol Buffers Integration
+
+-The protobuf definitions must match those declared in the appflowy-cloud-premium repository.
++The protobuf definitions must match those used by the pinned Wiki backend.
+
+ ```bash
+ npx pbjs <options>   # Compile protobuf to JavaScript
+diff --git a/CODE_OF_CONDUCT.md b/CODE_OF_CONDUCT.md
+index f081a6845534ed56c95d5efe793ff413451e133b..d3863cebba25e58b318d39ed5657a8662d47c252 100644
+--- a/CODE_OF_CONDUCT.md
++++ b/CODE_OF_CONDUCT.md
+@@ -55,7 +55,7 @@ a project may be further defined and clarified by project maintainers.
+ ## Enforcement
+
+ Instances of abusive, harassing, or otherwise unacceptable behavior may be
+-reported by contacting the project team at support@appflowy.io. All
++reported privately to the project maintainers. All
+ complaints will be reviewed and investigated and will result in a response that
+ is deemed necessary and appropriate to the circumstances. The project team is
+ obligated to maintain confidentiality with regard to the reporter of an incident.
+diff --git a/doc/DEVELOPMENT_GUIDE.md b/doc/DEVELOPMENT_GUIDE.md
+index 5d3773a4a46072b7cc7dd8e9556a83822cbf47e9..edc8dc57dfcdcbc00bae584a4e093baa6e9ce7b7 100644
+--- a/doc/DEVELOPMENT_GUIDE.md
++++ b/doc/DEVELOPMENT_GUIDE.md
+@@ -1,96 +1,24 @@
+-## 🎯 Overview
++# Walkup Wiki Web development
+
+-AppFlowy Web requires AppFlowy Cloud as its backend. You can set up this pair in two ways:
++The browser client uses the Wiki API, GoTrue authentication, and workspace
++WebSockets. Use Node 22 and pnpm 10.9.0. Docker Compose is needed to run the full
++local Wiki stack.
+
+-- **🛠️ Development Mode** (`dev.env`) - For local development and testing
+-- **🚀 Production Mode** (`deploy.env`) - For production deployments with Docker
++## Local client
+
+-## 📋 Prerequisites
++Follow the [client README](../README.md) to install, type-check, test, and build
++this checkout. Run `pnpm dev` for frontend development.
+
+-Before you begin, ensure you have:
++The browser defaults to the current origin for the API, `/gotrue` for
++authentication, and `/ws/v2` for realtime updates. The `WIKI_BASE_URL`,
++`WIKI_GOTRUE_BASE_URL`, and `WIKI_WS_BASE_URL` settings let you specify
++endpoints for an existing stack. Attachment access requires the API and
++browser to use the same origin.
+
+-- **Node.js** ≥18.0.0
+-- **pnpm** ≥10.9.0  
+-- **Docker & Docker Compose** (required for both modes)
++## Full stack and release
+
+-## 🛠️ Development Mode Setup
+-
+-**Best for:** Local development, testing, and debugging individual services.
+-
+-### Step-by-Step Setup
+-
+-#### 1. Set Up AppFlowy Cloud (Development)
+-
+-> 💡 **Tip**: The `generate_env.sh` script creates a proper `.env` file with all necessary configurations. Check the [AppFlowy Cloud README](https://github.com/AppFlowy-IO/AppFlowy-Cloud/blob/main/README.md) for more details.
+-```bash
+-# Clone AppFlowy Cloud repository
+-git clone https://github.com/AppFlowy-IO/AppFlowy-Cloud.git
+-cd AppFlowy-Cloud
+-
+-# Use development configuration
+-# The `generate_env.sh` script creates a proper `.env` file with all necessary configurations. 
+-./script/generate_env.sh 
+-
+-# Start development server
+-# For new setup - RECOMMENDED FOR FIRST TIME
+-./script/run_local_server.sh --reset
+-
+-# Or run (interactive prompts for container management)
+-./script/run_local_server.sh
+-```
+-
+-#### 2. Set Up AppFlowy Web (Development)
+-
+-```bash
+-# In a new terminal, navigate to your AppFlowy Web directory
+-cd /path/to/walkup-wiki-web
+-cp dev.env .env
+-
+-# Install dependencies and start
+-corepack enable
+-pnpm install
+-pnpm run dev
+-```
+-
+-
+-## 🚀 Production Mode Setup
+-
+-**Best for:** Production deployments, staging environments, and containerized setups.
+-
+-
+-#### 1. Set Up AppFlowy Cloud (Production)
+-
+-```bash
+-# Clone AppFlowy Cloud repository
+-git clone https://github.com/AppFlowy-IO/AppFlowy-Cloud.git
+-cd AppFlowy-Cloud
+-
+-# Use production configuration
+-# The `generate_env.sh` script creates a proper `.env` file with all necessary configurations. 
+-./script/generate_env.sh 
+-
+-# Start with Docker Compose
+-docker compose up -d
+-```
+-
+-#### 2. Set Up AppFlowy Web (Production)
+-
+-```bash
+-# In a new terminal, navigate to your AppFlowy Web directory
+-cd /path/to/walkup-wiki-web
+-
+-# Use matching production configuration
+-cp deploy.env .env
+-
+-# Install dependencies and start
+-corepack enable
+-pnpm install
+-pnpm run dev
+-```
+-
+-## 🔗 Additional Resources
+-
+-- **[AppFlowy Cloud Repository](https://github.com/AppFlowy-IO/AppFlowy-Cloud)** - Backend setup and configuration
+-- **[AppFlowy Web README](../README.md)** - Frontend development guide  
+-- **[AppFlowy Documentation](https://appflowy.com/docs)** - Official product documentation
+-- **[AppFlowy GitHub Discussions](https://github.com/AppFlowy-IO/AppFlowy/discussions)** - Community support
++In the Walkup Wiki server checkout, `.github/workflows/walkup-wiki.yml`
++assembles this client with the server and import worker, then runs browser and
++API checks against an isolated stack. The Kit runbook in that checkout’s
++`README.md` covers the release artifact, configuration, and verification for
++deployment.

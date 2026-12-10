@@ -26,7 +26,7 @@ function browserDriverPort(driver) {
   });
 }
 
-async function withSignedInBrowser({ origin, workspaceId, viewId, canonicalPath, credentials, beforeSignIn }, run) {
+export async function withSignedInBrowser({ origin, workspaceId, viewId, canonicalPath, credentials, beforeSignIn }, run) {
   assert.equal(origin.protocol, 'http:');
   assert.ok(['localhost', '127.0.0.1'].includes(origin.hostname));
   const driverPath = process.env.CHROMEWEBDRIVER
@@ -371,59 +371,158 @@ async function findVisibleText(session, selector, expected, message) {
   assert.fail(message);
 }
 
+async function verifyOpenedRow({ session, record, entry = 'Imported row' }) {
+  const selector = `#editor-${record.documentId}[contenteditable="true"]`;
+  let state;
+  const deadline = Date.now() + 45_000;
+  do {
+    // The editor can remount as its Yjs document arrives. Inspect the current visible node each time.
+    state = await session('POST', '/execute/sync', {
+      script: `const [selector, marker, otherMarker] = arguments;
+        const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+          !el.closest('[hidden], [aria-hidden="true"]');
+        const editors = [...document.querySelectorAll(selector)].filter(visible);
+        if (editors.length > 1) return 'multiple expected editors';
+        if (editors.length === 1) {
+          const body = editors[0].innerText;
+          if (body.includes(otherMarker)) return 'wrong source body';
+          if (body.includes(marker)) return 'ready';
+          return 'waiting for source body';
+        }
+        const parentError = document.querySelector('main [data-wiki-parent-error]')?.getAttribute('data-wiki-parent-error');
+        if (parentError && /^(parent|cache|directory|sync)-(unavailable|http-[0-9]{3}|api--?[0-9]{1,5})$/.test(parentError)) {
+          return 'parent lookup failed: ' + parentError;
+        }
+        const alert = [...document.querySelectorAll('[role="alert"]')].find(visible);
+        return alert ? 'alert without expected editor' : 'waiting for expected editor';`,
+      args: [selector, record.body, record.otherBody],
+    });
+    if (state === 'ready') return selector;
+    assert.notEqual(state, 'wrong source body', `${entry} opened the other duplicate-title row's body`);
+    assert.notEqual(state, 'multiple expected editors', `${entry} opened multiple visible row editors`);
+    await wait(250);
+  } while (Date.now() < deadline);
+  assert.fail(`${entry} did not open its source editor (${state})`);
+}
+
+async function verifyOpenedRowAndDownload({ session, find, downloads, record }) {
+  const selector = await verifyOpenedRow({ session, record });
+  const file = `${selector} [data-block-type="file"]`;
+  const element = await find(file);
+  assert.ok((await session('GET', `${element}/text`)).includes(record.filename),
+    'The opened row did not render its own PDF');
+  const fileSurface = await find(`${file} .embed-block`);
+  await session('POST', '/execute/sync', {
+    script: 'arguments[0].scrollIntoView({ block: "center", inline: "nearest" });',
+    args: [{ [elementKey]: fileSurface.split('/').pop() }],
+  }, 'scrolling the imported PDF into view');
+  await hover(session, fileSurface, { fromViewportCorner: true });
+  const download = await find(`${file} button[aria-label="Download"]`);
+  await session('POST', `${download}/click`, {});
+  let downloaded;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try {
+      downloaded = await readFile(join(downloads, record.filename));
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    await wait(250);
+  }
+  assert.ok(downloaded, 'The signed-in browser did not download the row PDF from its file toolbar');
+  assert.deepEqual(downloaded, record.bytes, 'The file downloaded from the row has unexpected bytes');
+  return selector;
+}
+
+async function verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabasePath, coldRow, otherRow) {
+  await withSignedInBrowser(browser, async ({ session, documentUrl }) => {
+    await expectBrowserUrl(session, documentUrl, 'The signed-in browser did not reach the fixture Index');
+    const legacyPath = `/app/${browser.workspaceId}/${databaseViewId}`;
+    // The first UUID lookup in this fresh Chrome profile happens before the database or either row is opened.
+    for (const [record, path] of [
+      [coldRow, legacyPath], [otherRow, canonicalDatabasePath],
+      [coldRow, canonicalDatabasePath], [otherRow, legacyPath],
+    ]) {
+      const url = new URL(path, browser.origin);
+      url.searchParams.set('r', record.rowId);
+      const expected = new URL(canonicalDatabasePath, browser.origin);
+      expected.search = url.search;
+      const entry = `${path === legacyPath ? 'UUID' : 'Readable'} bookmark for row ${record.rowId}`;
+      await session('POST', '/url', { url: url.href });
+      await expectBrowserUrl(session, expected, `${entry} lost its readable page or row query`);
+      await verifyOpenedRow({ session, record, entry });
+      assert.equal(await session('GET', '/url'), expected.href, `${entry} moved away from its row after opening`);
+    }
+  });
+}
+
 export async function verifyImportedRowInBrowser({
-  canonicalDatabasePath, rowId, documentId, pdfBytes, nestedDatabase, ...browser
+  canonicalDatabasePath, databaseViewId, first, second, nestedDatabase, ...browser
 }) {
+  await verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabasePath, first, second);
+  await verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabasePath, second, first);
   const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
   try {
     await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
       await expectBrowserUrl(session, documentUrl, 'The imported Index UUID bookmark did not become its readable URL');
+      const firstUrl = new URL(canonicalDatabasePath, browser.origin);
+      firstUrl.searchParams.set('r', first.rowId);
+      // This browser has never opened the table. The row must hydrate without a prior grid visit.
+      await session('POST', '/url', { url: firstUrl.href });
+      await verifyOpenedRow({ session, record: first });
+      await expectBrowserUrl(session, firstUrl, 'The cold bookmark lost its readable page or row ID');
+      await session('POST', '/url', { url: documentUrl.href });
+      const sections = '.folder-views button[aria-expanded]';
+      const sourceSection = await findVisibleText(session, sections, 'Source records',
+        'The imported sidebar did not show the configured source section');
+      const sourceContentId = await session('GET', `${sourceSection}/attribute/aria-controls`);
+      assert.ok(sourceContentId, 'The imported source section does not identify its contents');
+      const nestedSection = await findVisibleText(session,
+        `[id=${JSON.stringify(sourceContentId)}] button[aria-expanded]`, 'Review databases',
+        'The imported sidebar did not show the nested virtual section');
+      const nestedContentId = await session('GET', `${nestedSection}/attribute/aria-controls`);
+      assert.ok(nestedContentId, 'The nested virtual section does not identify its contents');
+      assert.equal(await session('GET', `${nestedSection}/attribute/aria-expanded`), 'false',
+        'The optional collapsed section opened on first load');
+      await session('POST', `${nestedSection}/click`, {});
+      assert.equal(await session('GET', `${nestedSection}/attribute/aria-expanded`), 'true',
+        'The collapsed section did not open');
+      assert.equal(await session('POST', '/execute/sync', {
+        script: `return [...document.querySelectorAll('.folder-views .truncate')].some(element =>
+          element.getClientRects().length > 0 && element.innerText.trim() === 'Imported Space'
+        );`, args: [],
+      }), false, 'The synthetic imported root was visible in the sidebar');
+      const reviewsItem = await findVisibleText(session, `[id=${JSON.stringify(nestedContentId)}] .truncate`, 'Reviews',
+        'The Reviews page was missing from the nested sidebar section');
+      await findVisibleText(session, `[id=${JSON.stringify(nestedContentId)}] span`, '📚',
+        'The source icon did not appear on the imported Reviews page in the sidebar');
+      await session('POST', `${reviewsItem}/click`, {});
+      await expectBrowserUrl(session, new URL(canonicalDatabasePath, browser.origin),
+        'Opening Reviews from the projected sidebar did not resolve to its readable URL');
+      await session('POST', '/back', {});
+      await expectBrowserUrl(session, documentUrl, 'Back from the projected sidebar did not restore the original Index URL');
+
       await session('POST', '/goog/cdp/execute', {
         cmd: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: downloads },
       });
+      const firstLink = await find(
+        `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="First record"]`, 'xpath',
+      );
+      await followBrowserLink(session, firstLink, firstUrl, 'The first source link opened a different row');
+      await session('POST', '/refresh', {});
+      await verifyOpenedRowAndDownload({ session, find, downloads, record: first });
+      await session('POST', '/url', { url: documentUrl.href });
       const link = await find(
         `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="Second record"]`, 'xpath',
       );
       const target = new URL(canonicalDatabasePath, browser.origin);
-      target.searchParams.set('r', rowId);
+      target.searchParams.set('r', second.rowId);
       await followBrowserLink(session, link, target,
         'Clicking the Index link did not open the readable Reviews URL for the Second record');
 
-      const selector = `#editor-${documentId}[contenteditable="true"]`;
-      const editor = await find(selector);
-      let body;
-      for (let attempt = 0; attempt < 80; attempt += 1) {
-        body = await session('GET', `${editor}/text`);
-        if (body.includes('Body of the second record.')) break;
-        await wait(250);
-      }
-      assert.ok(body.includes('Body of the second record.'), 'The opened row did not render its source Markdown');
-      assert.ok(!body.includes('Body of the first record.'), 'The opened row mixed two duplicate-title pages');
-
-      const file = `${selector} [data-block-type="file"]`;
-      const element = await find(file);
-      assert.ok((await session('GET', `${element}/text`)).includes('Second file.pdf'),
-        'The opened row did not render its own PDF');
-      const fileSurface = await find(`${file} .embed-block`);
-      await session('POST', '/execute/sync', {
-        script: 'arguments[0].scrollIntoView({ block: "center", inline: "nearest" });',
-        args: [{ [elementKey]: fileSurface.split('/').pop() }],
-      }, 'scrolling the imported PDF into view');
-      await hover(session, fileSurface, { fromViewportCorner: true });
-      const download = await find(`${file} button[aria-label="Download"]`);
-      await session('POST', `${download}/click`, {});
-      let downloaded;
-      for (let attempt = 0; attempt < 80; attempt += 1) {
-        try {
-          downloaded = await readFile(join(downloads, 'Second file.pdf'));
-          break;
-        } catch (error) {
-          if (error.code !== 'ENOENT') throw error;
-        }
-        await wait(250);
-      }
-      assert.ok(downloaded, 'The signed-in browser did not download the row PDF from its file toolbar');
-      assert.deepEqual(downloaded, pdfBytes, 'The file downloaded from the row has unexpected bytes');
+      // Each saved row URL starts a new document load, including a fresh readable-path lookup.
+      await session('POST', '/refresh', {});
+      const selector = await verifyOpenedRowAndDownload({ session, find, downloads, record: second });
 
       if (nestedDatabase) {
         const nestedLink = await findVisibleText(session, `${selector} [data-slate-string]`, nestedDatabase.linkTitle,

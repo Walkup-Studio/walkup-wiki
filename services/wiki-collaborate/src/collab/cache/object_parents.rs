@@ -7,7 +7,7 @@ use collab::preclude::Collab;
 use collab_database::database::{get_inline_view_id, DatabaseBody};
 use collab_database::database_trait::NoPersistenceDatabaseCollabService;
 use collab_database::rows::{DatabaseRowBody, RowDetail};
-use collab_database::workspace_database::WorkspaceDatabase;
+use collab_database::workspace_database::{DatabaseMeta, WorkspaceDatabase};
 use collab_entity::CollabType;
 use collab_folder::{Folder, View, ViewLayout};
 use database::collab::select_workspace_database_oid;
@@ -15,6 +15,10 @@ use database_entity::dto::{AFRole, QueryCollab};
 use sqlx::types::Uuid;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+#[derive(Debug, thiserror::Error)]
+#[error("Invalid database body")]
+struct InvalidDatabaseBody;
 
 enum FolderParent {
   Visible,
@@ -83,6 +87,21 @@ impl<'a> ObjectParents<'a> {
     let allowed = self.allows_uuid(parent, true).await?;
     self.allowed.insert(parent, allowed);
     Ok(allowed)
+  }
+
+  /// Use a single request's folder and catalog snapshot for all entries in their original order.
+  pub async fn visible_database_metas(
+    &mut self,
+    view_id: Option<&str>,
+  ) -> Result<Vec<DatabaseMeta>, AppError> {
+    let metas = self.catalog().await?.get_all_database_meta();
+    let candidates = database_directory_candidates(metas, view_id, |id| self.folder_parent(id))?;
+    filter_database_directory(candidates, async |database| {
+      self
+        .allows_collab(database, Some(CollabType::Database), false)
+        .await
+    })
+    .await
   }
 
   pub(super) async fn allows_collab(
@@ -375,7 +394,7 @@ impl<'a> ObjectParents<'a> {
       Arc::new(NoPersistenceDatabaseCollabService::new(default_client_id())),
       None,
     )
-    .ok_or_else(|| AppError::Internal(anyhow::anyhow!("Invalid database body")))?;
+    .ok_or_else(|| AppError::Internal(InvalidDatabaseBody.into()))?;
     let Some(inline_id) = get_inline_view_id(&collab) else {
       return Ok(None);
     };
@@ -427,5 +446,284 @@ impl<'a> ObjectParents<'a> {
         .filter_map(|row| Uuid::parse_str(&row.id).ok())
         .collect(),
     ))
+  }
+}
+
+fn database_directory_candidates(
+  mut metas: Vec<DatabaseMeta>,
+  view_id: Option<&str>,
+  mut folder_parent: impl FnMut(&str) -> Result<FolderParent, AppError>,
+) -> Result<Vec<DatabaseMeta>, AppError> {
+  if let Some(view_id) = view_id {
+    let claims_view = |meta: &DatabaseMeta| meta.linked_views.iter().any(|id| id == view_id);
+    let Some(index) = metas.iter().position(claims_view) else {
+      return Ok(Vec::new());
+    };
+    let target = metas.swap_remove(index);
+    // Physical authorization reads the catalog by canonical database UUID. A second
+    // record for that key or a competing view claim makes the mapping ambiguous.
+    let Ok(database_id) = Uuid::parse_str(&target.database_id) else {
+      return Ok(Vec::new());
+    };
+    if database_id.to_string() != target.database_id
+      || target
+        .linked_views
+        .iter()
+        .filter(|id| id.as_str() == view_id)
+        .count()
+        != 1
+      || metas.iter().any(|meta| {
+        claims_view(meta) || Uuid::parse_str(&meta.database_id).ok() == Some(database_id)
+      })
+      || !matches!(folder_parent(view_id)?, FolderParent::Visible)
+    {
+      return Ok(Vec::new());
+    }
+    metas = vec![target];
+  }
+
+  let mut candidates = Vec::with_capacity(metas.len());
+  for meta in metas {
+    // Preserve every alias for the physical database authorization that follows.
+    if has_visible_database_links(meta.linked_views.iter().map(|id| folder_parent(id)))? {
+      candidates.push(meta);
+    }
+  }
+  Ok(candidates)
+}
+
+fn has_visible_database_links(
+  parents: impl IntoIterator<Item = Result<FolderParent, AppError>>,
+) -> Result<bool, AppError> {
+  let mut has_visible = false;
+  for parent in parents {
+    match parent? {
+      FolderParent::Visible => has_visible = true,
+      FolderParent::Hidden | FolderParent::OrphanDocument => return Ok(false),
+      // The catalog also lists an inline view, which has no folder entry.
+      FolderParent::Missing => {},
+    }
+  }
+  Ok(has_visible)
+}
+
+async fn filter_database_directory(
+  metas: Vec<DatabaseMeta>,
+  mut check: impl AsyncFnMut(Uuid) -> Result<bool, AppError>,
+) -> Result<Vec<DatabaseMeta>, AppError> {
+  let mut visible = Vec::with_capacity(metas.len());
+  for meta in metas {
+    let Ok(database) = Uuid::parse_str(&meta.database_id) else {
+      continue;
+    };
+    match check(database).await {
+      Ok(true) => visible.push(meta),
+      Ok(false)
+      | Err(
+        AppError::NotEnoughPermissions | AppError::RecordNotFound(_) | AppError::RecordDeleted(_),
+      ) => {},
+      // Older catalog entries may reference a live collab without a database schema.
+      Err(AppError::Internal(err)) if err.is::<InvalidDatabaseBody>() => {},
+      Err(err) => {
+        tracing::warn!(code = err.code().value(), "Database directory read failed");
+        let timed_out = "Database directory timed out";
+        return Err(match err {
+          AppError::ActionTimeout(_) => AppError::ActionTimeout(timed_out.into()),
+          AppError::RequestTimeout(_) => AppError::RequestTimeout(timed_out.into()),
+          _ => AppError::Internal(anyhow::anyhow!("Database directory unavailable")),
+        });
+      },
+    }
+  }
+  Ok(visible)
+}
+
+#[cfg(test)]
+mod directory_tests {
+  use super::*;
+
+  fn directory() -> Vec<DatabaseMeta> {
+    (1..=151)
+      .map(|n| DatabaseMeta {
+        database_id: Uuid::from_u128(n).to_string(),
+        created_at: 0,
+        linked_views: vec![Uuid::from_u128(1000 + n).to_string()],
+      })
+      .collect()
+  }
+
+  #[test]
+  fn directory_rejects_hidden_ancestry_even_with_a_visible_alias() {
+    use FolderParent::{Hidden, Missing, OrphanDocument, Visible};
+    assert!(has_visible_database_links([Ok(Missing), Ok(Visible)]).unwrap());
+    assert!(!has_visible_database_links([Ok(Missing), Ok(Hidden)]).unwrap());
+    assert!(!has_visible_database_links([Ok(Visible), Ok(Hidden)]).unwrap());
+    assert!(!has_visible_database_links([Ok(Visible), Ok(OrphanDocument)]).unwrap());
+    assert!(!has_visible_database_links([Ok(Missing)]).unwrap());
+  }
+
+  #[tokio::test]
+  async fn scoped_directory_authorizes_only_the_one_registered_database_and_all_its_aliases() {
+    let mut metas = directory();
+    let target = metas[70].linked_views[0].clone();
+    let alias = Uuid::from_u128(2010).to_string();
+    metas[70].linked_views.push(alias.clone());
+    let mut checked_views = HashSet::new();
+    let candidates = database_directory_candidates(metas, Some(&target), |view| {
+      checked_views.insert(view.to_string());
+      Ok(FolderParent::Visible)
+    })
+    .unwrap();
+    assert_eq!(
+      checked_views,
+      HashSet::from([target.clone(), alias.clone()])
+    );
+    let mut checked = Vec::new();
+    let visible = filter_database_directory(candidates, async |id| {
+      checked.push(id);
+      Ok(true)
+    })
+    .await
+    .unwrap();
+    assert_eq!(checked, [Uuid::from_u128(71)]);
+    assert_eq!(visible[0].linked_views, [target, alias]);
+  }
+
+  #[test]
+  fn scoped_directory_omits_hidden_or_missing_targets_and_targets_with_a_hidden_alias() {
+    let mut metas = directory();
+    let target = metas[0].linked_views[0].clone();
+    let alias = Uuid::from_u128(2010).to_string();
+    metas[0].linked_views.push(alias.clone());
+    for hidden in [&target, &alias] {
+      let visible = database_directory_candidates(metas.clone(), Some(&target), |view| {
+        Ok(if view == hidden {
+          FolderParent::Hidden
+        } else {
+          FolderParent::Visible
+        })
+      })
+      .unwrap();
+      assert!(visible.is_empty());
+    }
+    let missing = database_directory_candidates(metas.clone(), Some(&target), |view| {
+      Ok(if view == target {
+        FolderParent::Missing
+      } else {
+        FolderParent::Visible
+      })
+    })
+    .unwrap();
+    assert!(missing.is_empty());
+    let unknown = Uuid::from_u128(9999).to_string();
+    assert!(
+      database_directory_candidates(metas, Some(&unknown), |_| panic!("unrelated view"))
+        .unwrap()
+        .is_empty()
+    );
+  }
+
+  #[test]
+  fn scoped_directory_rejects_competing_view_or_database_records_before_visibility_filtering() {
+    let mut metas = directory();
+    let target = metas[0].linked_views[0].clone();
+    metas[1].linked_views.push(target.clone());
+    assert!(
+      database_directory_candidates(metas.clone(), Some(&target), |_| panic!("ambiguous view"))
+        .unwrap()
+        .is_empty()
+    );
+    metas[1].linked_views.pop();
+    metas[1].database_id = metas[0].database_id.clone();
+    assert!(
+      database_directory_candidates(metas, Some(&target), |_| panic!("ambiguous database"))
+        .unwrap()
+        .is_empty()
+    );
+  }
+
+  #[test]
+  fn scoped_directory_rejects_duplicated_alias_and_equivalent_database_ids() {
+    let mut metas = directory();
+    let target = metas[0].linked_views[0].clone();
+    metas[0].linked_views.push(target.clone());
+    assert!(
+      database_directory_candidates(metas.clone(), Some(&target), |_| panic!("duplicate alias"))
+        .unwrap()
+        .is_empty()
+    );
+    metas[0].linked_views.pop();
+    let database_id = "abcdef12-3456-4567-89ab-0123456789ab";
+    metas[0].database_id = database_id.to_string();
+    metas[1].database_id = database_id.to_uppercase();
+    assert!(
+      database_directory_candidates(metas, Some(&target), |_| panic!("duplicate database"))
+        .unwrap()
+        .is_empty()
+    );
+  }
+
+  #[tokio::test]
+  async fn directory_keeps_visible_entries_in_order_and_omits_hidden_and_gone_entries() {
+    let mut entries = directory();
+    entries[5].database_id = "invalid".into();
+    let entries =
+      database_directory_candidates(entries, None, |_| Ok(FolderParent::Visible)).unwrap();
+    let mut checked = Vec::new();
+    let visible = filter_database_directory(entries, async |id| {
+      let n = id.as_u128();
+      checked.push(n);
+      match n {
+        2 => Ok(false),
+        3 => Err(AppError::NotEnoughPermissions),
+        4 => Err(AppError::RecordNotFound("gone".into())),
+        5 => Err(AppError::RecordDeleted("deleted".into())),
+        7 => Err(AppError::Internal(InvalidDatabaseBody.into())),
+        _ => Ok(true),
+      }
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(checked, (1..=151).filter(|n| *n != 6).collect::<Vec<_>>());
+    assert_eq!(
+      visible
+        .into_iter()
+        .map(|m| m.database_id)
+        .collect::<Vec<_>>(),
+      (1..=151)
+        .filter(|n| !(2..=7).contains(n))
+        .map(|n| Uuid::from_u128(n).to_string())
+        .collect::<Vec<_>>()
+    );
+  }
+
+  #[tokio::test]
+  async fn directory_propagates_timeout_instead_of_returning_partial_success() {
+    let mut checked = 0;
+    let result = filter_database_directory(directory(), async |_| {
+      checked += 1;
+      if checked == 78 {
+        Err(AppError::ActionTimeout("pool unavailable".into()))
+      } else {
+        Ok(true)
+      }
+    })
+    .await;
+    assert!(matches!(
+      result,
+      Err(AppError::ActionTimeout(message)) if message == "Database directory timed out"
+    ));
+    assert_eq!(checked, 78);
+    let failed = filter_database_directory(directory(), async |_| {
+      Err(AppError::Internal(anyhow::anyhow!(
+        "unrelated storage failure"
+      )))
+    })
+    .await;
+    assert!(matches!(
+      failed,
+      Err(AppError::Internal(error)) if error.to_string() == "Database directory unavailable"
+    ));
   }
 }

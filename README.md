@@ -2,6 +2,12 @@
 
 Walkup Wiki is Walkup Studio’s private team wiki at `wiki.walkup.studio`. The release builds the server, import worker, and browser client from pinned source.
 
+## Studio templates
+
+Use the **+** beside a space or document in the Wiki sidebar. Choose **Studio templates**, select a category, and pick a template to create an editable document or grid under that parent.
+
+The [catalog](deploy/wiki/studio-templates.json) supplies the native starter content. To replay the browser build locally, apply the pinned web patches in [workflow order](.github/workflows/walkup-wiki.yml) and run `node deploy/wiki/prepare-studio-picker.mjs "$web_source"` from this repository before compiling the web client. The generated index contains only the picker labels, descriptions, layouts, categories, and IDs.
+
 ## Running on Kit
 
 The [Wiki pilot workflow](.github/workflows/walkup-wiki.yml) builds a specific Git revision, imports a public Notion sample, exercises staff and attachment permissions, and checks the Google-only gateway and Rust dependencies. Successful runs package the tested application images and Compose configuration as `walkup-wiki-kit-<revision>`.

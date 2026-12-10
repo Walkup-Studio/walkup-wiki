@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Copied from AppFlowy-IO/AppFlowy/frontend/rust-lib/flowy-folder-pub/src/entities.rs
-/// TODO(zack): make AppFlowy use from this crate instead
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PublishViewMeta {
   pub metadata: PublishViewMetaData,

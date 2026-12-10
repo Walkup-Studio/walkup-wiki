@@ -1,0 +1,525 @@
+diff --git a/src/components/app/DatabaseView.tsx b/src/components/app/DatabaseView.tsx
+index a62007a..38b9510 100644
+--- a/src/components/app/DatabaseView.tsx
++++ b/src/components/app/DatabaseView.tsx
+@@ -1,7 +1,7 @@
+ import { Suspense, useCallback, useMemo } from 'react';
+ import { useSearchParams } from 'react-router-dom';
+ 
+-import { ViewComponentProps, ViewLayout, YDatabase, YjsEditorKey } from '@/application/types';
++import { ViewComponentProps, ViewLayout } from '@/application/types';
+ import { useAppOutline } from '@/components/app/app.hooks';
+ import { Database } from '@/components/database';
+ import { findView } from '@/components/_shared/outline/utils';
+@@ -54,7 +54,6 @@ function DatabaseView(props: ViewComponentProps) {
+ 
+   const rowId = search.get('r') || undefined;
+   const doc = props.doc;
+-  const database = doc?.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.database) as YDatabase;
+   const skeleton = useMemo(() => {
+     if (rowId) {
+       return <DocumentSkeleton />;
+@@ -72,7 +71,7 @@ function DatabaseView(props: ViewComponentProps) {
+     }
+   }, [rowId, viewMeta.layout]);
+ 
+-  if (!viewId || !doc || !database) return null;
++  if (!viewId || !doc) return null;
+ 
+   return (
+     <div
+diff --git a/src/components/database/Database.tsx b/src/components/database/Database.tsx
+index d63b14d..07b6eda 100644
+--- a/src/components/database/Database.tsx
++++ b/src/components/database/Database.tsx
+@@ -1,5 +1,4 @@
+-import { debounce } from 'lodash-es';
+-import { useCallback, useEffect, useMemo, useState } from 'react';
++import { useCallback, useEffect, useState } from 'react';
+ 
+ import {
+   AppendBreadcrumb,
+@@ -10,6 +9,7 @@ import {
+   RowId,
+   UIVariant,
+   YDatabase,
++  YDatabaseRowOrders,
+   YDoc,
+   YjsDatabaseKey,
+   YjsEditorKey,
+@@ -45,6 +45,82 @@ export interface Database2Props {
+   createFolderView?: (payload: CreateFolderViewPayload) => Promise<string>;
+ }
+ 
++function useViewRowDocs(doc: YDoc, ordersViewId: string, rowId?: RowId, createRowDoc?: CreateRowDoc) {
++  const [loaded, setLoaded] = useState<{
++    doc: YDoc;
++    ordersViewId: string;
++    rowId?: RowId;
++    rows: Record<RowId, YDoc>;
++  } | null>(null);
++
++  useEffect(() => {
++    const openRow = createRowDoc;
++    if (!openRow) return;
++    const root = doc.getMap(YjsEditorKey.data_section);
++    let observedOrders: YDatabaseRowOrders | undefined;
++    let selectedIds: RowId[] | undefined;
++    let timer: ReturnType<typeof setTimeout>;
++    let generation = 0;
++
++    const load = async (ids: RowId[], request: number) => {
++      const rows: Record<RowId, YDoc> = {};
++
++      for (const id of ids) {
++        if (request !== generation) return;
++        rows[id] = await openRow(`${doc.guid}_rows_${id}`);
++      }
++      if (request === generation) setLoaded({ doc, ordersViewId, rowId, rows });
++    };
++
++    function sync(events?: readonly { target: unknown }[]) {
++      // A cold Y.Doc can receive the database, its views and their row orders later.
++      const db = root.get(YjsEditorKey.database) as YDatabase | undefined;
++      const orders = db?.get(YjsDatabaseKey.views)?.get(ordersViewId)?.get(YjsDatabaseKey.row_orders);
++
++      if (events && orders === observedOrders && !events.some(({ target }) => target === orders)) return;
++      observedOrders = orders;
++      const ids = orders?.toArray().map(({ id }) => id).filter(Boolean);
++      const next = rowId && ids ? (ids.includes(rowId) ? [rowId] : []) : ids;
++
++      if (next && selectedIds && next.length === selectedIds.length && next.every((id, i) => id === selectedIds?.[i])) {
++        return;
++      }
++      selectedIds = next;
++      const request = ++generation;
++      clearTimeout(timer);
++      if (!next || (rowId && !next.length)) {
++        setLoaded(null);
++        return;
++      }
++      const start = () => {
++        void load(next, request).catch((error) => {
++          if (request === generation) {
++            console.error('Could not load database rows', error);
++            setLoaded(null);
++          }
++        });
++      };
++
++      if (rowId) {
++        start();
++      } else {
++        timer = setTimeout(start, 200);
++      }
++    }
++
++    root.observeDeep(sync);
++    sync();
++    return () => {
++      ++generation;
++      clearTimeout(timer);
++      root.unobserveDeep(sync);
++    };
++  }, [doc, ordersViewId, rowId, createRowDoc]);
++
++  if (!createRowDoc || !loaded || loaded.doc !== doc || loaded.ordersViewId !== ordersViewId || loaded.rowId !== rowId) return null;
++  return loaded.rows;
++}
++
+ function Database(props: Database2Props) {
+   const {
+     doc,
+@@ -61,42 +137,7 @@ function Database(props: Database2Props) {
+     loadView,
+     navigateToView,
+   } = props;
+-  const database = doc.getMap(YjsEditorKey.data_section)?.get(YjsEditorKey.database) as YDatabase | null;
+-  const view = database?.get(YjsDatabaseKey.views)?.get(iidIndex);
+-
+-  const rowOrders = view?.get(YjsDatabaseKey.row_orders);
+-  const [rowIds, setRowIds] = useState<RowId[]>([]);
+-  const [rowDocMap, setRowDocMap] = useState<Record<RowId, YDoc> | null>(null);
+-
+-  const updateRowMap = useCallback(async () => {
+-    const newRowMap: Record<RowId, YDoc> = {};
+-
+-    if (!rowIds || !createRowDoc) return;
+-    for (const id of rowIds) {
+-      if (!id) {
+-        continue;
+-      }
+-
+-      const rowKey = `${doc.guid}_rows_${id}`;
+-
+-      newRowMap[id] = await createRowDoc(rowKey);
+-    }
+-
+-    setRowDocMap(newRowMap);
+-  }, [createRowDoc, doc.guid, rowIds]);
+-
+-  const debounceUpdateRowMap = useMemo(() => {
+-    return debounce(updateRowMap, 200);
+-  }, [updateRowMap]);
+-
+-  useEffect(() => {
+-    void debounceUpdateRowMap();
+-  }, [debounceUpdateRowMap]);
+-
+-  useEffect(() => {
+-    console.log('Database.tsx: database', database?.toJSON());
+-    console.log('Database.tsx: rowDocMap', rowDocMap);
+-  }, [rowDocMap, database]);
++  const rowDocMap = useViewRowDocs(doc, iidIndex, rowId, createRowDoc);
+ 
+   const createNewRowDoc = useCallback(
+     async (rowKey: string) => {
+@@ -111,19 +152,6 @@ function Database(props: Database2Props) {
+     [createRowDoc]
+   );
+ 
+-  const handleUpdateRowDocMap = useCallback(async () => {
+-    setRowIds(rowOrders?.toJSON().map(({ id }: { id: string }) => id) || []);
+-  }, [rowOrders]);
+-
+-  useEffect(() => {
+-    void handleUpdateRowDocMap();
+-
+-    rowOrders?.observe(handleUpdateRowDocMap);
+-    return () => {
+-      rowOrders?.unobserve(handleUpdateRowDocMap);
+-    };
+-  }, [handleUpdateRowDocMap, rowOrders]);
+-
+   const [openModalRowId, setOpenModalRowId] = useState<string | null>(null);
+   const [openModalViewId, setOpenModalViewId] = useState<string | null>(null);
+   const [openModalRowDatabaseDoc, setOpenModalRowDatabaseDoc] = useState<YDoc | null>(null);
+@@ -181,10 +209,16 @@ function Database(props: Database2Props) {
+     return null;
+   }
+ 
++  // The bookmark can outlive a linked tab. Keep its presentation settings
++  // while that tab exists; membership always comes from the canonical view.
++  const database = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase | undefined;
++  const contextViewId = rowId && !database?.get(YjsDatabaseKey.views)?.has(viewId) ? iidIndex : viewId;
++
+   return (
+     <div className={'flex w-full flex-1 justify-center'}>
+       <DatabaseContextProvider
+         {...props}
++        viewId={contextViewId}
+         isDatabaseRowPage={!!rowId}
+         navigateToRow={handleOpenRow}
+         databaseDoc={doc}
+@@ -193,7 +227,7 @@ function Database(props: Database2Props) {
+         createRowDoc={createNewRowDoc}
+       >
+         {rowId ? (
+-          <DatabaseRow appendBreadcrumb={appendBreadcrumb} rowId={rowId} />
++          <DatabaseRow key={rowId} appendBreadcrumb={appendBreadcrumb} rowId={rowId} />
+         ) : (
+           <div className='wiki-database relative flex w-full flex-1 select-text flex-col overflow-y-hidden'>
+             <DatabaseViews
+diff --git a/src/components/database/__tests__/DatabaseRowStartup.test.tsx b/src/components/database/__tests__/DatabaseRowStartup.test.tsx
+new file mode 100644
+index 0000000..c39f988
+--- /dev/null
++++ b/src/components/database/__tests__/DatabaseRowStartup.test.tsx
+@@ -0,0 +1,118 @@
++import { act, render, screen, waitFor } from '@testing-library/react';
++import type { ReactNode } from 'react';
++import * as Y from 'yjs';
++
++import { YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
++
++import Database from '../Database';
++
++jest.mock('../DatabaseContext', () => ({
++  DatabaseContextProvider: ({ rowDocMap, viewId, children }: { rowDocMap: Record<string, Y.Doc>; viewId: string; children: ReactNode }) => (
++    <div data-testid='loaded' data-rows={Object.keys(rowDocMap).join(',')} data-view={viewId}>{children}</div>
++  ),
++}));
++jest.mock('../DatabaseRow', () => ({ DatabaseRow: ({ rowId }: { rowId: string }) => <span>{rowId}</span> }));
++jest.mock('../DatabaseRowModal', () => () => null);
++jest.mock('../DatabaseViews', () => ({ __esModule: true, default: () => <span>Grid</span> }));
++
++const ids = Array.from({ length: 141 }, (_, i) => `row-${i}`);
++const first = ids[71];
++const second = ids[77];
++
++function hydrate(doc: Y.Doc, canonical = ids, selected = canonical) {
++  const root = new Y.Map();
++  const views = new Y.Map();
++  for (const [key, keys] of [['grid', canonical], ['filtered', selected]] as const) {
++    const orders = new Y.Array();
++    orders.push(keys.map((id) => ({ id, height: 30 })));
++    const view = new Y.Map();
++    view.set(YjsDatabaseKey.row_orders, orders);
++    views.set(key, view);
++  }
++  root.set(YjsDatabaseKey.views, views);
++  doc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, root);
++}
++
++function page(doc: Y.Doc, createRowDoc: (key: string) => Promise<YDoc>, rowId?: string, viewId = 'grid') {
++  return <Database doc={doc as YDoc} workspaceId='workspace' createRowDoc={createRowDoc}
++    viewId={viewId} iidIndex='grid' iidName='Grid' visibleViewIds={['grid', 'filtered']}
++    onChangeView={jest.fn()} rowId={rowId} />;
++}
++
++it('opens only the requested row, follows a row switch/back and restores the full grid', async () => {
++  const doc = new Y.Doc();
++  hydrate(doc);
++  const create = jest.fn(async (_key: string) => new Y.Doc() as YDoc);
++  const { rerender } = render(page(doc, create, first));
++  await screen.findByText(first);
++  const calls = () => create.mock.calls.map(([key]) => key);
++  expect(calls()).toEqual([`${doc.guid}_rows_${first}`]);
++  rerender(page(doc, create, second));
++  await waitFor(() => expect(screen.getByTestId('loaded').getAttribute('data-rows')).toBe(second));
++  rerender(page(doc, create, first));
++  await waitFor(() => expect(screen.getByTestId('loaded').getAttribute('data-rows')).toBe(first));
++  expect(calls().every((key) => key.endsWith(first) || key.endsWith(second))).toBe(true);
++  rerender(page(doc, create));
++  await waitFor(() => expect(screen.getByTestId('loaded').getAttribute('data-rows')).toBe(ids.join(',')));
++});
++
++it('waits for canonical row membership even when the selected view also contains other rows', async () => {
++  const doc = new Y.Doc();
++  const create = jest.fn(async (_key: string) => new Y.Doc() as YDoc);
++  const { rerender } = render(page(doc, create, second, 'filtered'));
++  expect(create).not.toHaveBeenCalled();
++  act(() => hydrate(doc, [second], [first, second]));
++  await waitFor(() => expect(screen.getByTestId('loaded').getAttribute('data-rows')).toBe(second));
++  expect(create.mock.calls.map(([key]) => key)).toEqual([`${doc.guid}_rows_${second}`]);
++  rerender(page(doc, create, first, 'filtered'));
++  expect(screen.queryByText(first)).toBeNull();
++  expect(create).toHaveBeenCalledTimes(1);
++});
++
++it('opens a saved bookmark whose selected view was deleted without requesting unrelated rows', async () => {
++  const doc = new Y.Doc();
++  hydrate(doc);
++  const create = jest.fn(async (_key: string) => new Y.Doc() as YDoc);
++  render(page(doc, create, first, 'deleted-view'));
++  await screen.findByText(first);
++  expect(screen.getByTestId('loaded').getAttribute('data-view')).toBe('grid');
++  expect(create.mock.calls.map(([key]) => key)).toEqual([`${doc.guid}_rows_${first}`]);
++});
++
++it('retains valid linked-view settings while opening a row from canonical membership', async () => {
++  const doc = new Y.Doc();
++  hydrate(doc, ids, [second]);
++  const create = jest.fn(async (_key: string) => new Y.Doc() as YDoc);
++  render(page(doc, create, first, 'filtered'));
++  await screen.findByText(first);
++  expect(screen.getByTestId('loaded').getAttribute('data-view')).toBe('filtered');
++  expect(create.mock.calls.map(([key]) => key)).toEqual([`${doc.guid}_rows_${first}`]);
++});
++
++it('does not let a delayed previous row replace the newly selected editor', async () => {
++  const doc = new Y.Doc();
++  hydrate(doc);
++  let finish!: (value: YDoc) => void;
++  const pending = new Promise<YDoc>((resolve) => { finish = resolve; });
++  const create = jest.fn((key: string) => key.endsWith(first) ? pending : Promise.resolve(new Y.Doc() as YDoc));
++  const { rerender } = render(page(doc, create, first));
++  await waitFor(() => expect(create).toHaveBeenCalledWith(`${doc.guid}_rows_${first}`));
++  rerender(page(doc, create, second));
++  await waitFor(() => expect(screen.getByTestId('loaded').getAttribute('data-rows')).toBe(second));
++  await act(async () => { finish(new Y.Doc() as YDoc); await pending; });
++  expect(screen.getByTestId('loaded').getAttribute('data-rows')).toBe(second);
++});
++
++it('stops registering unrelated rows if a grid load is overtaken by a row link', async () => {
++  const doc = new Y.Doc();
++  hydrate(doc);
++  let finish!: (value: YDoc) => void;
++  const pending = new Promise<YDoc>((resolve) => { finish = resolve; });
++  const create = jest.fn((key: string) => key.endsWith(ids[0]) ? pending : Promise.resolve(new Y.Doc() as YDoc));
++  const { rerender } = render(page(doc, create));
++  await waitFor(() => expect(create).toHaveBeenCalledWith(`${doc.guid}_rows_${ids[0]}`));
++  rerender(page(doc, create, second));
++  await waitFor(() => expect(screen.getByTestId('loaded').getAttribute('data-rows')).toBe(second));
++  await act(async () => { finish(new Y.Doc() as YDoc); await pending; });
++  expect(create.mock.calls.map(([key]) => key)).toEqual([`${doc.guid}_rows_${ids[0]}`, `${doc.guid}_rows_${second}`]);
++});
+diff --git a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
+index ebe8b04..759e9f2 100644
+--- a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
++++ b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
+@@ -1,3 +1,4 @@
++import { t } from 'i18next';
+ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import { toast } from 'sonner';
+ 
+@@ -106,56 +107,41 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+     return () => root.unobserve(updateReadiness);
+   }, [doc]);
+ 
+-  const handleOpenDocument = useCallback(
+-    async (documentId: string) => {
+-      if (!loadView) return;
+-      setLoading(true);
+-      try {
+-        setDoc(null);
+-        const doc = await loadView(documentId, true);
+-
+-        setDoc(doc);
+-        // eslint-disable-next-line
+-      } catch (e: any) {
+-        console.error(e);
+-        toast.error(e.message);
+-      } finally {
+-        setLoading(false);
+-      }
+-    },
+-    [loadView]
+-  );
+-  const handleCreateDocument = useCallback(
+-    async (documentId: string) => {
+-      if (!createOrphanedView || !documentId) return;
+-      setLoading(true);
++  useEffect(() => {
++    let current = true;
++    setDoc(null);
++    setLoading(true);
++    if (!documentId || !loadView) return;
++
++    const open = async () => {
+       try {
+-        setDoc(null);
+-        await createOrphanedView({ document_id: documentId });
++        try {
++          await checkIfRowDocumentExists?.(rowId);
++        } catch (error) {
++          // The service rejects its successful { exists: false } response along
++          // with transport and application errors. Only the former permits creation.
++          const result = error as { code?: number; data?: { exists?: boolean } } | null;
++
++          if (!(result?.code === 0 && result.data?.exists === false)) throw error;
++          if (!current || readOnly || !createOrphanedView) return;
++          await createOrphanedView({ document_id: documentId });
++        }
++        if (!current) return;
++        const rowDocument = await loadView(documentId, true);
+ 
+-        await handleOpenDocument(documentId);
+-        // eslint-disable-next-line
+-      } catch (e: any) {
+-        toast.error(e.message);
++        if (current) setDoc(rowDocument);
++      } catch {
++        if (current) toast.error(t('landingPage.error.title'));
+       } finally {
+-        setLoading(false);
++        if (current) setLoading(false);
+       }
+-    },
+-    [createOrphanedView, handleOpenDocument]
+-  );
++    };
+ 
+-  useEffect(() => {
+-    if (!documentId) return;
+-
+-    void (async () => {
+-      try {
+-        await checkIfRowDocumentExists?.(rowId);
+-        void handleOpenDocument(documentId);
+-      } catch (e) {
+-        void handleCreateDocument(documentId);
+-      }
+-    })();
+-  }, [handleOpenDocument, documentId, handleCreateDocument, checkIfRowDocumentExists, rowId]);
++    void open();
++    return () => {
++      current = false;
++    };
++  }, [checkIfRowDocumentExists, createOrphanedView, documentId, loadView, readOnly, rowId]);
+ 
+   const getMoreAIContext = useCallback(() => {
+     return JSON.stringify(properties);
+diff --git a/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx b/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
+index 7147270..241dfd2 100644
+--- a/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
++++ b/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
+@@ -1,5 +1,6 @@
+ import { act, render, screen, waitFor } from '@testing-library/react';
+ import * as Y from 'yjs';
++import { toast } from 'sonner';
+ 
+ import { metaIdFromRowId } from '@/application/database-yjs/const';
+ import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
+@@ -8,6 +9,8 @@ import { YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+ 
+ import { DatabaseRowSubDocument } from '../DatabaseRowSubDocument';
+ 
++jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
++
+ jest.mock('@/application/database-yjs/dispatch', () => ({
+   useUpdateRowMetaDispatch: () => jest.fn(),
+ }));
+@@ -43,7 +46,7 @@ function receiveDocument(rowDocument: Y.Doc) {
+   receiveUpdate(rowDocument, (root) => root.set(YjsEditorKey.document, new Y.Map()));
+ }
+ 
+-function renderRow(rowDoc: Y.Doc, rowDocument: Y.Doc) {
++function renderRow(rowDoc: Y.Doc, rowDocument: Y.Doc, overrides: Partial<DatabaseContextState> = {}) {
+   const databaseDoc = new Y.Doc();
+   const database = new Y.Map();
+   database.set(YjsDatabaseKey.fields, new Y.Map());
+@@ -51,7 +54,7 @@ function renderRow(rowDoc: Y.Doc, rowDocument: Y.Doc) {
+   const loadView = jest.fn().mockResolvedValue(rowDocument as YDoc);
+   const value = {
+     databaseDoc, rowDocMap: { [rowId]: rowDoc }, readOnly: false,
+-    loadView, checkIfRowDocumentExists: jest.fn().mockResolvedValue(undefined),
++    loadView, checkIfRowDocumentExists: jest.fn().mockResolvedValue(undefined), ...overrides,
+   } as DatabaseContextState;
+ 
+   render(
+@@ -87,3 +90,44 @@ it('mounts the row editor when its initially empty subdocument receives its firs
+ 
+   expect((await screen.findByTestId('row-editor')).textContent).toBe(documentId);
+ });
++
++beforeEach(() => jest.clearAllMocks());
++
++it.each([{ code: 1057 }, { code: -2 }, new Error('Disconnected')])(
++  'does not create a document when existence is unknown or denied', async (error) => {
++    const row = new Y.Doc();
++    receiveRow(row);
++    const createOrphanedView = jest.fn();
++    const checkIfRowDocumentExists = jest.fn().mockRejectedValue(error);
++    const loadView = renderRow(row, new Y.Doc(), { createOrphanedView, checkIfRowDocumentExists });
++
++    await waitFor(() => expect(toast.error).toHaveBeenCalled());
++    expect(createOrphanedView).not.toHaveBeenCalled();
++    expect(loadView).not.toHaveBeenCalled();
++  }
++);
++
++it('creates an editable row document when the server confirms it has no document', async () => {
++  const row = new Y.Doc();
++  receiveRow(row);
++  const createOrphanedView = jest.fn().mockResolvedValue(undefined);
++  const checkIfRowDocumentExists = jest.fn().mockRejectedValue({ code: 0, data: { exists: false } });
++  const loadView = renderRow(row, new Y.Doc(), { createOrphanedView, checkIfRowDocumentExists });
++
++  await waitFor(() => expect(loadView).toHaveBeenCalledWith(documentId, true));
++  expect(createOrphanedView).toHaveBeenCalledWith({ document_id: documentId });
++});
++
++it('never creates a missing document from a read-only view', async () => {
++  const row = new Y.Doc();
++  receiveRow(row);
++  const createOrphanedView = jest.fn();
++  const missing = Promise.reject({ code: 0, data: { exists: false } });
++  const checkIfRowDocumentExists = jest.fn().mockReturnValue(missing);
++  const loadView = renderRow(row, new Y.Doc(), { readOnly: true, createOrphanedView, checkIfRowDocumentExists });
++
++  await act(async () => { await missing.catch(() => undefined); });
++  expect(checkIfRowDocumentExists).toHaveBeenCalledWith(rowId);
++  expect(createOrphanedView).not.toHaveBeenCalled();
++  expect(loadView).not.toHaveBeenCalled();
++});

@@ -47,7 +47,7 @@ fn test_callout_parser_with_custom_icon() {
 
   let block = create_callout_block(
     &mut test,
-    "Hello AppFlowy".to_string(),
+    "Hello team".to_string(),
     Some("⚠️".to_string()),
     "",
   );
@@ -57,7 +57,7 @@ fn test_callout_parser_with_custom_icon() {
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::Markdown);
   let result = parser.parse(&block, &context).unwrap();
 
-  assert_eq!(result.content, "> ⚠️ Hello AppFlowy");
+  assert_eq!(result.content, "> ⚠️ Hello team");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn test_callout_parser_plain_text_format() {
 
   let block = create_callout_block(
     &mut test,
-    "Hello AppFlowy".to_string(),
+    "Hello team".to_string(),
     Some("📝".to_string()),
     "",
   );
@@ -77,7 +77,7 @@ fn test_callout_parser_plain_text_format() {
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::PlainText);
   let result = parser.parse(&block, &context).unwrap();
 
-  assert_eq!(result.content, "📝 Hello AppFlowy");
+  assert_eq!(result.content, "📝 Hello team");
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn test_callout_parser_with_indent() {
 
   let block = create_callout_block(
     &mut test,
-    "Hello AppFlowy".to_string(),
+    "Hello team".to_string(),
     Some("💡".to_string()),
     "",
   );
@@ -98,5 +98,5 @@ fn test_callout_parser_with_indent() {
     ParseContext::new(&document_data, &document_parser, OutputFormat::Markdown).with_depth(2);
   let result = parser.parse(&block, &context).unwrap();
 
-  assert_eq!(result.content, "    > 💡 Hello AppFlowy");
+  assert_eq!(result.content, "    > 💡 Hello team");
 }

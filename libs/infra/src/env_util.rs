@@ -1,6 +1,6 @@
 use std::env::VarError;
 
-/// Read a setting, accepting its former AppFlowy environment name when the Wiki setting is absent.
+/// Read a setting, accepting its legacy environment name when the Wiki setting is absent.
 pub fn read_env_var(key: &str) -> Result<String, VarError> {
   read_env_var_with(key, |name| std::env::var(name))
 }
