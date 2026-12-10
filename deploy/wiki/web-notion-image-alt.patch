@@ -1,0 +1,58 @@
+diff --git a/src/application/types.ts b/src/application/types.ts
+index 3263e62..8e060b6 100644
+--- a/src/application/types.ts
++++ b/src/application/types.ts
+@@ -124,2 +124,3 @@ export interface ImageBlockData extends BlockData {
+   url?: string;
++  alt?: string;
+   width?: number;
+diff --git a/src/components/editor/components/blocks/image/ImageRender.tsx b/src/components/editor/components/blocks/image/ImageRender.tsx
+index 3c3f10e..1fdf277 100644
+--- a/src/components/editor/components/blocks/image/ImageRender.tsx
++++ b/src/components/editor/components/blocks/image/ImageRender.tsx
+@@ -68,2 +68,3 @@ function ImageRender({
+         url={url}
++        alt={node.data.alt}
+         onLoad={() => {
+diff --git a/src/components/editor/components/blocks/image/Img.tsx b/src/components/editor/components/blocks/image/Img.tsx
+index 3aef54b..d38fdd5 100644
+--- a/src/components/editor/components/blocks/image/Img.tsx
++++ b/src/components/editor/components/blocks/image/Img.tsx
+@@ -11,2 +11,3 @@ function Img({
+   url,
++  alt = '',
+   width,
+@@ -14,2 +15,3 @@ function Img({
+   url: string;
++  alt?: string;
+   imgRef?: React.RefObject<HTMLImageElement>;
+@@ -102,3 +104,3 @@ function Img({
+         src={localUrl}
+-        alt={''}
++        alt={alt}
+         onLoad={() => {
+diff --git a/src/components/editor/components/blocks/image/__tests__/Img.test.tsx b/src/components/editor/components/blocks/image/__tests__/Img.test.tsx
+new file mode 100644
+index 0000000..f99505e
+--- /dev/null
++++ b/src/components/editor/components/blocks/image/__tests__/Img.test.tsx
+@@ -0,0 +1,19 @@
++import { render, screen, waitFor } from '@testing-library/react';
++
++import Img from '../Img';
++import { checkImage } from '@/utils/image';
++
++jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
++jest.mock('@/assets/icons/error.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/utils/image', () => ({ checkImage: jest.fn() }));
++
++test('renders imported alternative text with the resolved image', async () => {
++  const url = 'https://wiki.example/asset.png';
++
++  jest.mocked(checkImage).mockResolvedValue({ ok: true, status: 200, statusText: 'OK', validatedUrl: url });
++  render(<Img url={url} alt='Site diagram' width={320} />);
++
++  const image = screen.getByRole('img', { name: 'Site diagram' });
++
++  await waitFor(() => expect(image.getAttribute('src')).toBe(url));
++});

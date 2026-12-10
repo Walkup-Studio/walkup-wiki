@@ -80,6 +80,7 @@ async fn markdown_keeps_scoped_files_rows_and_relative_pages() {
     )
   );
   assert_eq!(image.data["image_type"], 1);
+  assert_eq!(image.data["alt"], "diagram");
   assert_eq!(
     file.data["url"],
     format!(
@@ -397,6 +398,13 @@ async fn previews_stay_inside_their_nested_list_and_url_labels_keep_the_authored
   let data = doc.get_document_data().unwrap();
   let previews: Vec<_> = data.blocks.values().filter(|b| b.ty == "image").collect();
   assert_eq!(previews.len(), 2);
+  assert_eq!(
+    previews
+      .iter()
+      .filter_map(|block| block.data.get("alt").and_then(serde_json::Value::as_str))
+      .collect::<HashSet<_>>(),
+    HashSet::from(["one", "two"])
+  );
   for block in previews {
     let parent = &data.blocks[&block.parent];
     let children = &data.meta.children_map[&parent.children];
