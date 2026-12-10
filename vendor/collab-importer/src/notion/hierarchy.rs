@@ -493,7 +493,7 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
     );
     db_of_row.insert(doc.clone(), db.clone());
   }
-  let links = ExportLinks::new(root.clone(), targets, assets)?
+  let mut links = ExportLinks::new(root.clone(), targets, assets)?
     .require_local_targets(root.join(SIDECAR).try_exists()?);
   links.restored = super::restore::load(&root, &tables, &row_pages)?;
   let source_paths = sources.keys().cloned().collect::<Vec<_>>();
