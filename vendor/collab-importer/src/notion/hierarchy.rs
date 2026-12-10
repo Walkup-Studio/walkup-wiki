@@ -280,7 +280,7 @@ fn hierarchy_sources(root: &Path, workspace: &str) -> Result<SourceInventory> {
       continue;
     }
     let path = item.into_path();
-    if path == root.join(SIDECAR) {
+    if path == root.join(SIDECAR) || path == root.join(super::restore::SIDECAR) {
       continue;
     }
     if is_markdown(&path) || path.extension().is_some_and(|ext| ext == "csv") {
@@ -505,6 +505,7 @@ pub(super) fn discover(root: &Path, host: &str, workspace: &str) -> Result<Vec<N
   }
   let mut links = ExportLinks::new(root.clone(), targets, assets)?
     .require_local_targets(root.join(SIDECAR).try_exists()?);
+  links.restored = super::restore::load(&root, &tables, &row_pages)?;
   let source_paths = sources.keys().cloned().collect::<Vec<_>>();
   let unlinked = links.scan_attachments(&source_paths)?;
   relation
