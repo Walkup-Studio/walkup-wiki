@@ -155,7 +155,7 @@ index 0000000..dbaca7e
 +  expect(read).toHaveBeenCalledTimes(1);
 +});
 diff --git a/src/application/services/js-services/__tests__/index.test.ts b/src/application/services/js-services/__tests__/index.test.ts
-index 16c5fd8..d37fe4e 100644
+index 16c5fd8..9959162 100644
 --- a/src/application/services/js-services/__tests__/index.test.ts
 +++ b/src/application/services/js-services/__tests__/index.test.ts
 @@ -2,15 +2,19 @@ import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYj
@@ -178,7 +178,7 @@ index 16c5fd8..d37fe4e 100644
    };
  });
  jest.mock('nanoid', () => {
-@@ -46,6 +50,51 @@ describe('AFClientService', () => {
+@@ -46,6 +50,90 @@ describe('AFClientService', () => {
      });
    });
  
@@ -225,6 +225,45 @@ index 16c5fd8..d37fe4e 100644
 +    expect(directory.mock.calls[0][1]?.aborted).toBe(false);
 +    finish([{ id: 'db', views: [{ view_id: 'view' }] }]);
 +    await expect(second).resolves.toEqual({db: 'view'});
++  });
++
++  it('isolates a bookmarked canonical view from a failing broad directory and a different view', async () => {
++    jest.mocked(getTokenParsed).mockReturnValue({user: {id: 'owner'}} as ReturnType<typeof getTokenParsed>);
++    const directory = jest.mocked(getWorkspaceDatabases);
++    const canonical = 'b1b28ccb-f2a6-4d33-92bb-6db152a17328';
++    const another = 'f8377114-3c50-4a4f-9fc8-40cd3df69727';
++    const database = '9af43529-3621-4ce3-af1c-f66c8a207f49';
++    directory.mockImplementation(async (_workspace, _signal, viewId) => {
++      if (!viewId) throw {code: 1057};
++      return [{id: database, views: [{view_id: viewId}]}];
++    });
++    const route = new AbortController();
++    const broad = expect(service.getAppDatabaseViewRelations('ws')).rejects.toMatchObject({code: 1057});
++    const a = service.getBookmarkDatabaseId('ws', canonical, route.signal);
++    const same = service.getBookmarkDatabaseId('ws', canonical, route.signal);
++    const b = service.getBookmarkDatabaseId('ws', another, route.signal);
++    await broad;
++    expect(await Promise.all([a, same, b])).toEqual([database, database, database]);
++    expect(directory.mock.calls.map(([, , view]) => view)).toEqual([undefined, canonical, another]);
++  });
++
++  it('accepts only one explicit mapping of the requested bookmark and never falls back to the full directory', async () => {
++    jest.mocked(getTokenParsed).mockReturnValue({user: {id: 'owner'}} as ReturnType<typeof getTokenParsed>);
++    const directory = jest.mocked(getWorkspaceDatabases);
++    const canonical = 'b1b28ccb-f2a6-4d33-92bb-6db152a17328';
++    const id = '9af43529-3621-4ce3-af1c-f66c8a207f49';
++    const alias = {view_id: canonical};
++    const signal = new AbortController().signal;
++    directory.mockResolvedValueOnce([]).mockResolvedValueOnce([{id, views: [{view_id: 'other'}]}])
++      .mockResolvedValueOnce([{id, views: [alias]}, {id, views: [alias]}])
++      .mockResolvedValueOnce([{id, views: [alias, alias]}])
++      .mockRejectedValueOnce({code: 1012});
++    await expect(service.getBookmarkDatabaseId('ws', canonical, signal)).resolves.toBeUndefined();
++    for (let index = 0; index < 3; index++) {
++      await expect(service.getBookmarkDatabaseId('ws', canonical, signal)).rejects.toThrow();
++    }
++    await expect(service.getBookmarkDatabaseId('ws', canonical, signal)).rejects.toMatchObject({code: 1012});
++    expect(directory.mock.calls.map(([, , viewId]) => viewId)).toEqual(Array(5).fill(canonical));
 +  });
 +
    it('should get view meta', async () => {
@@ -378,26 +417,54 @@ index 0000000..735e8a2
 +    }
 +  };
 +}
+diff --git a/src/application/services/js-services/http/__tests__/database-directory.test.ts b/src/application/services/js-services/http/__tests__/database-directory.test.ts
+new file mode 100644
+index 0000000..db9aeb3
+--- /dev/null
++++ b/src/application/services/js-services/http/__tests__/database-directory.test.ts
+@@ -0,0 +1,20 @@
++import { getAxiosInstance, getWorkspaceDatabases, initAPIService } from '../http_api';
++
++jest.mock('@/application/session/token', () => ({ getTokenParsed: () => null }));
++jest.mock('@/components/_shared/notify', () => ({ notify: {} }));
++jest.mock('../gotrue', () => ({ initGrantService: jest.fn() }));
++
++it('adds only the canonical view_id query for a bookmark and leaves the ordinary directory unfiltered', async () => {
++  const origin = 'https://wiki.example.test';
++  initAPIService({ baseURL: origin, gotrueURL: origin, wsURL: 'wss://wiki.example.test' });
++  const client = getAxiosInstance()!;
++  const get = jest.spyOn(client, 'get').mockResolvedValue({ data: { code: 0, data: [] } });
++  const canonical = 'b1b28ccb-f2a6-4d33-92bb-6db152a17328';
++  const signal = new AbortController().signal;
++  await getWorkspaceDatabases('workspace', signal, canonical);
++  await getWorkspaceDatabases('workspace', signal);
++  expect(get.mock.calls.map(([url, config]) => client.getUri({ ...config, url }))).toEqual([
++    `${origin}/api/workspace/workspace/database?view_id=${canonical}`,
++    `${origin}/api/workspace/workspace/database`,
++  ]);
++});
 diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
-index a209e1d..e9abcc3 100644
+index a209e1d..f8d842b 100644
 --- a/src/application/services/js-services/http/http_api.ts
 +++ b/src/application/services/js-services/http/http_api.ts
-@@ -478,12 +478,12 @@ export async function updateCollab(
+@@ -478,12 +478,14 @@ export async function updateCollab(
    return context;
  }
  
 -export async function getWorkspaceDatabases(workspaceId: string) {
-+export async function getWorkspaceDatabases(workspaceId: string, signal?: AbortSignal) {
++export async function getWorkspaceDatabases(workspaceId: string, signal?: AbortSignal, viewId?: string) {
    const response = await axiosInstance?.get<{
      code: number;
      data: { id: string; views: { view_id: string }[] }[];
      message: string;
 -  }>(`/api/workspace/${workspaceId}/database`);
-+  }>(`/api/workspace/${workspaceId}/database`, { signal, timeout: 20000 });
++  }>(`/api/workspace/${workspaceId}/database`, {
++    params: viewId ? { view_id: viewId } : undefined, signal, timeout: 20000,
++  });
  
    if (!response || response.data.code !== 0) {
      throw response?.data ?? new Error('Database list unavailable');
-@@ -492,19 +492,22 @@ export async function getWorkspaceDatabases(workspaceId: string) {
+@@ -492,19 +494,22 @@ export async function getWorkspaceDatabases(workspaceId: string) {
    return response.data.data;
  }
  
@@ -421,7 +488,7 @@ index a209e1d..e9abcc3 100644
    });
  
    if (response?.data.code !== 0) {
-@@ -515,6 +518,8 @@ export async function getCollab(workspaceId: string, objectId: string, collabTyp
+@@ -515,6 +520,8 @@ export async function getCollab(workspaceId: string, objectId: string, collabTyp
  
    return {
      data: new Uint8Array(docState),
@@ -430,7 +497,7 @@ index a209e1d..e9abcc3 100644
    };
  }
  
-@@ -2215,7 +2220,7 @@ export async function addRecentPages(workspaceId: string, viewIds: string[]) {
+@@ -2215,7 +2222,7 @@ export async function addRecentPages(workspaceId: string, viewIds: string[]) {
    return Promise.reject(response?.data);
  }
  
@@ -439,7 +506,7 @@ index a209e1d..e9abcc3 100644
    const url = `/api/workspace/${workspaceId}/collab/${rowId}/row-document-collab-exists`;
  
    const response = await axiosInstance?.get<{
-@@ -2224,7 +2229,7 @@ export async function checkIfCollabExists(workspaceId: string, rowId: string) {
+@@ -2224,7 +2231,7 @@ export async function checkIfCollabExists(workspaceId: string, rowId: string) {
      data: {
        exists: boolean;
      };
@@ -449,18 +516,19 @@ index a209e1d..e9abcc3 100644
    if (response?.data.code === 0 && response?.data.data.exists === true) {
      return;
 diff --git a/src/application/services/js-services/index.ts b/src/application/services/js-services/index.ts
-index b646e53..a75e7bb 100644
+index b646e53..e3e5c9e 100644
 --- a/src/application/services/js-services/index.ts
 +++ b/src/application/services/js-services/index.ts
-@@ -26,6 +26,7 @@ import { APIService } from '@/application/services/js-services/http';
+@@ -26,6 +26,8 @@ import { APIService } from '@/application/services/js-services/http';
  import { AFService, AFServiceConfig, DatabaseRowPosition } from '@/application/services/services.type';
  import { emit, EventType } from '@/application/session';
  import { afterAuth, AUTH_CALLBACK_URL, withSignIn } from '@/application/session/sign_in';
++import { isWikiUuid } from '@/utils/wiki-uuid';
 +import { readWithSignal } from './bookmark-collab';
  import { getTokenParsed } from '@/application/session/token';
  import {
    TemplateCategoryFormValues,
-@@ -220,12 +221,44 @@ export class AFClientService implements AFService {
+@@ -220,12 +222,44 @@ export class AFClientService implements AFService {
      return deleteRowDoc(rowKey);
    }
  
@@ -474,14 +542,14 @@ index b646e53..a75e7bb 100644
 +    result: ReturnType<typeof APIService.getWorkspaceDatabases>; controller: AbortController; readers: number;
 +  }>();
 +
-+  private async readDatabaseDirectory(workspaceId: string, signal?: AbortSignal) {
++  private async readDatabaseDirectory(workspaceId: string, signal?: AbortSignal, viewId?: string) {
 +    const subject = getTokenParsed()?.user?.id;
 +    if (!subject || signal?.aborted) throw { code: 1011 };
-+    const key = JSON.stringify([workspaceId, subject]);
++    const key = JSON.stringify([workspaceId, subject, viewId]);
 +    let entry = this.pendingDirectories.get(key);
 +    if (!entry) {
 +      const controller = new AbortController();
-+      const result = APIService.getWorkspaceDatabases(workspaceId, controller.signal);
++      const result = APIService.getWorkspaceDatabases(workspaceId, controller.signal, viewId);
 +      entry = { result, controller, readers: 0 };
 +      this.pendingDirectories.set(key, entry);
 +      const forget = () => {
@@ -508,7 +576,7 @@ index b646e53..a75e7bb 100644
      const relations: DatabaseRelations = {};
  
      for (const database of databases) {
-@@ -239,8 +272,8 @@ export class AFClientService implements AFService {
+@@ -239,12 +273,25 @@ export class AFClientService implements AFService {
      return relations;
    }
  
@@ -519,20 +587,38 @@ index b646e53..a75e7bb 100644
  
      return databases.find((database) => database.views.some((view) => view.view_id === viewId))?.id;
    }
+ 
++  async getBookmarkDatabaseId(workspaceId: string, viewId: string, signal: AbortSignal) {
++    if (!isWikiUuid(viewId)) throw new Error('Invalid bookmark view ID');
++    const databases = await this.readDatabaseDirectory(workspaceId, signal, viewId);
++    if (!Array.isArray(databases)) throw new Error('Invalid bookmark database response');
++    if (!databases.length) return undefined;
++    const [database] = databases;
++    if (databases.length !== 1 || !isWikiUuid(database?.id) || !Array.isArray(database.views) ||
++      database.views.filter(view => view?.view_id === viewId).length !== 1) {
++      throw new Error('Invalid bookmark database mapping');
++    }
++    return database.id;
++  }
++
+   async getPublishInfo(viewId: string) {
+     if (this.publishViewInfo.has(viewId)) {
+       return this.publishViewInfo.get(viewId) as {
 diff --git a/src/application/services/services.type.ts b/src/application/services/services.type.ts
-index c12a30c..3fab6ba 100644
+index c12a30c..e63a9db 100644
 --- a/src/application/services/services.type.ts
 +++ b/src/application/services/services.type.ts
-@@ -97,7 +97,7 @@ export interface AppService {
+@@ -97,7 +97,8 @@ export interface AppService {
    }>;
    deleteRowDoc: (rowKey: string) => void;
    getAppDatabaseViewRelations: (workspaceId: string) => Promise<DatabaseRelations>;
 -  getAppDatabaseId: (workspaceId: string, viewId: string) => Promise<string | undefined>;
 +  getAppDatabaseId: (workspaceId: string, viewId: string, signal?: AbortSignal) => Promise<string | undefined>;
++  getBookmarkDatabaseId: (workspaceId: string, viewId: string, signal: AbortSignal) => Promise<string | undefined>;
    getAppOutline: (workspaceId: string) => Promise<View[]>;
    getAppView: (workspaceId: string, viewId: string) => Promise<View>;
    getAppFavorites: (workspaceId: string) => Promise<View[]>;
-@@ -166,7 +166,7 @@ export interface AppService {
+@@ -166,7 +167,7 @@ export interface AppService {
    generateAISummaryForRow: (workspaceId: string, payload: GenerateAISummaryRowPayload) => Promise<string>;
    generateAITranslateForRow: (workspaceId: string, payload: GenerateAITranslateRowPayload) => Promise<string>;
    createOrphanedView: (workspaceId: string, payload: { document_id: string }) => Promise<void>;
@@ -626,6 +712,63 @@ index afd627e..43f166a 100644
  
    // User operations
    getMentionUser?: (uuid: string) => Promise<MentionablePerson | undefined>;
+diff --git a/src/components/app/hooks/__tests__/bookmarkDirectory.test.tsx b/src/components/app/hooks/__tests__/bookmarkDirectory.test.tsx
+new file mode 100644
+index 0000000..95c96a9
+--- /dev/null
++++ b/src/components/app/hooks/__tests__/bookmarkDirectory.test.tsx
+@@ -0,0 +1,51 @@
++import { act, renderHook, waitFor } from '@testing-library/react';
++import * as Y from 'yjs';
++import { View, ViewLayout, Types } from '@/application/types';
++import { useWorkspaceData } from '../useWorkspaceData';
++import { useViewOperations } from '../useViewOperations';
++
++const workspace = 'f8377114-3c50-4a4f-9fc8-40cd3df69727';
++const canonical = 'b1b28ccb-f2a6-4d33-92bb-6db152a17328';
++const linkedTab = 'a0172141-bf2b-4477-aa82-bf42aebaa307';
++const physical = '9af43529-3621-4ce3-af1c-f66c8a207f49';
++const mockNavigate = jest.fn();
++let mockSearch = `?v=${linkedTab}&r=row`;
++const mockService = {
++  openWorkspace: jest.fn().mockResolvedValue(undefined), getAppOutline: jest.fn().mockResolvedValue([]), getAppTrash: jest.fn().mockResolvedValue([]),
++  getAppDatabaseViewRelations: jest.fn().mockResolvedValue({}), getAppDatabaseId: jest.fn(),
++  getBookmarkDatabaseId: jest.fn().mockResolvedValue(physical), addRecentPages: jest.fn().mockResolvedValue(undefined),
++  getPageDoc: jest.fn(async () => new Y.Doc({ guid: canonical })),
++};
++const mockAuth = { service: mockService, currentWorkspaceId: workspace, viewId: canonical, userWorkspaceInfo: { selectedWorkspace: { id: workspace } } };
++const mockRegister = jest.fn(ctx => ctx);
++jest.mock('react-router-dom', () => ({ useLocation: () => ({search: mockSearch}), useNavigate: () => mockNavigate, matchPath: () => null }));
++jest.mock('../../contexts/AuthInternalContext', () => ({ useAuthInternal: () => mockAuth }));
++jest.mock('../../contexts/SyncInternalContext', () => ({ useSyncInternal: () => ({registerSyncContext: mockRegister}) }));
++jest.mock('@/application/session/token', () => ({ getTokenParsed: () => ({user: {id: 'owner'}}) }));
++jest.mock('@/components/_shared/outline/utils', () => ({
++  findView: (views: View[], id: string) => views.find(view => view.view_id === id), findViewByLayout: () => undefined,
++}));
++beforeEach(() => { jest.clearAllMocks(); mockSearch = `?v=${linkedTab}&r=row`; });
++
++it('registers the physical parent via the canonical view despite a different selected tab', async () => {
++  const {result} = renderHook(useViewOperations);
++  const scope = { workspaceId: workspace, subject: 'owner', signal: new AbortController().signal, onStage: jest.fn() };
++  await act(async () => {
++    const doc = await result.current.loadView(canonical, false, true, [{view_id: canonical, layout: ViewLayout.Grid}] as View[], scope);
++    expect(doc.guid).toBe(physical);
++  });
++  expect(mockService.getBookmarkDatabaseId).toHaveBeenCalledWith(workspace, canonical, scope.signal);
++  expect(mockService.getAppDatabaseId).not.toHaveBeenCalled();
++  expect(mockRegister).toHaveBeenCalledWith(expect.objectContaining({collabType: Types.Database}));
++});
++
++it('defers broad warmup on a cold row bookmark, allows on-demand loading, and warms an ordinary grid', async () => {
++  const {result, rerender} = renderHook(useWorkspaceData);
++  await waitFor(() => expect(mockService.getAppOutline).toHaveBeenCalled());
++  expect(mockService.getAppDatabaseViewRelations).not.toHaveBeenCalled();
++  await act(async () => { await result.current.loadDatabaseRelations(); });
++  expect(mockService.getAppDatabaseViewRelations).toHaveBeenCalledTimes(1);
++  mockSearch = `?v=${linkedTab}`;
++  rerender();
++  await waitFor(() => expect(mockService.getAppDatabaseViewRelations).toHaveBeenCalledTimes(2));
++});
 diff --git a/src/components/app/hooks/useDatabaseOperations.ts b/src/components/app/hooks/useDatabaseOperations.ts
 index 9cf61fe..4b1008b 100644
 --- a/src/components/app/hooks/useDatabaseOperations.ts
@@ -646,7 +789,7 @@ index 9cf61fe..4b1008b 100644
      [service, currentWorkspaceId]
    );
 diff --git a/src/components/app/hooks/useViewOperations.ts b/src/components/app/hooks/useViewOperations.ts
-index 42b6475..083b7fc 100644
+index 42b6475..48642a2 100644
 --- a/src/components/app/hooks/useViewOperations.ts
 +++ b/src/components/app/hooks/useViewOperations.ts
 @@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
@@ -698,13 +841,15 @@ index 42b6475..083b7fc 100644
          if (collabType === Types.Document) {
            let awareness: Awareness | undefined;
  
-@@ -70,14 +80,19 @@ export function useViewOperations() {
+@@ -70,14 +80,21 @@ export function useViewOperations() {
            return doc;
          }
  
 -        const databaseId = await service.getAppDatabaseId(currentWorkspaceId, id);
 +        parent?.onStage('directory');
-+        const databaseId = await service.getAppDatabaseId(currentWorkspaceId, id, parent?.signal);
++        const databaseId = parent
++          ? await service.getBookmarkDatabaseId(currentWorkspaceId, id, parent.signal)
++          : await service.getAppDatabaseId(currentWorkspaceId, id);
 +        assertParent();
  
          if (!databaseId) {
@@ -719,6 +864,53 @@ index 42b6475..083b7fc 100644
  
          return doc;
  
+diff --git a/src/components/app/hooks/useWikiPath.ts b/src/components/app/hooks/useWikiPath.ts
+index b69e1bb..83608a3 100644
+--- a/src/components/app/hooks/useWikiPath.ts
++++ b/src/components/app/hooks/useWikiPath.ts
+@@ -2,10 +2,7 @@ import { isAxiosError, type AxiosInstance } from 'axios';
+ import { useEffect, useRef, useState } from 'react';
+ import { useLocation, useNavigate } from 'react-router-dom';
+ 
+-// Rust accepts any canonical 128-bit UUID, including UUIDv7. uuid@9's
+-// validator recognizes only versions 1–5 and the nil UUID.
+-const uuidSegment = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+-const isUuid = (value: string) => uuidSegment.test(value);
++import { isWikiUuid as isUuid } from '@/utils/wiki-uuid';
+ 
+ type WikiPath = {
+   workspace_id: string;
+diff --git a/src/components/app/hooks/useWorkspaceData.ts b/src/components/app/hooks/useWorkspaceData.ts
+index 4eee711..49afe83 100644
+--- a/src/components/app/hooks/useWorkspaceData.ts
++++ b/src/components/app/hooks/useWorkspaceData.ts
+@@ -1,5 +1,5 @@
+ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+-import { matchPath, useNavigate } from 'react-router-dom';
++import { matchPath, useLocation, useNavigate } from 'react-router-dom';
+ import { sortBy, uniqBy } from 'lodash-es';
+ 
+ import { View, DatabaseRelations, UIVariant, ViewLayout, MentionablePerson } from '@/application/types';
+@@ -13,6 +13,8 @@ const USER_NO_ACCESS_CODE = [1024, 1012];
+ export function useWorkspaceData() {
+   const { service, currentWorkspaceId, userWorkspaceInfo } = useAuthInternal();
+   const navigate = useNavigate();
++  const { search } = useLocation();
++  const rowBookmark = !!new URLSearchParams(search).get('r');
+ 
+   const [outline, setOutline] = useState<View[]>();
+   const stableOutlineRef = useRef<View[]>([]);
+@@ -247,8 +249,8 @@ export function useWorkspaceData() {
+ 
+   // Load database relations
+   useEffect(() => {
+-    void loadDatabaseRelations();
+-  }, [loadDatabaseRelations]);
++    if (!rowBookmark) void loadDatabaseRelations();
++  }, [loadDatabaseRelations, rowBookmark]);
+ 
+   return {
+     outline,
 diff --git a/src/components/app/layers/AppBusinessLayer.tsx b/src/components/app/layers/AppBusinessLayer.tsx
 index dae8b21..60206d2 100644
 --- a/src/components/app/layers/AppBusinessLayer.tsx
@@ -1392,3 +1584,13 @@ index 0000000..15cc8ec
 +  expect(screen.getByText(label)).toBeTruthy();
 +  expect(mockLoad).toHaveBeenCalledTimes(1);
 +});
+diff --git a/src/utils/wiki-uuid.ts b/src/utils/wiki-uuid.ts
+new file mode 100644
+index 0000000..33c5a5f
+--- /dev/null
++++ b/src/utils/wiki-uuid.ts
+@@ -0,0 +1,4 @@
++// Use the same canonical UUID syntax as the server, including UUIDv7.
++export function isWikiUuid(value: unknown): value is string {
++  return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
++}
