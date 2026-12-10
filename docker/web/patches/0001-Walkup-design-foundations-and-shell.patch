@@ -1,4 +1,4 @@
-From baec2ab8236072405c029e5b2a52793fd283705d Mon Sep 17 00:00:00 2001
+From 4098c3b931b6aa84a6a95015f9fde245e2bd3a57 Mon Sep 17 00:00:00 2001
 From: Walkup Studio <44300246+walkupstudio@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:43:53 +0000
 Subject: [PATCH] Walkup design: foundations and shell
@@ -50,6 +50,7 @@ Claude-Session: https://claude.ai/code/session_01D5rR7raYpq4xuFN3YDxUah
  .../blocks/numbered-list/NumberListIcon.tsx   |   9 +-
  .../blocks/todo-list/CheckboxIcon.tsx         |   6 +-
  .../editor/components/leaf/mark-style.tsx     |   2 +-
+ .../__tests__/FormRespondentStatus.test.tsx   |   3 +-
  src/components/ui/avatar.tsx                  |  31 +-
  src/components/view-meta/PageHeaderMeta.tsx   | 193 ++++++++++
  src/components/view-meta/ViewMetaPreview.tsx  |  15 +-
@@ -62,7 +63,7 @@ Claude-Session: https://claude.ai/code/session_01D5rR7raYpq4xuFN3YDxUah
  src/styles/walkup/tokens.css                  | 361 ++++++++++++++++++
  src/utils/color.ts                            |  17 +-
  tailwind.config.cjs                           |   7 +
- 40 files changed, 1417 insertions(+), 145 deletions(-)
+ 41 files changed, 1419 insertions(+), 146 deletions(-)
  create mode 100644 src/components/app/outline/SidebarSectionLabel.tsx
  create mode 100644 src/components/app/workspaces/workspaceInitial.ts
  create mode 100644 src/components/view-meta/PageHeaderMeta.tsx
@@ -925,6 +926,20 @@ index 674d118..ffaa0df 100644
      );
    }
  
+diff --git a/src/components/form/__tests__/FormRespondentStatus.test.tsx b/src/components/form/__tests__/FormRespondentStatus.test.tsx
+index 3865b86..e61984e 100644
+--- a/src/components/form/__tests__/FormRespondentStatus.test.tsx
++++ b/src/components/form/__tests__/FormRespondentStatus.test.tsx
+@@ -57,7 +57,8 @@ describe('FormRespondentStatus', () => {
+ 
+     expect(screen.getByLabelText('Submitting response as Nathan Fu')).toBeTruthy();
+     expect(screen.getByText('Nathan Fu')).toBeTruthy();
+-    expect(screen.getByText('N')).toBeTruthy();
++    // Walkup avatars show first and last initials.
++    expect(screen.getByText('NF')).toBeTruthy();
+   });
+ 
+   it('loads the persisted profile when the public route has no AppConfig context', async () => {
 diff --git a/src/components/ui/avatar.tsx b/src/components/ui/avatar.tsx
 index 3e6e0c4..cbd1c4d 100644
 --- a/src/components/ui/avatar.tsx
