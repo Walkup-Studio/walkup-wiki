@@ -303,7 +303,7 @@ async function verifyModernNotionImport(owner, other, credentials) {
     }), 'A signed-out user could resolve the projected sidebar’s Reviews address');
 
     await recordBrowserCheck(verifyImportedRowInBrowser({
-      origin, credentials, workspaceId: id, viewId: index.view_id,
+      origin, credentials, workspaceId: id, viewId: index.view_id, databaseViewId: view.view_id,
       canonicalPath, canonicalDatabasePath,
       first: {
         rowId: first.id, documentId: rowDocumentId(first.id),

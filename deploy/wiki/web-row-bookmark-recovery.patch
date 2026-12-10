@@ -1,0 +1,849 @@
+diff --git a/src/application/database-yjs/context.ts b/src/application/database-yjs/context.ts
+index 24bdc91..eb19b44 100644
+--- a/src/application/database-yjs/context.ts
++++ b/src/application/database-yjs/context.ts
+@@ -1,3 +1,4 @@
++import type { HydrateBookmark } from '@/application/services/js-services/bookmark-collab';
+ import { AxiosInstance } from 'axios';
+ import { createContext, useContext } from 'react';
+ 
+@@ -31,6 +32,7 @@ export interface DatabaseContextState {
+   viewId: string;
+   rowDocMap: Record<RowId, YDoc> | null;
+   isDatabaseRowPage?: boolean;
++  hydrateBookmark?: HydrateBookmark;
+   paddingStart?: number;
+   paddingEnd?: number;
+   isDocumentBlock?: boolean;
+@@ -55,7 +57,7 @@ export interface DatabaseContextState {
+   loadDatabasePrompts?: LoadDatabasePrompts;
+   testDatabasePromptConfig?: TestDatabasePromptConfig;
+   requestInstance?: AxiosInstance | null;
+-  checkIfRowDocumentExists?: (documentId: string) => Promise<void>;
++  checkIfRowDocumentExists?: (rowId: string, signal?: AbortSignal) => Promise<void>;
+   eventEmitter?: EventEmitter;
+   getSubscriptions?: (() => Promise<Subscription[]>) | undefined;
+ }
+diff --git a/src/application/services/js-services/__tests__/bookmark-collab.test.ts b/src/application/services/js-services/__tests__/bookmark-collab.test.ts
+new file mode 100644
+index 0000000..dbaca7e
+--- /dev/null
++++ b/src/application/services/js-services/__tests__/bookmark-collab.test.ts
+@@ -0,0 +1,124 @@
++import * as Y from 'yjs';
++import { Types, YDoc } from '@/application/types';
++import { bookmarkHydrator } from '../bookmark-collab';
++
++const workspace = 'f8377114-3c50-4a4f-9fc8-40cd3df69727';
++const object = 'b1b28ccb-f2a6-4d33-92bb-6db152a17328';
++const subject = () => 'owner';
++const ready = (doc: Y.Doc) => doc.getMap('data').has('body');
++const collab = () => new Y.Doc({ guid: object }) as YDoc;
++const ok = (version = 0) => {
++  const server = collab();
++  server.getMap('data').set('body', 'server');
++  return { objectId: object, version, data: version === 1 ? Y.encodeStateAsUpdateV2(server) : Y.encodeStateAsUpdate(server) };
++};
++beforeEach(() => jest.useFakeTimers());
++afterEach(() => jest.useRealTimers());
++
++it.each([0, 1])('recovers a cold exact object via its scoped read and preserves a concurrent edit, encoding %i', async (version) => {
++  const doc = collab();
++  const read = jest.fn().mockResolvedValue(ok(version));
++  const apply = jest.fn();
++  doc.on('update', (_, origin) => apply(origin));
++  const done = bookmarkHydrator(workspace, 'owner', subject, read)(doc, Types.Document, new AbortController().signal, ready);
++  doc.getMap('data').set('local', 'unsent edit');
++  await jest.advanceTimersByTimeAsync(350);
++  await done;
++  expect(read).toHaveBeenCalledTimes(1);
++  expect(read).toHaveBeenCalledWith(workspace, object, Types.Document, expect.anything());
++  expect(doc.getMap('data').toJSON()).toEqual({ local: 'unsent edit', body: 'server' });
++  expect(apply).toHaveBeenLastCalledWith('remote');
++});
++
++it('skips HTTP for a live reply inside the grace window', async () => {
++  const doc = collab();
++  const read = jest.fn();
++  const done = bookmarkHydrator(workspace, 'owner', subject, read)(doc, Types.Database, new AbortController().signal, ready);
++  doc.getMap('data').set('body', 'from realtime');
++  await jest.advanceTimersByTimeAsync(350);
++  await done;
++  expect(read).not.toHaveBeenCalled();
++});
++
++it.each(['navigation', 'revoke', 'account change'])('discards a late snapshot after %s', async (change) => {
++  let resolve!: (value: ReturnType<typeof ok>) => void;
++  const read = jest.fn(() => new Promise<ReturnType<typeof ok>>(done => { resolve = done; }));
++  const account = jest.fn(subject);
++  const route = new AbortController();
++  const doc = collab();
++  const done = bookmarkHydrator(workspace, 'owner', account, read)(doc, Types.Document, route.signal, ready);
++  const rejection = expect(done).rejects.toThrow();
++  await jest.advanceTimersByTimeAsync(350);
++  if (change === 'navigation') route.abort();
++  if (change === 'revoke') doc.destroy();
++  if (change === 'account change') account.mockReturnValue('other');
++  resolve(ok());
++  await rejection;
++  expect(ready(doc)).toBe(false);
++});
++
++it.each([{code: -2}, {code: 1012}, {code: 1024}])('fails closed on an explicit read rejection and does not retry', async error => {
++  const read = jest.fn().mockRejectedValue(error);
++  const doc = collab();
++  const done = bookmarkHydrator(workspace, 'owner', subject, read)(doc, Types.DatabaseRow, new AbortController().signal, ready);
++  const rejection = expect(done).rejects.toBe(error);
++  await jest.runAllTimersAsync();
++  await rejection;
++  expect(read).toHaveBeenCalledTimes(1);
++  expect(ready(doc)).toBe(false);
++});
++
++it.each(['wrong id', 'bad encoding', 'wrong collab shape'])('rejects %s before changing the bound Y.Doc', async problem => {
++  const snapshot = ok();
++  if (problem === 'wrong id') snapshot.objectId = 'another-object';
++  if (problem === 'bad encoding') snapshot.version = 37;
++  if (problem === 'wrong collab shape') snapshot.data = Y.encodeStateAsUpdate(new Y.Doc());
++  const read = jest.fn().mockResolvedValue(snapshot);
++  const doc = collab();
++  const done = bookmarkHydrator(workspace, 'owner', subject, read)(doc, Types.Document, new AbortController().signal, ready);
++  const rejection = expect(done).rejects.toThrow();
++  await jest.runAllTimersAsync();
++  await rejection;
++  expect(ready(doc)).toBe(false);
++});
++
++it.each([1, 2])('keeps live hydration when fallback attempt %i returns a transient error', async (attempt) => {
++  const transient = { isAxiosError: true, response: { status: 503 } };
++  const doc = collab();
++  const read = jest.fn();
++  if (attempt === 2) read.mockRejectedValueOnce(transient);
++  read.mockImplementation(async () => {
++    Y.applyUpdate(doc, ok().data, 'remote');
++    throw transient;
++  });
++  const done = bookmarkHydrator(workspace, 'owner', subject, read)(doc, Types.Document, new AbortController().signal, ready);
++  const result = done.then(() => 'ready', () => 'failed');
++  await jest.runAllTimersAsync();
++  expect(await result).toBe('ready');
++  expect(read).toHaveBeenCalledTimes(attempt);
++});
++
++it('observes live hydration during the retry delay without issuing another read', async () => {
++  const doc = collab();
++  const read = jest.fn().mockRejectedValue({ code: 1057 });
++  const done = bookmarkHydrator(workspace, 'owner', subject, read)(doc, Types.Document, new AbortController().signal, ready);
++  const result = done.then(() => 'ready', () => 'failed');
++  await jest.advanceTimersByTimeAsync(350);
++  Y.applyUpdate(doc, ok().data, 'remote');
++  await jest.advanceTimersByTimeAsync(200);
++  expect(await result).toBe('ready');
++  expect(read).toHaveBeenCalledTimes(1);
++});
++
++it.each([{code: 1012}, {code: -2}])('honors explicit denial or removal even when realtime populates the object', async error => {
++  const doc = collab();
++  const read = jest.fn(async () => {
++    Y.applyUpdate(doc, ok().data, 'remote');
++    throw error;
++  });
++  const done = bookmarkHydrator(workspace, 'owner', subject, read)(doc, Types.Document, new AbortController().signal, ready);
++  const rejection = expect(done).rejects.toBe(error);
++  await jest.runAllTimersAsync();
++  await rejection;
++  expect(read).toHaveBeenCalledTimes(1);
++});
+diff --git a/src/application/services/js-services/bookmark-collab.ts b/src/application/services/js-services/bookmark-collab.ts
+new file mode 100644
+index 0000000..a674c8b
+--- /dev/null
++++ b/src/application/services/js-services/bookmark-collab.ts
+@@ -0,0 +1,110 @@
++import { isAxiosError } from 'axios';
++import * as Y from 'yjs';
++
++import { Types, YDoc } from '@/application/types';
++import type { getCollab } from './http/http_api';
++
++type BookmarkType = Types.Database | Types.DatabaseRow | Types.Document;
++export type HydrateBookmark = (doc: YDoc, type: BookmarkType, signal: AbortSignal, ready: (doc: Y.Doc) => boolean) => Promise<void>;
++
++function checkSignal(signal: AbortSignal) {
++  if (signal.aborted) throw new DOMException('Bookmark closed', 'AbortError');
++}
++
++function pause(ms: number, signal: AbortSignal) {
++  checkSignal(signal);
++  return new Promise<void>((resolve, reject) => {
++    const abort = () => {
++      clearTimeout(timer);
++      reject(new DOMException('Bookmark closed', 'AbortError'));
++    };
++    const timer = setTimeout(() => {
++      signal.removeEventListener('abort', abort);
++      resolve();
++    }, ms);
++    signal.addEventListener('abort', abort, { once: true });
++  });
++}
++
++function isTransientRead(error: unknown): boolean {
++  if (isAxiosError(error)) {
++    return error.response ? [408, 502, 503, 504].includes(error.response.status) :
++      ['ERR_NETWORK', 'ETIMEDOUT', 'ECONNABORTED'].includes(error.code ?? '');
++  }
++  return [-5, 1023, 1057, 1065].includes((error as { code?: number } | null)?.code ?? 0);
++}
++
++export async function retryBookmarkRead<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
++  checkSignal(signal);
++  try {
++    return await read();
++  } catch (error) {
++    if (!isTransientRead(error)) throw error;
++    await pause(200, signal);
++    checkSignal(signal);
++    return read();
++  }
++}
++
++// The existing websocket remains the normal source. Only a cold direct row
++// bookmark falls back to the same typed, ACL-checked object read as the API.
++export function bookmarkHydrator(
++  workspaceId: string, subject: string | undefined, activeSubject: () => string | undefined, readCollab: typeof getCollab,
++): HydrateBookmark {
++  return async (doc, type, routeSignal, ready) => {
++    const request = new AbortController();
++    const cancel = () => request.abort();
++    const objectId = doc.guid;
++    const assertCurrent = () => {
++      checkSignal(routeSignal);
++      checkSignal(request.signal);
++      if (!subject || activeSubject() !== subject || doc.guid !== objectId) {
++        throw new Error('Bookmark session changed');
++      }
++    };
++    assertCurrent();
++    if (ready(doc)) return;
++
++    routeSignal.addEventListener('abort', cancel, { once: true });
++    doc.on('destroy', cancel);
++    try {
++      await pause(350, request.signal);
++      assertCurrent();
++      if (ready(doc)) return;
++      const snapshot = await retryBookmarkRead(async () => {
++        assertCurrent();
++        if (ready(doc)) return null;
++        try {
++          return await readCollab(workspaceId, objectId, type, request.signal);
++        } catch (error) {
++          assertCurrent();
++          // Realtime can complete either while HTTP is pending or between attempts.
++          // A transport failure may use that live state. A denial must still close the view.
++          if (isTransientRead(error) && ready(doc)) return null;
++          throw error;
++        }
++      }, request.signal);
++      assertCurrent();
++      if (snapshot === null) return;
++      if (snapshot.objectId !== objectId || !snapshot.data.length || ![0, 1].includes(snapshot.version)) {
++        throw new Error('Invalid bookmark object response');
++      }
++      const apply = snapshot.version === 1 ? Y.applyUpdateV2 : Y.applyUpdate;
++      const check = new Y.Doc({ guid: objectId });
++      try {
++        apply(check, snapshot.data, 'remote');
++        if (!ready(check)) throw new Error('Incomplete bookmark object');
++      } finally {
++        check.destroy();
++      }
++      // Merge with any newer persisted or realtime edits. The remote origin
++      // keeps this server snapshot out of the outgoing edit stream.
++      assertCurrent();
++      apply(doc, snapshot.data, 'remote');
++      if (!ready(doc)) throw new Error('Bookmark data unavailable');
++    } finally {
++      doc.off('destroy', cancel);
++      routeSignal.removeEventListener('abort', cancel);
++    }
++  };
++}
+diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
+index a209e1d..3d3776a 100644
+--- a/src/application/services/js-services/http/http_api.ts
++++ b/src/application/services/js-services/http/http_api.ts
+@@ -492,19 +492,22 @@ export async function getWorkspaceDatabases(workspaceId: string) {
+   return response.data.data;
+ }
+ 
+-export async function getCollab(workspaceId: string, objectId: string, collabType: Types) {
++export async function getCollab(workspaceId: string, objectId: string, collabType: Types, signal?: AbortSignal) {
+   const url = `/api/workspace/v1/${workspaceId}/collab/${objectId}`;
+   const response = await axiosInstance?.get<{
+     code: number;
+     data: {
+       doc_state: number[];
+       object_id: string;
++      version?: number;
+     };
+     message: string;
+   }>(url, {
+     params: {
+       collab_type: collabType,
+     },
++    signal,
++    ...(signal && { timeout: 15000 }),
+   });
+ 
+   if (response?.data.code !== 0) {
+@@ -515,6 +518,8 @@ export async function getCollab(workspaceId: string, objectId: string, collabTyp
+ 
+   return {
+     data: new Uint8Array(docState),
++    objectId: response.data.data.object_id,
++    version: response.data.data.version ?? 0,
+   };
+ }
+ 
+@@ -2215,7 +2220,7 @@ export async function addRecentPages(workspaceId: string, viewIds: string[]) {
+   return Promise.reject(response?.data);
+ }
+ 
+-export async function checkIfCollabExists(workspaceId: string, rowId: string) {
++export async function checkIfCollabExists(workspaceId: string, rowId: string, signal?: AbortSignal) {
+   const url = `/api/workspace/${workspaceId}/collab/${rowId}/row-document-collab-exists`;
+ 
+   const response = await axiosInstance?.get<{
+@@ -2224,7 +2229,7 @@ export async function checkIfCollabExists(workspaceId: string, rowId: string) {
+     data: {
+       exists: boolean;
+     };
+-  }>(url);
++  }>(url, signal && { signal, timeout: 15000 });
+ 
+   if (response?.data.code === 0 && response?.data.data.exists === true) {
+     return;
+diff --git a/src/application/services/js-services/index.ts b/src/application/services/js-services/index.ts
+index b646e53..e6f1877 100644
+--- a/src/application/services/js-services/index.ts
++++ b/src/application/services/js-services/index.ts
+@@ -220,8 +220,8 @@ export class AFClientService implements AFService {
+     return deleteRowDoc(rowKey);
+   }
+ 
+-  async checkIfCollabExists(workspaceId: string, objectId: string) {
+-    return APIService.checkIfCollabExists(workspaceId, objectId);
++  async checkIfCollabExists(workspaceId: string, objectId: string, signal?: AbortSignal) {
++    return APIService.checkIfCollabExists(workspaceId, objectId, signal);
+   }
+ 
+   async getAppDatabaseViewRelations(workspaceId: string): Promise<DatabaseRelations> {
+diff --git a/src/application/services/services.type.ts b/src/application/services/services.type.ts
+index c12a30c..8c33f6b 100644
+--- a/src/application/services/services.type.ts
++++ b/src/application/services/services.type.ts
+@@ -166,7 +166,7 @@ export interface AppService {
+   generateAISummaryForRow: (workspaceId: string, payload: GenerateAISummaryRowPayload) => Promise<string>;
+   generateAITranslateForRow: (workspaceId: string, payload: GenerateAITranslateRowPayload) => Promise<string>;
+   createOrphanedView: (workspaceId: string, payload: { document_id: string }) => Promise<void>;
+-  checkIfCollabExists: (workspaceId: string, objectId: string) => Promise<void>;
++  checkIfCollabExists: (workspaceId: string, objectId: string, signal?: AbortSignal) => Promise<void>;
+ }
+ 
+ export interface QuickNoteService {
+diff --git a/src/components/app/DatabaseView.tsx b/src/components/app/DatabaseView.tsx
+index 38b9510..b7cff3a 100644
+--- a/src/components/app/DatabaseView.tsx
++++ b/src/components/app/DatabaseView.tsx
+@@ -1,6 +1,9 @@
+ import { Suspense, useCallback, useMemo } from 'react';
+ import { useSearchParams } from 'react-router-dom';
+ 
++import { bookmarkHydrator } from '@/application/services/js-services/bookmark-collab';
++import { getCollab } from '@/application/services/js-services/http/http_api';
++import { getTokenParsed } from '@/application/session/token';
+ import { ViewComponentProps, ViewLayout } from '@/application/types';
+ import { useAppOutline } from '@/components/app/app.hooks';
+ import { Database } from '@/components/database';
+@@ -13,6 +16,8 @@ import KanbanSkeleton from '@/components/_shared/skeleton/KanbanSkeleton';
+ 
+ import ViewMetaPreview from 'src/components/view-meta/ViewMetaPreview';
+ 
++const activeSubject = () => getTokenParsed()?.user?.id;
++
+ function DatabaseView(props: ViewComponentProps) {
+   const { viewMeta, uploadFile } = props;
+   const [search, setSearch] = useSearchParams();
+@@ -54,6 +59,8 @@ function DatabaseView(props: ViewComponentProps) {
+ 
+   const rowId = search.get('r') || undefined;
+   const doc = props.doc;
++  const subject = activeSubject();
++  const hydrateBookmark = useMemo(() => bookmarkHydrator(props.workspaceId, subject, activeSubject, getCollab), [props.workspaceId, subject]);
+   const skeleton = useMemo(() => {
+     if (rowId) {
+       return <DocumentSkeleton />;
+@@ -98,6 +105,7 @@ function DatabaseView(props: ViewComponentProps) {
+           {...props}
+           viewId={viewId}
+           rowId={rowId}
++          hydrateBookmark={rowId ? hydrateBookmark : undefined}
+           showActions={true}
+           visibleViewIds={visibleViewIds}
+           onChangeView={handleChangeView}
+diff --git a/src/components/app/app.hooks.tsx b/src/components/app/app.hooks.tsx
+index d3836d1..7f37485 100644
+--- a/src/components/app/app.hooks.tsx
++++ b/src/components/app/app.hooks.tsx
+@@ -87,7 +87,7 @@ export interface AppContextType {
+   eventEmitter?: EventEmitter;
+   getMentionUser?: (uuid: string) => Promise<MentionablePerson | undefined>;
+   awarenessMap?: Record<string, Awareness>;
+-  checkIfRowDocumentExists?: (databaseId: string, rowIds: string[]) => Promise<void>;
++  checkIfRowDocumentExists?: (rowId: string, signal?: AbortSignal) => Promise<void>;
+ }
+ 
+ // Main AppContext - same as original
+diff --git a/src/components/app/contexts/BusinessInternalContext.ts b/src/components/app/contexts/BusinessInternalContext.ts
+index afd627e..43f166a 100644
+--- a/src/components/app/contexts/BusinessInternalContext.ts
++++ b/src/components/app/contexts/BusinessInternalContext.ts
+@@ -82,7 +82,7 @@ export interface BusinessInternalContextType {
+   createOrphanedView?: (payload: { document_id: string }) => Promise<void>;
+   loadDatabasePrompts?: LoadDatabasePrompts;
+   testDatabasePromptConfig?: TestDatabasePromptConfig;
+-  checkIfRowDocumentExists?: (databaseId: string, rowIds: string[]) => Promise<void>;
++  checkIfRowDocumentExists?: (rowId: string, signal?: AbortSignal) => Promise<void>;
+ 
+   // User operations
+   getMentionUser?: (uuid: string) => Promise<MentionablePerson | undefined>;
+diff --git a/src/components/app/hooks/useDatabaseOperations.ts b/src/components/app/hooks/useDatabaseOperations.ts
+index 9cf61fe..4b1008b 100644
+--- a/src/components/app/hooks/useDatabaseOperations.ts
++++ b/src/components/app/hooks/useDatabaseOperations.ts
+@@ -266,12 +266,12 @@ export function useDatabaseOperations(
+ 
+   // Check if row document exists
+   const checkIfRowDocumentExists = useCallback(
+-    async (documentId: string) => {
++    async (documentId: string, signal?: AbortSignal) => {
+       if (!service || !currentWorkspaceId) {
+         throw new Error('No service found');
+       }
+ 
+-      return service?.checkIfCollabExists(currentWorkspaceId, documentId) || Promise.resolve();
++      return service.checkIfCollabExists(currentWorkspaceId, documentId, signal);
+     },
+     [service, currentWorkspaceId]
+   );
+diff --git a/src/components/database/Database.tsx b/src/components/database/Database.tsx
+index 07b6eda..081518b 100644
+--- a/src/components/database/Database.tsx
++++ b/src/components/database/Database.tsx
+@@ -1,3 +1,5 @@
++import type * as Y from 'yjs';
++import type { HydrateBookmark } from '@/application/services/js-services/bookmark-collab';
+ import { useCallback, useEffect, useState } from 'react';
+ 
+ import {
+@@ -7,6 +9,7 @@ import {
+   LoadView,
+   LoadViewMeta,
+   RowId,
++  Types,
+   UIVariant,
+   YDatabase,
+   YDatabaseRowOrders,
+@@ -22,6 +25,7 @@ import { DatabaseContextProvider } from './DatabaseContext';
+ 
+ export interface Database2Props {
+   workspaceId: string;
++  hydrateBookmark?: HydrateBookmark;
+   doc: YDoc;
+   readOnly?: boolean;
+   createRowDoc?: CreateRowDoc;
+@@ -45,17 +49,27 @@ export interface Database2Props {
+   createFolderView?: (payload: CreateFolderViewPayload) => Promise<string>;
+ }
+ 
+-function useViewRowDocs(doc: YDoc, ordersViewId: string, rowId?: RowId, createRowDoc?: CreateRowDoc) {
++function useViewRowDocs(doc: YDoc, ordersViewId: string, rowId?: RowId, createRowDoc?: CreateRowDoc, hydrateBookmark?: HydrateBookmark) {
+   const [loaded, setLoaded] = useState<{
+     doc: YDoc;
+     ordersViewId: string;
+     rowId?: RowId;
+-    rows: Record<RowId, YDoc>;
++    hydrateBookmark?: HydrateBookmark;
++    rows: Record<RowId, YDoc> | null;
+   } | null>(null);
+ 
+   useEffect(() => {
+     const openRow = createRowDoc;
+     if (!openRow) return;
++    const route = new AbortController();
++    let rowRequest: AbortController | undefined;
++    let rowDoc: YDoc | undefined;
++    const fail = () => setLoaded({ doc, ordersViewId, rowId, hydrateBookmark, rows: null });
++    const revoke = () => {
++      route.abort();
++      rowRequest?.abort();
++      fail();
++    };
+     const root = doc.getMap(YjsEditorKey.data_section);
+     let observedOrders: YDatabaseRowOrders | undefined;
+     let selectedIds: RowId[] | undefined;
+@@ -67,12 +81,27 @@ function useViewRowDocs(doc: YDoc, ordersViewId: string, rowId?: RowId, createRo
+ 
+       for (const id of ids) {
+         if (request !== generation) return;
+-        rows[id] = await openRow(`${doc.guid}_rows_${id}`);
++        const opened = await openRow(`${doc.guid}_rows_${id}`);
++        if (request !== generation || route.signal.aborted) return;
++        if (rowId && hydrateBookmark && rowRequest) {
++          if (opened.guid !== rowId) throw new Error('Incorrect bookmark row');
++          rowDoc = opened;
++          rowDoc.on('destroy', revoke);
++          await hydrateBookmark(opened, Types.DatabaseRow, rowRequest.signal, (candidate) => {
++            const root = candidate.getMap(YjsEditorKey.data_section);
++            const row = root.get(YjsEditorKey.database_row) as Y.Map<unknown> | undefined;
++            const owner = row?.get(YjsDatabaseKey.database_id);
++            return row?.get(YjsDatabaseKey.id) === rowId && (!owner || owner === doc.guid) &&
++              !!row.get(YjsDatabaseKey.cells) && !!root.get(YjsEditorKey.meta);
++          });
++        }
++        rows[id] = opened;
+       }
+-      if (request === generation) setLoaded({ doc, ordersViewId, rowId, rows });
++      if (request === generation && !route.signal.aborted) setLoaded({ doc, ordersViewId, rowId, hydrateBookmark, rows });
+     };
+ 
+     function sync(events?: readonly { target: unknown }[]) {
++      if (route.signal.aborted) return;
+       // A cold Y.Doc can receive the database, its views and their row orders later.
+       const db = root.get(YjsEditorKey.database) as YDatabase | undefined;
+       const orders = db?.get(YjsDatabaseKey.views)?.get(ordersViewId)?.get(YjsDatabaseKey.row_orders);
+@@ -85,18 +114,23 @@ function useViewRowDocs(doc: YDoc, ordersViewId: string, rowId?: RowId, createRo
+       if (next && selectedIds && next.length === selectedIds.length && next.every((id, i) => id === selectedIds?.[i])) {
+         return;
+       }
++      rowRequest?.abort();
++      rowDoc?.off('destroy', revoke);
++      rowRequest = new AbortController();
+       selectedIds = next;
+       const request = ++generation;
+       clearTimeout(timer);
+       if (!next || (rowId && !next.length)) {
+-        setLoaded(null);
++        if (hydrateBookmark && rowId && next) fail();
++        else setLoaded(null);
+         return;
+       }
+       const start = () => {
+         void load(next, request).catch((error) => {
+           if (request === generation) {
+             console.error('Could not load database rows', error);
+-            setLoaded(null);
++            if (hydrateBookmark) fail();
++            else setLoaded(null);
+           }
+         });
+       };
+@@ -108,16 +142,36 @@ function useViewRowDocs(doc: YDoc, ordersViewId: string, rowId?: RowId, createRo
+       }
+     }
+ 
+-    root.observeDeep(sync);
+-    sync();
++    let observing = false;
++    const observe = () => {
++      if (route.signal.aborted) return;
++      observing = true;
++      root.observeDeep(sync);
++      sync();
++    };
++    doc.on('destroy', revoke);
++    if (rowId && hydrateBookmark) {
++      void hydrateBookmark(doc, Types.Database, route.signal, (candidate) => {
++        const database = candidate.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase | undefined;
++        const orders = database?.get(YjsDatabaseKey.views)?.get(ordersViewId)?.get(YjsDatabaseKey.row_orders);
++        return database?.get(YjsDatabaseKey.id) === doc.guid && !!database.get(YjsDatabaseKey.fields) &&
++          !!orders?.toArray().some(({ id }) => id === rowId);
++      }).then(observe).catch(() => { if (!route.signal.aborted) fail(); });
++    } else {
++      observe();
++    }
+     return () => {
+       ++generation;
+       clearTimeout(timer);
+-      root.unobserveDeep(sync);
++      route.abort();
++      rowRequest?.abort();
++      rowDoc?.off('destroy', revoke);
++      doc.off('destroy', revoke);
++      if (observing) root.unobserveDeep(sync);
+     };
+-  }, [doc, ordersViewId, rowId, createRowDoc]);
++  }, [doc, ordersViewId, rowId, createRowDoc, hydrateBookmark]);
+ 
+-  if (!createRowDoc || !loaded || loaded.doc !== doc || loaded.ordersViewId !== ordersViewId || loaded.rowId !== rowId) return null;
++  if (!createRowDoc || !loaded || loaded.doc !== doc || loaded.ordersViewId !== ordersViewId || loaded.rowId !== rowId || loaded.hydrateBookmark !== hydrateBookmark) return undefined;
+   return loaded.rows;
+ }
+ 
+@@ -137,7 +191,7 @@ function Database(props: Database2Props) {
+     loadView,
+     navigateToView,
+   } = props;
+-  const rowDocMap = useViewRowDocs(doc, iidIndex, rowId, createRowDoc);
++  const rowDocMap = useViewRowDocs(doc, iidIndex, rowId, createRowDoc, props.hydrateBookmark);
+ 
+   const createNewRowDoc = useCallback(
+     async (rowKey: string) => {
+@@ -205,6 +259,10 @@ function Database(props: Database2Props) {
+     setOpenModalViewId(null);
+   }, []);
+ 
++  if (rowDocMap === null && rowId && props.hydrateBookmark) {
++    return <p role='alert' className='p-6 text-text-secondary'>This row could not be opened. Reopen the bookmark to try again.</p>;
++  }
++
+   if (!rowDocMap || !viewId) {
+     return null;
+   }
+diff --git a/src/components/database/__tests__/DatabaseRowStartup.test.tsx b/src/components/database/__tests__/DatabaseRowStartup.test.tsx
+index c39f988..6908985 100644
+--- a/src/components/database/__tests__/DatabaseRowStartup.test.tsx
++++ b/src/components/database/__tests__/DatabaseRowStartup.test.tsx
+@@ -2,7 +2,8 @@ import { act, render, screen, waitFor } from '@testing-library/react';
+ import type { ReactNode } from 'react';
+ import * as Y from 'yjs';
+ 
+-import { YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
++import { bookmarkHydrator } from '@/application/services/js-services/bookmark-collab';
++import { Types, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+ 
+ import Database from '../Database';
+ 
+@@ -29,6 +30,8 @@ function hydrate(doc: Y.Doc, canonical = ids, selected = canonical) {
+     view.set(YjsDatabaseKey.row_orders, orders);
+     views.set(key, view);
+   }
++  root.set(YjsDatabaseKey.id, doc.guid);
++  root.set(YjsDatabaseKey.fields, new Y.Map());
+   root.set(YjsDatabaseKey.views, views);
+   doc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, root);
+ }
+@@ -116,3 +119,41 @@ it('stops registering unrelated rows if a grid load is overtaken by a row link',
+   await act(async () => { finish(new Y.Doc() as YDoc); await pending; });
+   expect(create.mock.calls.map(([key]) => key)).toEqual([`${doc.guid}_rows_${ids[0]}`, `${doc.guid}_rows_${second}`]);
+ });
++
++it.each([true, false])('checks exact scoped row membership when the first updates never arrive (member %s)', async (member) => {
++  const doc = new Y.Doc();
++  const rowDoc = new Y.Doc({ guid: second });
++  const remote = new Y.Doc({ guid: doc.guid });
++  hydrate(remote, member ? [first, second] : [first]);
++  const remoteRow = new Y.Doc({ guid: second });
++  const row = new Y.Map();
++  row.set(YjsDatabaseKey.id, second);
++  row.set(YjsDatabaseKey.database_id, doc.guid);
++  row.set(YjsDatabaseKey.cells, new Y.Map());
++  remoteRow.getMap('data').set(YjsEditorKey.database_row, row);
++  remoteRow.getMap('data').set(YjsEditorKey.meta, new Y.Map());
++  const read = jest.fn(async (workspace, objectId, type) => {
++    const source = type === Types.Database ? remote : remoteRow;
++    return { objectId, version: 0, data: Y.encodeStateAsUpdate(source) };
++  });
++  const create = jest.fn(async () => rowDoc as YDoc);
++  const hydrateBookmark = bookmarkHydrator('workspace', 'owner', () => 'owner', read);
++  render(<Database doc={doc as YDoc} workspaceId='workspace' createRowDoc={create}
++    viewId='grid' iidIndex='grid' iidName='Grid' visibleViewIds={['grid']} rowId={second}
++    onChangeView={jest.fn()} hydrateBookmark={hydrateBookmark} />);
++  if (member) {
++    await screen.findByText(second, {}, { timeout: 3000 });
++    expect(create).toHaveBeenCalledTimes(1);
++    expect(read.mock.calls.map(([ws, id, type]) => [ws, id, type])).toEqual([
++      ['workspace', doc.guid, Types.Database], ['workspace', second, Types.DatabaseRow],
++    ]);
++    act(() => rowDoc.destroy());
++    await screen.findByRole('alert');
++    expect(screen.queryByText(second)).toBeNull();
++    expect(read).toHaveBeenCalledTimes(2);
++  } else {
++    await screen.findByRole('alert');
++    expect(create).not.toHaveBeenCalled();
++    expect(read).toHaveBeenCalledTimes(1);
++  }
++});
+diff --git a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
+index 759e9f2..d25b898 100644
+--- a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
++++ b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
+@@ -1,3 +1,5 @@
++import type * as Y from 'yjs';
++import { retryBookmarkRead } from '@/application/services/js-services/bookmark-collab';
+ import { t } from 'i18next';
+ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import { toast } from 'sonner';
+@@ -17,6 +19,7 @@ import { useUpdateRowMetaDispatch } from '@/application/database-yjs/dispatch';
+ import { YjsEditor } from '@/application/slate-yjs';
+ import {
+   BlockType,
++  Types,
+   YDatabaseCell,
+   YDatabaseField,
+   YDatabaseRow,
+@@ -36,7 +39,7 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+   const database = useDatabase();
+   const row = useRowData(rowId) as YDatabaseRow | undefined;
+   const checkIfRowDocumentExists = context.checkIfRowDocumentExists;
+-  const { createOrphanedView, loadView } = context;
++  const { createOrphanedView, loadView, hydrateBookmark } = context;
+   const currentUser = useCurrentUser();
+ 
+   const getCellData = useCallback(
+@@ -88,6 +91,7 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+ 
+   const updateRowMeta = useUpdateRowMetaDispatch(rowId);
+ 
++  const [failed, setFailed] = useState(false);
+   const [loading, setLoading] = useState(true);
+   const [doc, setDoc] = useState<YDoc | null>(null);
+   const [readyDocument, setReadyDocument] = useState<YDoc | null>(null);
+@@ -108,40 +112,69 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+   }, [doc]);
+ 
+   useEffect(() => {
+-    let current = true;
++    const route = new AbortController();
++    let opened: YDoc | undefined;
++    const revoke = () => {
++      route.abort();
++      setFailed(true);
++      setDoc(null);
++    };
+     setDoc(null);
+     setLoading(true);
++    setFailed(false);
+     if (!documentId || !loadView) return;
+ 
+     const open = async () => {
+       try {
+         try {
+-          await checkIfRowDocumentExists?.(rowId);
++          if (hydrateBookmark) {
++            if (!checkIfRowDocumentExists) throw new Error('Bookmark access check unavailable');
++            await retryBookmarkRead(() => checkIfRowDocumentExists(rowId, route.signal), route.signal);
++          } else {
++            await checkIfRowDocumentExists?.(rowId);
++          }
+         } catch (error) {
+           // The service rejects its successful { exists: false } response along
+           // with transport and application errors. Only the former permits creation.
+           const result = error as { code?: number; data?: { exists?: boolean } } | null;
+ 
+           if (!(result?.code === 0 && result.data?.exists === false)) throw error;
+-          if (!current || readOnly || !createOrphanedView) return;
++          if (route.signal.aborted || readOnly || !createOrphanedView) return;
+           await createOrphanedView({ document_id: documentId });
+         }
+-        if (!current) return;
+-        const rowDocument = await loadView(documentId, true);
+-
+-        if (current) setDoc(rowDocument);
++        if (route.signal.aborted) return;
++        const rowDocument = hydrateBookmark
++          ? await retryBookmarkRead(() => loadView(documentId, true), route.signal)
++          : await loadView(documentId, true);
++        if (route.signal.aborted) return;
++        if (hydrateBookmark) {
++          if (rowDocument.guid !== documentId) throw new Error('Incorrect bookmark body');
++          opened = rowDocument;
++          opened.on('destroy', revoke);
++          await hydrateBookmark(rowDocument, Types.Document, route.signal, (candidate) => {
++            const root = candidate.getMap(YjsEditorKey.data_section).get(YjsEditorKey.document) as Y.Map<unknown> | undefined;
++            const page = root?.get(YjsEditorKey.page_id);
++            const blocks = root?.get(YjsEditorKey.blocks) as Y.Map<unknown> | undefined;
++            return typeof page === 'string' && !!blocks?.has(page) && !!root?.get(YjsEditorKey.meta);
++          });
++        }
++        if (!route.signal.aborted) setDoc(rowDocument);
+       } catch {
+-        if (current) toast.error(t('landingPage.error.title'));
++        if (!route.signal.aborted) {
++          if (hydrateBookmark) setFailed(true);
++          else toast.error(t('landingPage.error.title'));
++        }
+       } finally {
+-        if (current) setLoading(false);
++        if (!route.signal.aborted) setLoading(false);
+       }
+     };
+ 
+     void open();
+     return () => {
+-      current = false;
++      route.abort();
++      opened?.off('destroy', revoke);
+     };
+-  }, [checkIfRowDocumentExists, createOrphanedView, documentId, loadView, readOnly, rowId]);
++  }, [checkIfRowDocumentExists, createOrphanedView, documentId, hydrateBookmark, loadView, readOnly, rowId]);
+ 
+   const getMoreAIContext = useCallback(() => {
+     return JSON.stringify(properties);
+@@ -198,6 +231,10 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+     [isDocumentEmpty, updateRowMeta]
+   );
+ 
++  if (failed) {
++    return <p role='alert' className='p-6 text-text-secondary'>This row document could not be opened. Reopen the bookmark to try again.</p>;
++  }
++
+   if (loading) {
+     return <EditorSkeleton />;
+   }
+diff --git a/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx b/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
+index 241dfd2..61ba6ac 100644
+--- a/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
++++ b/src/components/database/components/database-row/__tests__/DatabaseRowSubDocument.test.tsx
+@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
+ import * as Y from 'yjs';
+ import { toast } from 'sonner';
+ 
++import { bookmarkHydrator } from '@/application/services/js-services/bookmark-collab';
+ import { metaIdFromRowId } from '@/application/database-yjs/const';
+ import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
+ import { RowMetaKey } from '@/application/database-yjs/database.type';
+@@ -131,3 +132,30 @@ it('never creates a missing document from a read-only view', async () => {
+   expect(createOrphanedView).not.toHaveBeenCalled();
+   expect(loadView).not.toHaveBeenCalled();
+ });
++
++it('rechecks a transient existence timeout before opening the exact existing row body', async () => {
++  const row = new Y.Doc();
++  receiveRow(row);
++  const body = new Y.Doc({ guid: documentId });
++  const checkIfRowDocumentExists = jest.fn().mockRejectedValueOnce({ code: 1057 }).mockResolvedValue(undefined);
++  const createOrphanedView = jest.fn();
++  const server = new Y.Doc();
++  const document = new Y.Map();
++  const blocks = new Y.Map();
++  blocks.set('page', new Y.Map());
++  document.set(YjsEditorKey.page_id, 'page');
++  document.set(YjsEditorKey.blocks, blocks);
++  document.set(YjsEditorKey.meta, new Y.Map());
++  server.getMap('data').set(YjsEditorKey.document, document);
++  const read = jest.fn().mockResolvedValue({ objectId: documentId, version: 0, data: Y.encodeStateAsUpdate(server) });
++  const hydrateBookmark = bookmarkHydrator('workspace', 'owner', () => 'owner', read);
++  renderRow(row, body, { isDatabaseRowPage: true, checkIfRowDocumentExists, createOrphanedView, hydrateBookmark });
++  expect((await screen.findByTestId('row-editor', {}, { timeout: 3000 })).textContent).toBe(documentId);
++  expect(read).toHaveBeenCalledWith('workspace', documentId, 0, expect.anything());
++  expect(read).toHaveBeenCalledTimes(1);
++  expect(checkIfRowDocumentExists).toHaveBeenCalledTimes(2);
++  expect(createOrphanedView).not.toHaveBeenCalled();
++  act(() => body.destroy());
++  await screen.findByRole('alert');
++  expect(screen.queryByTestId('row-editor')).toBeNull();
++});

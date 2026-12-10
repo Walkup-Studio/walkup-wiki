@@ -371,22 +371,38 @@ async function findVisibleText(session, selector, expected, message) {
   assert.fail(message);
 }
 
-async function verifyOpenedRow({ session, find, record }) {
+async function verifyOpenedRow({ session, record, entry = 'Imported row' }) {
   const selector = `#editor-${record.documentId}[contenteditable="true"]`;
-  const editor = await find(selector);
-  let body;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    body = await session('GET', `${editor}/text`);
-    if (body.includes(record.body)) break;
+  let state;
+  const deadline = Date.now() + 45_000;
+  do {
+    // The editor can remount as its Yjs document arrives. Inspect the current visible node each time.
+    state = await session('POST', '/execute/sync', {
+      script: `const [selector, marker, otherMarker] = arguments;
+        const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' &&
+          !el.closest('[hidden], [aria-hidden="true"]');
+        const editors = [...document.querySelectorAll(selector)].filter(visible);
+        if (editors.length > 1) return 'multiple expected editors';
+        if (editors.length === 1) {
+          const body = editors[0].innerText;
+          if (body.includes(otherMarker)) return 'wrong source body';
+          if (body.includes(marker)) return 'ready';
+          return 'waiting for source body';
+        }
+        const alert = [...document.querySelectorAll('[role="alert"]')].find(visible);
+        return alert ? 'alert without expected editor' : 'waiting for expected editor';`,
+      args: [selector, record.body, record.otherBody],
+    });
+    if (state === 'ready') return selector;
+    assert.notEqual(state, 'wrong source body', `${entry} opened the other duplicate-title row's body`);
+    assert.notEqual(state, 'multiple expected editors', `${entry} opened multiple visible row editors`);
     await wait(250);
-  }
-  assert.ok(body.includes(record.body), 'The opened row did not render its source Markdown');
-  assert.ok(!body.includes(record.otherBody), 'The opened row mixed two duplicate-title pages');
-  return selector;
+  } while (Date.now() < deadline);
+  assert.fail(`${entry} did not open its source editor (${state})`);
 }
 
 async function verifyOpenedRowAndDownload({ session, find, downloads, record }) {
-  const selector = await verifyOpenedRow({ session, find, record });
+  const selector = await verifyOpenedRow({ session, record });
   const file = `${selector} [data-block-type="file"]`;
   const element = await find(file);
   assert.ok((await session('GET', `${element}/text`)).includes(record.filename),
@@ -414,9 +430,33 @@ async function verifyOpenedRowAndDownload({ session, find, downloads, record }) 
   return selector;
 }
 
+async function verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabasePath, coldRow, otherRow) {
+  await withSignedInBrowser(browser, async ({ session, documentUrl }) => {
+    await expectBrowserUrl(session, documentUrl, 'The signed-in browser did not reach the fixture Index');
+    const legacyPath = `/app/${browser.workspaceId}/${databaseViewId}`;
+    // The first UUID lookup in this fresh Chrome profile happens before the database or either row is opened.
+    for (const [record, path] of [
+      [coldRow, legacyPath], [otherRow, canonicalDatabasePath],
+      [coldRow, canonicalDatabasePath], [otherRow, legacyPath],
+    ]) {
+      const url = new URL(path, browser.origin);
+      url.searchParams.set('r', record.rowId);
+      const expected = new URL(canonicalDatabasePath, browser.origin);
+      expected.search = url.search;
+      const entry = `${path === legacyPath ? 'UUID' : 'Readable'} bookmark for row ${record.rowId}`;
+      await session('POST', '/url', { url: url.href });
+      await expectBrowserUrl(session, expected, `${entry} lost its readable page or row query`);
+      await verifyOpenedRow({ session, record, entry });
+      assert.equal(await session('GET', '/url'), expected.href, `${entry} moved away from its row after opening`);
+    }
+  });
+}
+
 export async function verifyImportedRowInBrowser({
-  canonicalDatabasePath, first, second, nestedDatabase, ...browser
+  canonicalDatabasePath, databaseViewId, first, second, nestedDatabase, ...browser
 }) {
+  await verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabasePath, first, second);
+  await verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabasePath, second, first);
   const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
   try {
     await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
@@ -425,7 +465,7 @@ export async function verifyImportedRowInBrowser({
       firstUrl.searchParams.set('r', first.rowId);
       // This browser has never opened the table. The row must hydrate without a prior grid visit.
       await session('POST', '/url', { url: firstUrl.href });
-      await verifyOpenedRow({ session, find, record: first });
+      await verifyOpenedRow({ session, record: first });
       await expectBrowserUrl(session, firstUrl, 'The cold bookmark lost its readable page or row ID');
       await session('POST', '/url', { url: documentUrl.href });
       const sections = '.folder-views button[aria-expanded]';
