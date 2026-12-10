@@ -361,3 +361,115 @@ index 5d3773a4a46072b7cc7dd8e9556a83822cbf47e9..edc8dc57dfcdcbc00bae584a4e093baa
 +API checks against an isolated stack. The Kit runbook in that checkout’s
 +`README.md` covers the release artifact, configuration, and verification for
 +deployment.
+diff --git a/src/components/app/workspaces/AccountSettings.tsx b/src/components/app/workspaces/AccountSettings.tsx
+index d0909b9..606a9ed 100644
+--- a/src/components/app/workspaces/AccountSettings.tsx
++++ b/src/components/app/workspaces/AccountSettings.tsx
+@@ -6,7 +6,7 @@ import { DateFormat, TimeFormat } from '@/application/types';
+ import { MetadataKey } from '@/application/user-metadata';
+ import { ReactComponent as ChevronDownIcon } from '@/assets/icons/alt_arrow_down.svg';
+ import { useCurrentUser, useService } from '@/components/main/app.hooks';
+-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
++import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+ import {
+   DropdownMenu,
+   DropdownMenuTrigger,
+@@ -16,7 +16,15 @@ import {
+ } from '@/components/ui/dropdown-menu';
+ import { cn } from '@/lib/utils';
+ 
+-export function AccountSettings({ children }: { children?: React.ReactNode }) {
++export function AccountSettings({
++  open,
++  onOpenChange,
++  restoreFocus,
++}: {
++  open: boolean;
++  onOpenChange: (open: boolean) => void;
++  restoreFocus: () => void;
++}) {
+   const { t } = useTranslation();
+   const currentUser = useCurrentUser();
+   const service = useService();
+@@ -57,9 +65,14 @@ export function AccountSettings({ children }: { children?: React.ReactNode }) {
+   const startWeekOn = Number(currentUser?.metadata?.[MetadataKey.StartWeekOn] as number) || 0;
+ 
+   return (
+-    <Dialog>
+-      <DialogTrigger asChild>{children}</DialogTrigger>
+-      <DialogContent className='flex h-[300px] min-h-0 w-[400px] flex-col gap-3 sm:max-w-[calc(100%-2rem)]'>
++    <Dialog open={open} onOpenChange={onOpenChange}>
++      <DialogContent
++        className='flex h-[300px] min-h-0 w-[400px] flex-col gap-3 sm:max-w-[calc(100%-2rem)]'
++        onCloseAutoFocus={(event) => {
++          event.preventDefault();
++          restoreFocus();
++        }}
++      >
+         <DialogTitle className='text-md font-bold text-text-primary'>{t('web.accountSettings')}</DialogTitle>
+         <div className='flex min-h-0 w-full flex-1 flex-col items-start gap-3 py-4'>
+           <DateFormatDropdown dateFormat={dateFormat} onSelect={handleSelectDateFormat} />
+diff --git a/src/components/app/workspaces/Workspaces.tsx b/src/components/app/workspaces/Workspaces.tsx
+index 946df70..f645b28 100644
+--- a/src/components/app/workspaces/Workspaces.tsx
++++ b/src/components/app/workspaces/Workspaces.tsx
+@@ -40,6 +40,7 @@ export function Workspaces() {
+   const currentWorkspaceId = useCurrentWorkspaceId();
+   const currentUser = useCurrentUser();
+   const [open, setOpen] = useState(false);
++  const [openAccountSettings, setOpenAccountSettings] = useState(false);
+   const [hoveredHeader, setHoveredHeader] = useState<boolean>(false);
+   const ref = useRef<HTMLDivElement | null>(null);
+   const navigate = useNavigate();
+@@ -125,6 +126,8 @@ export function Workspaces() {
+           <DropdownMenuTrigger asChild>
+             <div
+               ref={ref}
++              role='button'
++              tabIndex={0}
+               data-testid='workspace-menu'
+               onMouseLeave={() => setHoveredHeader(false)}
+               onMouseEnter={() => setHoveredHeader(true)}
+@@ -148,7 +151,12 @@ export function Workspaces() {
+             </div>
+           </DropdownMenuTrigger>
+ 
+-          <DropdownMenuContent className='min-w-[300px] max-w-[300px] overflow-hidden'>
++          <DropdownMenuContent
++            className='min-w-[300px] max-w-[300px] overflow-hidden'
++            onCloseAutoFocus={(event) => {
++              if (openAccountSettings) event.preventDefault();
++            }}
++          >
+             <DropdownMenuLabel className='w-full overflow-hidden'>
+               <span className='truncate'>{currentUser?.email}</span>
+             </DropdownMenuLabel>
+@@ -193,13 +201,13 @@ export function Workspaces() {
+ 
+             <DropdownMenuSeparator />
+             <DropdownMenuGroup>
+-              <AccountSettings>
+-                <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
++              {currentUser && service && (
++                <DropdownMenuItem onSelect={() => setOpenAccountSettings(true)}>
+                   <SettingsIcon />
+                   <div className={'flex-1 text-left'}>{t('web.accountSettings')}</div>
+                   <ChevronRightIcon className='text-icon-tertiary' />
+                 </DropdownMenuItem>
+-              </AccountSettings>
++              )}
+               <DropdownMenuItem data-testid='workspace-sign-out' onSelect={handleSignOut}>
+                 <LogoutIcon />
+                 {t('button.logout')}
+@@ -209,6 +217,11 @@ export function Workspaces() {
+         </DropdownMenu>
+       </div>
+ 
++      <AccountSettings
++        open={openAccountSettings}
++        onOpenChange={setOpenAccountSettings}
++        restoreFocus={() => ref.current?.focus()}
++      />
+       <Import />
+       {openCreateWorkspace && (
+         <EditWorkspace
