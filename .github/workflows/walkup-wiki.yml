@@ -110,6 +110,7 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-translation-copy.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-sidebar.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-startup.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-bookmark-recovery.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-final-copy.patch"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
