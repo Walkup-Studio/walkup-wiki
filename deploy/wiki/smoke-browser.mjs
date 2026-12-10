@@ -200,7 +200,7 @@ export async function verifyWikiInBrowser({ documentName, parent, ...browser }) 
       'Account settings was unavailable in the workspace menu');
     await session('POST', `${accountSettings}/click`, {});
     const accountDialog = '[role="dialog"][data-slot="dialog-content"][data-state="open"]';
-    const closeSettings = await find(`${accountDialog} > button`);
+    const closeSettings = await find(`${accountDialog}:focus-within > button`);
     await find('[data-testid="workspace-menu"][aria-expanded="false"]');
     await session('POST', `${closeSettings}/click`, {});
     await find('[data-testid="workspace-menu"][aria-expanded="false"]:focus');
@@ -208,7 +208,7 @@ export async function verifyWikiInBrowser({ documentName, parent, ...browser }) 
     const search = await findVisibleText(session, '[data-slot="tooltip-trigger"]', 'Search',
       'The sidebar Search control was unavailable after closing Account settings');
     await session('POST', `${search}/click`, {});
-    await find('[role="dialog"] input:focus');
+    await find('.MuiDialog-root [role="dialog"] input:focus');
   });
 }
 
