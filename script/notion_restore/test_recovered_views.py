@@ -44,6 +44,16 @@ class RecoveredViews(unittest.TestCase):
         rule['value'] = {'type': 'exact'}
         self.assertIsNone(compile_filter(rule, schema)[0])
 
+    def test_unfiltered_option_with_comma_can_make_csv_select_values_ambiguous(self):
+        rule = {'type': 'property', 'property': 'Label', 'propertyType': 'multi_select',
+                'operator': 'enum_contains', 'value': {'type': 'exact', 'value': 'Red'}}
+        schema = {'Label': {'type': 'multi_select', 'options': [
+            {'name': 'Red'}, {'name': 'Green'}, {'name': 'Green, Red'},
+        ]}}
+        native, why = compile_filter(rule, schema)
+        self.assertIsNone(native)
+        self.assertIn('cannot round-trip', why)
+
     def test_preserve_relation_and_withhold_otherwise_valid_partial_filter(self):
         relation = {'type': 'property', 'property': 'Project', 'propertyType': 'relation',
                     'operator': 'relation_contains', 'value': [{'type': 'exact', 'value': 'page-1'}]}

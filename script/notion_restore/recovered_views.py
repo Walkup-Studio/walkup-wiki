@@ -55,6 +55,9 @@ def compile_filter(rule, schema):
         return None, 'No equivalent Wiki predicate for this source operator'
     if not names or any(not isinstance(n, str) or allowed.count(n) != 1 for n in names):
         return None, 'Filter operand is missing or ambiguous in the source schema'
+    if any(not isinstance(label, str) or not label or label != label.strip() or ',' in label
+           for label in allowed):
+        return None, 'A source option cannot round-trip through the Wiki CSV select format'
     labels = list(dict.fromkeys(names))
     operator = 'select_contains_any' if kind == 'multi_select' else 'select_is_any'
     return dict(field=field, operator=operator, values=labels, hydrate_values=labels), None
