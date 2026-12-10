@@ -154,12 +154,88 @@ index 0000000..dbaca7e
 +  await rejection;
 +  expect(read).toHaveBeenCalledTimes(1);
 +});
+diff --git a/src/application/services/js-services/__tests__/index.test.ts b/src/application/services/js-services/__tests__/index.test.ts
+index 16c5fd8..d37fe4e 100644
+--- a/src/application/services/js-services/__tests__/index.test.ts
++++ b/src/application/services/js-services/__tests__/index.test.ts
+@@ -2,15 +2,19 @@ import { withTestingYDoc } from '@/application/slate-yjs/__tests__/withTestingYj
+ import * as Y from 'yjs';
+ import { AFClientService } from '../index';
+ import { fetchViewInfo } from '@/application/services/js-services/fetch';
++import { getWorkspaceDatabases } from '../http/http_api';
++import { getTokenParsed } from '@/application/session/token';
+ import { expect, jest } from '@jest/globals';
+ import { getPublishView, getPublishViewMeta } from '@/application/services/js-services/cache';
+ 
++jest.mock('@/application/session/token', () => ({ getTokenParsed: jest.fn() }));
+ jest.mock('@/utils/runtime-config', () => ({
+   getConfigValue: (_key: string, fallback: string) => fallback,
+ }));
+ jest.mock('@/application/services/js-services/http/http_api', () => {
+   return {
+     initAPIService: jest.fn(),
++    getWorkspaceDatabases: jest.fn(),
+   };
+ });
+ jest.mock('nanoid', () => {
+@@ -46,6 +50,51 @@ describe('AFClientService', () => {
+     });
+   });
+ 
++  it('shares an in-flight directory within one owner and resolves every alias, retaining no settled mappings', async () => {
++    jest.mocked(getTokenParsed).mockReturnValue({ user: { id: 'owner' } } as ReturnType<typeof getTokenParsed>);
++    const directory = jest.mocked(getWorkspaceDatabases);
++    const records = [{ id: 'db', views: [{ view_id: 'canonical' }, { view_id: 'alias' }] }];
++    directory.mockResolvedValueOnce(records).mockResolvedValueOnce([]);
++    const alias = service.getAppDatabaseId('workspace', 'alias');
++    const relations = service.getAppDatabaseViewRelations('workspace');
++    expect(await alias).toBe('db');
++    expect(await relations).toEqual({ db: 'canonical' });
++    expect(directory).toHaveBeenCalledTimes(1);
++    expect(await service.getAppDatabaseId('workspace', 'alias')).toBeUndefined();
++    expect(directory).toHaveBeenCalledTimes(2);
++  });
++
++  it('separates account and workspace reads and discards the old account response', async () => {
++    const who = jest.mocked(getTokenParsed);
++    who.mockReturnValue({ user: { id: 'one' } } as ReturnType<typeof getTokenParsed>);
++    const directory = jest.mocked(getWorkspaceDatabases);
++    let finish!: (rows: Awaited<ReturnType<typeof getWorkspaceDatabases>>) => void;
++    directory.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
++      .mockResolvedValueOnce([]).mockResolvedValueOnce([]);
++    const first = service.getAppDatabaseId('ws1', 'view');
++    who.mockReturnValue({ user: { id: 'two' } } as ReturnType<typeof getTokenParsed>);
++    await Promise.all([service.getAppDatabaseId('ws1', 'view'), service.getAppDatabaseId('ws2', 'view')]);
++    expect(directory).toHaveBeenCalledTimes(3);
++    finish([{ id: 'private-db', views: [{ view_id: 'view' }] }]);
++    await expect(first).rejects.toMatchObject({ code: 1011 });
++  });
++
++  it('cancels one caller without canceling a sibling waiting on the same directory', async () => {
++    jest.mocked(getTokenParsed).mockReturnValue({ user: { id: 'owner' } } as ReturnType<typeof getTokenParsed>);
++    let finish!: (rows: Awaited<ReturnType<typeof getWorkspaceDatabases>>) => void;
++    const directory = jest.mocked(getWorkspaceDatabases);
++    directory.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
++    const route = new AbortController();
++    const first = service.getAppDatabaseId('ws', 'view', route.signal);
++    const second = service.getAppDatabaseViewRelations('ws');
++    route.abort();
++    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
++    expect(directory).toHaveBeenCalledTimes(1);
++    expect(directory.mock.calls[0][1]?.aborted).toBe(false);
++    finish([{ id: 'db', views: [{ view_id: 'view' }] }]);
++    await expect(second).resolves.toEqual({db: 'view'});
++  });
++
+   it('should get view meta', async () => {
+     const namespace = 'namespace';
+     const publishName = 'publishName';
 diff --git a/src/application/services/js-services/bookmark-collab.ts b/src/application/services/js-services/bookmark-collab.ts
 new file mode 100644
-index 0000000..a674c8b
+index 0000000..735e8a2
 --- /dev/null
 +++ b/src/application/services/js-services/bookmark-collab.ts
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,142 @@
 +import { isAxiosError } from 'axios';
 +import * as Y from 'yjs';
 +
@@ -188,12 +264,44 @@ index 0000000..a674c8b
 +  });
 +}
 +
-+function isTransientRead(error: unknown): boolean {
++export function isTransientRead(error: unknown): boolean {
 +  if (isAxiosError(error)) {
 +    return error.response ? [408, 502, 503, 504].includes(error.response.status) :
 +      ['ERR_NETWORK', 'ETIMEDOUT', 'ECONNABORTED'].includes(error.code ?? '');
 +  }
-+  return [-5, 1023, 1057, 1065].includes((error as { code?: number } | null)?.code ?? 0);
++  return [-5, 1023, 1054, 1057, 1065].includes((error as { code?: number } | null)?.code ?? 0);
++}
++
++// Detach the caller even if the underlying IndexedDB or shared HTTP operation is still settling.
++export async function readWithSignal<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
++  checkSignal(signal);
++  let abort!: () => void;
++  const cancelled = new Promise<never>((_resolve, reject) => {
++    abort = () => reject(new DOMException('Bookmark closed', 'AbortError'));
++    signal.addEventListener('abort', abort, { once: true });
++  });
++  try {
++    return await Promise.race([pending, cancelled]);
++  } finally {
++    signal.removeEventListener('abort', abort);
++  }
++}
++
++export async function readParentAttempt<T>(read: (signal: AbortSignal) => Promise<T>, route: AbortSignal): Promise<T> {
++  checkSignal(route);
++  const attempt = new AbortController();
++  const cancel = () => attempt.abort();
++  route.addEventListener('abort', cancel, { once: true });
++  const timer = setTimeout(cancel, 20000);
++  try {
++    return await readWithSignal(read(attempt.signal), attempt.signal);
++  } catch (error) {
++    if (attempt.signal.aborted && !route.aborted) throw { code: 1065 };
++    throw error;
++  } finally {
++    clearTimeout(timer);
++    route.removeEventListener('abort', cancel);
++  }
 +}
 +
 +export async function retryBookmarkRead<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
@@ -271,9 +379,24 @@ index 0000000..a674c8b
 +  };
 +}
 diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
-index a209e1d..3d3776a 100644
+index a209e1d..e9abcc3 100644
 --- a/src/application/services/js-services/http/http_api.ts
 +++ b/src/application/services/js-services/http/http_api.ts
+@@ -478,12 +478,12 @@ export async function updateCollab(
+   return context;
+ }
+ 
+-export async function getWorkspaceDatabases(workspaceId: string) {
++export async function getWorkspaceDatabases(workspaceId: string, signal?: AbortSignal) {
+   const response = await axiosInstance?.get<{
+     code: number;
+     data: { id: string; views: { view_id: string }[] }[];
+     message: string;
+-  }>(`/api/workspace/${workspaceId}/database`);
++  }>(`/api/workspace/${workspaceId}/database`, { signal, timeout: 20000 });
+ 
+   if (!response || response.data.code !== 0) {
+     throw response?.data ?? new Error('Database list unavailable');
 @@ -492,19 +492,22 @@ export async function getWorkspaceDatabases(workspaceId: string) {
    return response.data.data;
  }
@@ -326,10 +449,18 @@ index a209e1d..3d3776a 100644
    if (response?.data.code === 0 && response?.data.data.exists === true) {
      return;
 diff --git a/src/application/services/js-services/index.ts b/src/application/services/js-services/index.ts
-index b646e53..e6f1877 100644
+index b646e53..a75e7bb 100644
 --- a/src/application/services/js-services/index.ts
 +++ b/src/application/services/js-services/index.ts
-@@ -220,8 +220,8 @@ export class AFClientService implements AFService {
+@@ -26,6 +26,7 @@ import { APIService } from '@/application/services/js-services/http';
+ import { AFService, AFServiceConfig, DatabaseRowPosition } from '@/application/services/services.type';
+ import { emit, EventType } from '@/application/session';
+ import { afterAuth, AUTH_CALLBACK_URL, withSignIn } from '@/application/session/sign_in';
++import { readWithSignal } from './bookmark-collab';
+ import { getTokenParsed } from '@/application/session/token';
+ import {
+   TemplateCategoryFormValues,
+@@ -220,12 +221,44 @@ export class AFClientService implements AFService {
      return deleteRowDoc(rowKey);
    }
  
@@ -337,13 +468,70 @@ index b646e53..e6f1877 100644
 -    return APIService.checkIfCollabExists(workspaceId, objectId);
 +  async checkIfCollabExists(workspaceId: string, objectId: string, signal?: AbortSignal) {
 +    return APIService.checkIfCollabExists(workspaceId, objectId, signal);
++  }
++
++  private pendingDirectories = new Map<string, {
++    result: ReturnType<typeof APIService.getWorkspaceDatabases>; controller: AbortController; readers: number;
++  }>();
++
++  private async readDatabaseDirectory(workspaceId: string, signal?: AbortSignal) {
++    const subject = getTokenParsed()?.user?.id;
++    if (!subject || signal?.aborted) throw { code: 1011 };
++    const key = JSON.stringify([workspaceId, subject]);
++    let entry = this.pendingDirectories.get(key);
++    if (!entry) {
++      const controller = new AbortController();
++      const result = APIService.getWorkspaceDatabases(workspaceId, controller.signal);
++      entry = { result, controller, readers: 0 };
++      this.pendingDirectories.set(key, entry);
++      const forget = () => {
++        if (this.pendingDirectories.get(key) === entry) this.pendingDirectories.delete(key);
++      };
++      void result.then(forget, forget);
++    }
++    entry.readers++;
++    try {
++      const directory = await (signal ? readWithSignal(entry.result, signal) : entry.result);
++      if (getTokenParsed()?.user?.id !== subject) throw { code: 1011 };
++      return directory;
++    } finally {
++      if (--entry.readers === 0 && this.pendingDirectories.get(key) === entry) {
++        this.pendingDirectories.delete(key);
++        entry.controller.abort();
++      }
++    }
    }
  
    async getAppDatabaseViewRelations(workspaceId: string): Promise<DatabaseRelations> {
+-    const databases = await APIService.getWorkspaceDatabases(workspaceId);
++    const databases = await this.readDatabaseDirectory(workspaceId);
+     const relations: DatabaseRelations = {};
+ 
+     for (const database of databases) {
+@@ -239,8 +272,8 @@ export class AFClientService implements AFService {
+     return relations;
+   }
+ 
+-  async getAppDatabaseId(workspaceId: string, viewId: string) {
+-    const databases = await APIService.getWorkspaceDatabases(workspaceId);
++  async getAppDatabaseId(workspaceId: string, viewId: string, signal?: AbortSignal) {
++    const databases = await this.readDatabaseDirectory(workspaceId, signal);
+ 
+     return databases.find((database) => database.views.some((view) => view.view_id === viewId))?.id;
+   }
 diff --git a/src/application/services/services.type.ts b/src/application/services/services.type.ts
-index c12a30c..8c33f6b 100644
+index c12a30c..3fab6ba 100644
 --- a/src/application/services/services.type.ts
 +++ b/src/application/services/services.type.ts
+@@ -97,7 +97,7 @@ export interface AppService {
+   }>;
+   deleteRowDoc: (rowKey: string) => void;
+   getAppDatabaseViewRelations: (workspaceId: string) => Promise<DatabaseRelations>;
+-  getAppDatabaseId: (workspaceId: string, viewId: string) => Promise<string | undefined>;
++  getAppDatabaseId: (workspaceId: string, viewId: string, signal?: AbortSignal) => Promise<string | undefined>;
+   getAppOutline: (workspaceId: string) => Promise<View[]>;
+   getAppView: (workspaceId: string, viewId: string) => Promise<View>;
+   getAppFavorites: (workspaceId: string) => Promise<View[]>;
 @@ -166,7 +166,7 @@ export interface AppService {
    generateAISummaryForRow: (workspaceId: string, payload: GenerateAISummaryRowPayload) => Promise<string>;
    generateAITranslateForRow: (workspaceId: string, payload: GenerateAITranslateRowPayload) => Promise<string>;
@@ -353,6 +541,25 @@ index c12a30c..8c33f6b 100644
  }
  
  export interface QuickNoteService {
+diff --git a/src/application/types.ts b/src/application/types.ts
+index 962369f..f728373 100644
+--- a/src/application/types.ts
++++ b/src/application/types.ts
+@@ -788,7 +788,13 @@ export interface PublishViewMetaData {
+ export type AppendBreadcrumb = (view?: View) => void;
+ 
+ export type CreateRowDoc = (rowKey: string) => Promise<YDoc>;
+-export type LoadView = (viewId: string, isSubDocument?: boolean, loadAwareness?: boolean) => Promise<YDoc>;
++export interface BookmarkParentRequest {
++  workspaceId: string;
++  subject: string;
++  signal: AbortSignal;
++  onStage: (stage: 'cache' | 'directory' | 'sync') => void;
++}
++export type LoadView = (viewId: string, isSubDocument?: boolean, loadAwareness?: boolean, parent?: BookmarkParentRequest) => Promise<YDoc>;
+ 
+ export type LoadViewMeta = (viewId: string, onChange?: (meta: View | null) => void) => Promise<View>;
+ 
 diff --git a/src/components/app/DatabaseView.tsx b/src/components/app/DatabaseView.tsx
 index 38b9510..b7cff3a 100644
 --- a/src/components/app/DatabaseView.tsx
@@ -437,6 +644,104 @@ index 9cf61fe..4b1008b 100644
 +      return service.checkIfCollabExists(currentWorkspaceId, documentId, signal);
      },
      [service, currentWorkspaceId]
+   );
+diff --git a/src/components/app/hooks/useViewOperations.ts b/src/components/app/hooks/useViewOperations.ts
+index 42b6475..083b7fc 100644
+--- a/src/components/app/hooks/useViewOperations.ts
++++ b/src/components/app/hooks/useViewOperations.ts
+@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
+ import { useNavigate } from 'react-router-dom';
+ import { Awareness } from 'y-protocols/awareness';
+ 
+-import { Types, View, ViewLayout, YDoc } from '@/application/types';
++import { getTokenParsed } from '@/application/session/token';
++import { BookmarkParentRequest, Types, View, ViewLayout, YDoc } from '@/application/types';
+ import { findView } from '@/components/_shared/outline/utils';
+ 
+ import { useAuthInternal } from '../contexts/AuthInternalContext';
+@@ -19,19 +20,27 @@ export function useViewOperations() {
+ 
+   // Load view document
+   const loadView = useCallback(
+-    async (id: string, _isSubDocument = false, loadAwareness = false, outline?: View[]) => {
++    async (id: string, _isSubDocument = false, loadAwareness = false, outline?: View[], parent?: BookmarkParentRequest) => {
+       try {
+         if (!service || !currentWorkspaceId) {
+           throw new Error('Service or workspace not found');
+         }
+ 
+-        const res = await service?.getPageDoc(currentWorkspaceId, id);
++        const assertParent = () => {
++          if (parent?.signal.aborted) throw new DOMException('Bookmark closed', 'AbortError');
++          if (parent && (parent.workspaceId !== currentWorkspaceId || !parent.subject ||
++            getTokenParsed()?.user?.id !== parent.subject)) throw { code: 1011 };
++        };
++        assertParent();
++        parent?.onStage('cache');
++        const res = await service.getPageDoc(currentWorkspaceId, id);
++        assertParent();
+ 
+         if (!res) {
+           throw new Error('View not found');
+         }
+ 
+-        if (loadAwareness) {
++        if (loadAwareness && !parent) {
+           // Add recent pages when view is loaded
+           void (async () => {
+             try {
+@@ -50,6 +59,7 @@ export function useViewOperations() {
+             : Types.Database
+           : Types.Document;
+ 
++        if (parent && collabType !== Types.Database) throw { code: -2 };
+         if (collabType === Types.Document) {
+           let awareness: Awareness | undefined;
+ 
+@@ -70,14 +80,19 @@ export function useViewOperations() {
+           return doc;
+         }
+ 
+-        const databaseId = await service.getAppDatabaseId(currentWorkspaceId, id);
++        parent?.onStage('directory');
++        const databaseId = await service.getAppDatabaseId(currentWorkspaceId, id, parent?.signal);
++        assertParent();
+ 
+         if (!databaseId) {
++          if (parent) throw { code: -2 };
+           throw new Error('Database not found');
+         }
+ 
++        parent?.onStage('sync');
+         res.guid = databaseId;
+         const { doc } = registerSyncContext({ doc: res, collabType });
++        if (parent && loadAwareness) void service.addRecentPages(currentWorkspaceId, [id]).catch(() => undefined);
+ 
+         return doc;
+ 
+diff --git a/src/components/app/layers/AppBusinessLayer.tsx b/src/components/app/layers/AppBusinessLayer.tsx
+index dae8b21..60206d2 100644
+--- a/src/components/app/layers/AppBusinessLayer.tsx
++++ b/src/components/app/layers/AppBusinessLayer.tsx
+@@ -1,7 +1,7 @@
+ import { debounce } from 'lodash-es';
+ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ 
+-import { TextCount, Types, View } from '@/application/types';
++import { BookmarkParentRequest, TextCount, Types, View } from '@/application/types';
+ import { findAncestors, findView } from '@/components/_shared/outline/utils';
+ 
+ import { AppContextConsumer } from '../components/AppContextConsumer';
+@@ -182,8 +182,8 @@ export const AppBusinessLayer: React.FC<AppBusinessLayerProps> = ({ children })
+ 
+   // Enhanced loadView with outline context
+   const enhancedLoadView = useCallback(
+-    async (id: string, isSubDocument = false, loadAwareness = false) => {
+-      return loadView(id, isSubDocument, loadAwareness, stableOutlineRef.current);
++    async (id: string, isSubDocument = false, loadAwareness = false, parent?: BookmarkParentRequest) => {
++      return loadView(id, isSubDocument, loadAwareness, stableOutlineRef.current, parent);
+     },
+     [loadView, stableOutlineRef]
    );
 diff --git a/src/components/database/Database.tsx b/src/components/database/Database.tsx
 index 07b6eda..081518b 100644
@@ -846,4 +1151,244 @@ index 241dfd2..61ba6ac 100644
 +  act(() => body.destroy());
 +  await screen.findByRole('alert');
 +  expect(screen.queryByTestId('row-editor')).toBeNull();
++});
+diff --git a/src/pages/AppPage.tsx b/src/pages/AppPage.tsx
+index b8651fd..65b0f3e 100644
+--- a/src/pages/AppPage.tsx
++++ b/src/pages/AppPage.tsx
+@@ -1,6 +1,10 @@
+ import React, { lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo } from 'react';
+ 
+-import { UIVariant, ViewLayout, ViewMetaProps, YDoc } from '@/application/types';
++import { isAxiosError } from 'axios';
++import { useLocation } from 'react-router-dom';
++import { isTransientRead, readParentAttempt, retryBookmarkRead } from '@/application/services/js-services/bookmark-collab';
++import { getTokenParsed } from '@/application/session/token';
++import { BookmarkParentRequest, UIVariant, ViewLayout, ViewMetaProps, YDoc } from '@/application/types';
+ import Help from '@/components/_shared/help/Help';
+ import { findView } from '@/components/_shared/outline/utils';
+ import {
+@@ -54,36 +58,71 @@ function AppPage() {
+   }, [rendered, view]);
+ 
+   const layout = view?.layout;
+-  const [doc, setDoc] = React.useState<YDoc | undefined>(undefined);
+-  const [notFound, setNotFound] = React.useState(false);
+-  const loadPageDoc = useCallback(
+-    async (id: string) => {
+-      setNotFound(false);
+-      setDoc(undefined);
+-      try {
+-        const doc = await loadView(id, false, true);
+-
+-        setDoc(doc);
+-      } catch (e) {
+-        setNotFound(true);
+-        console.error(e);
+-      }
+-    },
+-    [loadView]
+-  );
+-
++  const { search } = useLocation();
++  const rowId = new URLSearchParams(search).get('r');
++  const bookmark = layout !== undefined && [ViewLayout.Grid, ViewLayout.Board, ViewLayout.Calendar].includes(layout) &&
++    !!rowId;
++  const subject = getTokenParsed()?.user?.id;
++  const [attempt, setAttempt] = React.useState(0);
++  const [loaded, setLoaded] = React.useState<{
++    workspaceId?: string; viewId: string; subject?: string; bookmark: boolean;
++    doc?: YDoc; failure?: string; missing?: boolean; transient?: boolean;
++  }>();
++  const current = loaded && loaded.workspaceId === workspaceId && loaded.viewId === viewId &&
++    loaded.subject === subject && loaded.bookmark === bookmark ? loaded : undefined;
++  const doc = current?.doc;
++  const previousRow = React.useRef(rowId);
++  const nextRowRetry = React.useRef<typeof current>();
++  useEffect(() => {
++    const changed = previousRow.current !== rowId;
++    previousRow.current = rowId;
++    if (changed && rowId && current?.transient) {
++      nextRowRetry.current = current;
++      setAttempt(value => value + 1);
++    }
++  }, [rowId, current]);
+   useEffect(() => {
+     if (!viewId || layout === undefined || layout === ViewLayout.AIChat) return;
+-
+-    void loadPageDoc(viewId);
+-  }, [loadPageDoc, viewId, layout]);
++    const route = new AbortController();
++    const identity = { workspaceId, viewId, subject, bookmark };
++    const retryFrom = nextRowRetry.current;
++    nextRowRetry.current = undefined;
++    const oneRead = retryFrom && retryFrom.viewId === viewId && retryFrom.workspaceId === workspaceId &&
++      retryFrom.subject === subject;
++    const active = () => !route.signal.aborted && getTokenParsed()?.user?.id === subject;
++    let stage = 'parent';
++    setLoaded(undefined);
++    const open = async () => {
++      try {
++        let page: YDoc;
++        if (bookmark) {
++          if (!workspaceId || !subject) throw { code: 1011 };
++          const read = () => readParentAttempt((signal) => {
++            if (!active()) throw { code: 1011 };
++            const parent: BookmarkParentRequest = { workspaceId, subject, signal, onStage: (value) => { stage = value; } };
++            return loadView(viewId, false, true, parent);
++          }, route.signal);
++          page = await (oneRead ? read() : retryBookmarkRead(read, route.signal));
++        } else {
++          page = await loadView(viewId, false, true);
++        }
++        if (active()) setLoaded({ ...identity, doc: page });
++      } catch (error) {
++        if (!active()) return;
++        const status = isAxiosError(error) ? error.response?.status : undefined;
++        const code = (error as { code?: number } | null)?.code;
++        const missing = !bookmark || [-2, -4, 1011, 1012, 1024, 1042].includes(code ?? 0) ||
++          [401, 403, 404, 410].includes(status ?? 0);
++        const reason = status ? `http-${status}` : Number.isInteger(code) ? `api-${code}` : 'unavailable';
++        setLoaded({ ...identity, missing, transient: bookmark && isTransientRead(error), failure: `${stage}-${reason}` });
++      }
++    };
++    void open();
++    return () => route.abort();
++  }, [loadView, viewId, workspaceId, subject, layout, bookmark, attempt]);
+ 
+   useEffect(() => {
+-    if (layout === ViewLayout.AIChat) {
+-      setDoc(undefined);
+-      setNotFound(false);
+-      onRendered?.();
+-    }
++    if (layout === ViewLayout.AIChat) onRendered?.();
+   }, [layout, onRendered]);
+ 
+   const viewMeta: ViewMetaProps | null = useMemo(() => {
+@@ -184,7 +223,16 @@ function AppPage() {
+     <div ref={ref} className={'relative h-full w-full'}>
+       {helmet}
+ 
+-      {notFound ? <RecordNotFound /> : <div className={'h-full w-full'}>{viewDom}</div>}
++      {current?.failure ? (
++        <div data-wiki-parent-error={current.failure} className='h-full w-full'>
++          {current.missing ? <RecordNotFound /> : (
++            <div role='alert' className='flex items-center justify-center gap-4 p-6'>
++              <span>The database could not be loaded.</span>
++              <button type='button' className='underline' onClick={() => setAttempt(value => value + 1)}>Try again</button>
++            </div>
++          )}
++        </div>
++      ) : <div className={'h-full w-full'}>{viewDom}</div>}
+       {view && <Help />}
+     </div>
+   );
+diff --git a/src/pages/__tests__/AppPageBookmark.test.tsx b/src/pages/__tests__/AppPageBookmark.test.tsx
+new file mode 100644
+index 0000000..15cc8ec
+--- /dev/null
++++ b/src/pages/__tests__/AppPageBookmark.test.tsx
+@@ -0,0 +1,102 @@
++import { act, render, screen, waitFor } from '@testing-library/react';
++import * as Y from 'yjs';
++import { ViewLayout } from '@/application/types';
++import { AppContext, AppContextType } from '@/components/app/app.hooks';
++import AppPage from '../AppPage';
++
++let mockSubject: string | undefined = 'owner';
++let mockWorkspace = 'workspace';
++let mockView = 'first';
++let mockSearch = '?r=row-a';
++const mockLoad = jest.fn();
++jest.mock('react', () => {
++  const react = jest.requireActual('react');
++  return { ...react, __esModule: true, default: react };
++});
++jest.mock('@/application/session/token', () => ({ getTokenParsed: () => mockSubject && ({ user: { id: mockSubject } }) }));
++jest.mock('@/components/app/app.hooks', () => ({
++  AppContext: require('react').createContext({ rendered: false }),
++  useAppViewId: () => mockView, useCurrentWorkspaceId: () => mockWorkspace,
++  useAppOutline: () => [{ view_id: mockView, layout: ViewLayout.Grid, children: [] }],
++  useAppHandlers: () => ({ loadView: mockLoad }),
++}));
++jest.mock('@/components/app/DatabaseView', () => ({ __esModule: true, default: ({ doc }: { doc: Y.Doc }) => <p>{doc.guid}</p> }));
++jest.mock('@/components/document', () => ({ Document: () => null }));
++jest.mock('@/components/_shared/help/Help', () => ({__esModule: true, default: () => null}));
++jest.mock('@/components/error/RecordNotFound', () => ({__esModule: true, default: () => <p>Record Not Found</p>}));
++jest.mock('@/components/main/app.hooks', () => ({ useService: () => undefined }));
++jest.mock('@/utils/platform', () => ({ getPlatform: () => ({ isMobile: false }) }));
++jest.mock('@/components/_shared/outline/utils', () => ({ findView: (views: {view_id: string}[], id: string) => views.find(v => v.view_id === id) }));
++jest.mock('react-router-dom', () => ({ useLocation: () => ({ search: mockSearch }) }));
++const page = () => <AppContext.Provider value={{ rendered: false } as AppContextType}><AppPage /></AppContext.Provider>;
++beforeEach(() => { mockSearch = '?r=row-a'; mockSubject = 'owner'; mockView = 'first'; mockWorkspace = 'workspace'; mockLoad.mockReset(); });
++
++it('recovers the exact parent after a transient directory timeout', async () => {
++  mockLoad.mockRejectedValueOnce({code: 1057}).mockResolvedValue(new Y.Doc({guid: 'physical-parent'}));
++  render(page());
++  await screen.findByText('physical-parent');
++  expect(mockLoad).toHaveBeenCalledTimes(2);
++});
++
++it.each([{code: -2}, {code: -4}, {code: 1012}])('keeps missing mappings, deletions and denials closed', async error => {
++  mockLoad.mockRejectedValue(error);
++  render(page());
++  await screen.findByText('Record Not Found');
++  expect(mockLoad).toHaveBeenCalledTimes(1);
++});
++
++it('does not start a private bookmark read while signed out', async () => {
++  mockSubject = undefined;
++  render(page());
++  await screen.findByText('Record Not Found');
++  expect(mockLoad).not.toHaveBeenCalled();
++});
++
++it.each(['view', 'workspace', 'account'])('discards the old parent after a change of %s', async change => {
++  let resolveOld!: (doc: Y.Doc) => void;
++  mockLoad.mockImplementationOnce(() => new Promise<Y.Doc>(resolve => { resolveOld = resolve; }))
++    .mockResolvedValueOnce(new Y.Doc({guid: 'new-parent'}));
++  const {rerender} = render(page());
++  await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(1));
++  if (change === 'view') mockView = 'second';
++  if (change === 'workspace') mockWorkspace = 'new-workspace';
++  if (change === 'account') mockSubject = 'new-owner';
++  rerender(page());
++  await screen.findByText('new-parent');
++  await act(async () => resolveOld(new Y.Doc({guid: 'stale-parent'})));
++  expect(screen.getByText('new-parent')).toBeTruthy();
++  expect(screen.queryByText('stale-parent')).toBeNull();
++});
++
++it('starts one fresh read when a distinct row is selected after exhausting a transient parent error', async () => {
++  mockLoad.mockRejectedValue({ code: 1057 });
++  const { rerender } = render(page());
++  await screen.findByRole('alert');
++  expect(mockLoad).toHaveBeenCalledTimes(2);
++  mockSearch = '?r=row-b';
++  rerender(page());
++  await waitFor(() => expect(mockLoad).toHaveBeenCalledTimes(3));
++  await screen.findByRole('alert');
++  mockSearch = '?v=another&r=row-b';
++  rerender(page());
++  await act(async () => { await new Promise(resolve => setTimeout(resolve, 225)); });
++  expect(mockLoad).toHaveBeenCalledTimes(3);
++  mockLoad.mockResolvedValueOnce(new Y.Doc({ guid: 'recovered' }));
++  mockSearch = '?r=row-c';
++  rerender(page());
++  await screen.findByText('recovered');
++  expect(mockLoad).toHaveBeenCalledTimes(4);
++});
++
++it.each(['ready', 'denied', 'missing'])('reuses the %s parent outcome across row and tab changes', async outcome => {
++  if (outcome === 'ready') mockLoad.mockResolvedValue(new Y.Doc({ guid: 'healthy' }));
++  else mockLoad.mockRejectedValue({ code: outcome === 'denied' ? 1012 : -2 });
++  const { rerender } = render(page());
++  const label = outcome === 'ready' ? 'healthy' : 'Record Not Found';
++  await screen.findByText(label);
++  mockSearch = '?r=row-b&v=filtered';
++  rerender(page());
++  await act(async () => undefined);
++  expect(screen.getByText(label)).toBeTruthy();
++  expect(mockLoad).toHaveBeenCalledTimes(1);
 +});

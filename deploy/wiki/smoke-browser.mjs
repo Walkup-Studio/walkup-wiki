@@ -389,6 +389,10 @@ async function verifyOpenedRow({ session, record, entry = 'Imported row' }) {
           if (body.includes(marker)) return 'ready';
           return 'waiting for source body';
         }
+        const parentError = document.querySelector('main [data-wiki-parent-error]')?.getAttribute('data-wiki-parent-error');
+        if (parentError && /^(parent|cache|directory|sync)-(unavailable|http-[0-9]{3}|api--?[0-9]{1,5})$/.test(parentError)) {
+          return 'parent lookup failed: ' + parentError;
+        }
         const alert = [...document.querySelectorAll('[role="alert"]')].find(visible);
         return alert ? 'alert without expected editor' : 'waiting for expected editor';`,
       args: [selector, record.body, record.otherBody],
