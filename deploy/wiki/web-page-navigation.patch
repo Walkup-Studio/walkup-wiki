@@ -1,8 +1,8 @@
 diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
-index a209e1d..0d97248 100644
+index d827237..dbfac05 100644
 --- a/src/application/services/js-services/http/http_api.ts
 +++ b/src/application/services/js-services/http/http_api.ts
-@@ -702,14 +702,14 @@ export async function getAppRecent(workspaceId: string) {
+@@ -709,14 +709,14 @@ export async function getAppRecent(workspaceId: string) {
    return Promise.reject(data);
  }
 
@@ -20,10 +20,10 @@ index a209e1d..0d97248 100644
    const data = response?.data;
 
 diff --git a/src/application/services/js-services/index.ts b/src/application/services/js-services/index.ts
-index b646e53..71adb87 100644
+index e3e5c9e..01f3a92 100644
 --- a/src/application/services/js-services/index.ts
 +++ b/src/application/services/js-services/index.ts
-@@ -290,8 +290,8 @@ export class AFClientService implements AFService {
+@@ -337,8 +337,8 @@ export class AFClientService implements AFService {
      return APIService.getPublishOutline(namespace);
    }
 
@@ -35,13 +35,13 @@ index b646e53..71adb87 100644
 
    async getAppView(workspaceId: string, viewId: string) {
 diff --git a/src/application/services/services.type.ts b/src/application/services/services.type.ts
-index c12a30c..0d9407b 100644
+index e63a9db..1a374c2 100644
 --- a/src/application/services/services.type.ts
 +++ b/src/application/services/services.type.ts
-@@ -98,7 +98,7 @@ export interface AppService {
-   deleteRowDoc: (rowKey: string) => void;
+@@ -99,7 +99,7 @@ export interface AppService {
    getAppDatabaseViewRelations: (workspaceId: string) => Promise<DatabaseRelations>;
-   getAppDatabaseId: (workspaceId: string, viewId: string) => Promise<string | undefined>;
+   getAppDatabaseId: (workspaceId: string, viewId: string, signal?: AbortSignal) => Promise<string | undefined>;
+   getBookmarkDatabaseId: (workspaceId: string, viewId: string, signal: AbortSignal) => Promise<string | undefined>;
 -  getAppOutline: (workspaceId: string) => Promise<View[]>;
 +  getAppOutline: (workspaceId: string, signal?: AbortSignal) => Promise<View[]>;
    getAppView: (workspaceId: string, viewId: string) => Promise<View>;
@@ -216,20 +216,19 @@ index 0000000..73fae0c
 +  expect(screen.queryByText('First page')).toBeNull();
 +});
 diff --git a/src/components/app/hooks/useWikiPath.ts b/src/components/app/hooks/useWikiPath.ts
-index b69e1bb..860e22d 100644
+index 83608a3..46ee430 100644
 --- a/src/components/app/hooks/useWikiPath.ts
 +++ b/src/components/app/hooks/useWikiPath.ts
-@@ -2,6 +2,9 @@ import { isAxiosError, type AxiosInstance } from 'axios';
+@@ -2,6 +2,8 @@ import { isAxiosError, type AxiosInstance } from 'axios';
  import { useEffect, useRef, useState } from 'react';
  import { useLocation, useNavigate } from 'react-router-dom';
 
 +import type { View } from '@/application/types';
 +import type { PendingOutline } from '../contexts/AuthInternalContext';
-+
- // Rust accepts any canonical 128-bit UUID, including UUIDv7. uuid@9's
- // validator recognizes only versions 1–5 and the nil UUID.
- const uuidSegment = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-@@ -22,6 +25,7 @@ type Lookup = {
+ import { isWikiUuid as isUuid } from '@/utils/wiki-uuid';
+
+ type WikiPath = {
+@@ -19,6 +21,7 @@ type Lookup = {
    page?: string;
    result: WikiPath | 'missing' | 'error' | 'native';
    failure?: string;
@@ -237,7 +236,7 @@ index b69e1bb..860e22d 100644
  };
 
  function samePage(lookup: Lookup | undefined, client: AxiosInstance | null | undefined, subject?: string, workspace?: string, page?: string) {
-@@ -32,11 +36,16 @@ function matchesSegment(segment: string, id: string | undefined, slug: string |
+@@ -29,11 +32,16 @@ function matchesSegment(segment: string, id: string | undefined, slug: string |
    return typeof id === 'string' && isUuid(id) && typeof slug === 'string' && !!slug && (isUuid(segment) ? id.toLowerCase() === segment.toLowerCase() : slug === segment);
  }
 
@@ -255,7 +254,7 @@ index b69e1bb..860e22d 100644
    const replacing = useRef<{ source: Lookup; url: string }>();
    const [attempt, setAttempt] = useState(0);
    const native = !!workspace && isUuid(workspace) && (!page || isUuid(page));
-@@ -50,8 +59,10 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
+@@ -47,8 +55,10 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
      // Row, database-view and fragment switches keep the same authorized page
      // mounted. The row itself is still read through its protected native APIs.
      if (subject && samePage(mountedPage.current, client, subject, workspace, page)) return;
@@ -266,7 +265,7 @@ index b69e1bb..860e22d 100644
        setLookup(undefined);
        return;
      }
-@@ -67,11 +78,27 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
+@@ -64,11 +74,27 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
        return;
      }
 
@@ -295,7 +294,7 @@ index b69e1bb..860e22d 100644
        mountedPage.current = typeof result === 'object' ? current : undefined;
        setLookup(current);
      };
-@@ -160,7 +187,7 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
+@@ -157,7 +183,7 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
 
      void read();
      return () => { request.abort(); window.clearTimeout(retryTimer); };
@@ -304,7 +303,7 @@ index b69e1bb..860e22d 100644
 
    const sameRequest = lookup && samePage(lookup, client, subject, workspace, page) &&
      (lookup.entry === location.key || Boolean(subject && lookup === mountedPage.current));
-@@ -184,6 +211,7 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
+@@ -181,6 +207,7 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
 
    return {
      status,
@@ -313,33 +312,27 @@ index b69e1bb..860e22d 100644
      workspaceId: path?.workspace_id || (native && status === 'native' ? workspace : undefined),
      viewId: path?.page_id || (native && status === 'native' ? page : undefined),
 diff --git a/src/components/app/hooks/useWorkspaceData.ts b/src/components/app/hooks/useWorkspaceData.ts
-index 4eee711..2ffe284 100644
+index 49afe83..81e8460 100644
 --- a/src/components/app/hooks/useWorkspaceData.ts
 +++ b/src/components/app/hooks/useWorkspaceData.ts
-@@ -1,5 +1,5 @@
- import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
--import { matchPath, useNavigate } from 'react-router-dom';
-+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
- import { sortBy, uniqBy } from 'lodash-es';
-
- import { View, DatabaseRelations, UIVariant, ViewLayout, MentionablePerson } from '@/application/types';
-@@ -11,8 +11,14 @@ const USER_NO_ACCESS_CODE = [1024, 1012];
+@@ -11,9 +11,14 @@ const USER_NO_ACCESS_CODE = [1024, 1012];
 
  // Hook for managing workspace data (outline, favorites, recent, trash)
  export function useWorkspaceData() {
 -  const { service, currentWorkspaceId, userWorkspaceInfo } = useAuthInternal();
 +  const { service, currentWorkspaceId, userWorkspaceInfo, initialOutline } = useAuthInternal();
    const navigate = useNavigate();
-+  const { pathname } = useLocation();
+-  const { search } = useLocation();
++  const { pathname, search } = useLocation();
 +  const workspaceHome = matchPath('/app', pathname) ||
 +    (matchPath('/app/:workspace', pathname) && !matchPath('/app/trash', pathname));
 +  // Only a workspace landing page redirects after loading its outline.
 +  const navigateHome = workspaceHome ? navigate : undefined;
 +  const firstRead = useRef({ workspaceId: currentWorkspaceId, outline: initialOutline });
+   const rowBookmark = !!new URLSearchParams(search).get('r');
 
    const [outline, setOutline] = useState<View[]>();
-   const stableOutlineRef = useRef<View[]>([]);
-@@ -30,7 +36,11 @@ export function useWorkspaceData() {
+@@ -32,7 +37,11 @@ export function useWorkspaceData() {
        if (!service) return;
        const initialPath = window.location.pathname;
        try {
@@ -352,7 +345,7 @@ index 4eee711..2ffe284 100644
 
          if (!res) {
            throw new Error('App outline not found');
-@@ -42,27 +52,18 @@ export function useWorkspaceData() {
+@@ -44,27 +53,18 @@ export function useWorkspaceData() {
 
          if (!force) return;
 
@@ -384,7 +377,7 @@ index 4eee711..2ffe284 100644
            }
          } catch (e) {
            // Do nothing
-@@ -77,7 +78,7 @@ export function useWorkspaceData() {
+@@ -79,7 +79,7 @@ export function useWorkspaceData() {
          }
        }
      },
