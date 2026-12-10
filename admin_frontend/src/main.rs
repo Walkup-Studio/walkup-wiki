@@ -1,5 +1,9 @@
 mod askama_entities;
 mod config;
+#[cfg(test)]
+mod directory_integration_tests;
+mod directory_source;
+mod directory_store;
 mod error;
 mod ext;
 mod models;
@@ -10,6 +14,8 @@ mod web_api;
 mod web_app;
 
 use axum::{response::Redirect, routing::get, Router};
+use directory_source::DirectorySource;
+use directory_store::DirectoryStore;
 use models::AppState;
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
@@ -46,7 +52,13 @@ async fn main() {
     .expect("failed to get redis connection manager");
   info!("Redis client initialized.");
 
-  let session_store = session::SessionStorage::new(redis_client);
+  let session_store = session::SessionStorage::new(redis_client.clone());
+  let directory_store = DirectoryStore::new(redis_client);
+  let directory_source = DirectorySource::new(
+    std::env::var_os("WIKI_DIRECTORY_TOKEN_FILE")
+      .filter(|path| !path.is_empty())
+      .map(Into::into),
+  );
 
   let address = format!("{}:{}", config.host, config.port);
   let path_prefix = config.path_prefix.clone();
@@ -54,6 +66,8 @@ async fn main() {
     wiki_cloud_url: config.wiki_cloud_url.clone(),
     gotrue_client,
     session_store,
+    directory_source,
+    directory_store,
     config,
   };
 

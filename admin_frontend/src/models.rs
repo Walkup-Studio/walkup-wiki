@@ -1,12 +1,16 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{config::Config, session};
+use crate::{
+  config::Config, directory_source::DirectorySource, directory_store::DirectoryStore, session,
+};
 
 #[derive(Clone)]
 pub struct AppState {
   pub wiki_cloud_url: String,
   pub gotrue_client: gotrue::api::Client,
   pub session_store: session::SessionStorage,
+  pub directory_source: DirectorySource,
+  pub directory_store: DirectoryStore,
   pub config: Config,
 }
 

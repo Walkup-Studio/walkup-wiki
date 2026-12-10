@@ -148,8 +148,7 @@ impl Client {
       Err(err) => {
         event!(
           tracing::Level::ERROR,
-          "fail to get user info with access token: {}",
-          access_token
+          "failed to get current user information"
         );
         Err(err.into())
       },
