@@ -45,7 +45,7 @@ fn test_code_block_parser_with_language() {
   let mut test = BlockTestCore::new();
   let parser = CodeBlockParser;
 
-  let code = "print('Hello AppFlowy');".to_string();
+  let code = "print('Hello team');".to_string();
   let block = create_code_block(&mut test, code.clone(), Some("dart".to_string()), "");
 
   let document_data = test.get_document_data();
@@ -62,7 +62,7 @@ fn test_code_block_parser_without_language() {
   let mut test = BlockTestCore::new();
   let parser = CodeBlockParser;
 
-  let code = "print('Hello AppFlowy');".to_string();
+  let code = "print('Hello team');".to_string();
   let block = create_code_block(&mut test, code.clone(), None, "");
 
   let document_data = test.get_document_data();
@@ -79,7 +79,7 @@ fn test_code_block_parser_plain_text_format() {
   let mut test = BlockTestCore::new();
   let parser = CodeBlockParser;
 
-  let code = "print('Hello AppFlowy')".to_string();
+  let code = "print('Hello team')".to_string();
   let block = create_code_block(&mut test, code.clone(), Some("dart".to_string()), "");
 
   let document_data = test.get_document_data();

@@ -91,14 +91,15 @@ impl<'a> ObjectParents<'a> {
 
   /// Use a single request's folder and catalog snapshot for all entries in their original order.
   pub async fn visible_database_metas(&mut self) -> Result<Vec<DatabaseMeta>, AppError> {
-    let mut metas = self.catalog().await?.get_all_database_meta();
-    metas.retain(|meta| {
-      meta
-        .linked_views
-        .iter()
-        .any(|id| !self.restrictions.contains(id) && self.folder.get_view(id, self.uid).is_some())
-    });
-    filter_database_directory(metas, async |database| {
+    let metas = self.catalog().await?.get_all_database_meta();
+    let mut candidates = Vec::with_capacity(metas.len());
+    for meta in metas {
+      // Omit forbidden ancestry before reading any database collab.
+      if has_visible_database_links(meta.linked_views.iter().map(|id| self.folder_parent(id)))? {
+        candidates.push(meta);
+      }
+    }
+    filter_database_directory(candidates, async |database| {
       self
         .allows_collab(database, Some(CollabType::Database), false)
         .await
@@ -451,6 +452,21 @@ impl<'a> ObjectParents<'a> {
   }
 }
 
+fn has_visible_database_links(
+  parents: impl IntoIterator<Item = Result<FolderParent, AppError>>,
+) -> Result<bool, AppError> {
+  let mut has_visible = false;
+  for parent in parents {
+    match parent? {
+      FolderParent::Visible => has_visible = true,
+      FolderParent::Hidden | FolderParent::OrphanDocument => return Ok(false),
+      // The catalog also lists an inline view, which has no folder entry.
+      FolderParent::Missing => {},
+    }
+  }
+  Ok(has_visible)
+}
+
 async fn filter_database_directory(
   metas: Vec<DatabaseMeta>,
   mut check: impl AsyncFnMut(Uuid) -> Result<bool, AppError>,
@@ -468,7 +484,15 @@ async fn filter_database_directory(
       ) => {},
       // Older catalog entries may reference a live collab without a database schema.
       Err(AppError::Internal(err)) if err.is::<InvalidDatabaseBody>() => {},
-      Err(err) => return Err(err),
+      Err(err) => {
+        tracing::warn!(code = err.code().value(), "Database directory read failed");
+        let timed_out = "Database directory timed out";
+        return Err(match err {
+          AppError::ActionTimeout(_) => AppError::ActionTimeout(timed_out.into()),
+          AppError::RequestTimeout(_) => AppError::RequestTimeout(timed_out.into()),
+          _ => AppError::Internal(anyhow::anyhow!("Database directory unavailable")),
+        });
+      },
     }
   }
   Ok(visible)
@@ -486,6 +510,16 @@ mod directory_tests {
         linked_views: vec![Uuid::from_u128(1000 + n).to_string()],
       })
       .collect()
+  }
+
+  #[test]
+  fn directory_rejects_hidden_ancestry_even_with_a_visible_alias() {
+    use FolderParent::{Hidden, Missing, OrphanDocument, Visible};
+    assert!(has_visible_database_links([Ok(Missing), Ok(Visible)]).unwrap());
+    assert!(!has_visible_database_links([Ok(Missing), Ok(Hidden)]).unwrap());
+    assert!(!has_visible_database_links([Ok(Visible), Ok(Hidden)]).unwrap());
+    assert!(!has_visible_database_links([Ok(Visible), Ok(OrphanDocument)]).unwrap());
+    assert!(!has_visible_database_links([Ok(Missing)]).unwrap());
   }
 
   #[tokio::test]
@@ -533,7 +567,10 @@ mod directory_tests {
       }
     })
     .await;
-    assert!(matches!(result, Err(AppError::ActionTimeout(_))));
+    assert!(matches!(
+      result,
+      Err(AppError::ActionTimeout(message)) if message == "Database directory timed out"
+    ));
     assert_eq!(checked, 78);
     let failed = filter_database_directory(directory(), async |_| {
       Err(AppError::Internal(anyhow::anyhow!(
@@ -541,6 +578,9 @@ mod directory_tests {
       )))
     })
     .await;
-    assert!(matches!(failed, Err(AppError::Internal(_))));
+    assert!(matches!(
+      failed,
+      Err(AppError::Internal(error)) if error.to_string() == "Database directory unavailable"
+    ));
   }
 }

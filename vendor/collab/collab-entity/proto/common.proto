@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package collab;
 
-// Originating from an AppFlowy Client.
+// Originating from a collaboration client.
 message ClientOrigin {
   // User id.
   int64 uid = 1;
@@ -13,7 +13,7 @@ message ClientOrigin {
 // Unknown origin.
 message EmptyOrigin {}
 
-// Originating from the AppFlowy Server.
+// Originating from the collaboration server.
 message ServerOrigin {}
 
 // Origin of a collab message.

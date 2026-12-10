@@ -41,7 +41,7 @@ fn test_link_preview_parser_with_url_markdown() {
   let mut test = BlockTestCore::new();
   let parser = LinkPreviewParser;
 
-  let url = "https://appflowy.io".to_string();
+  let url = "https://example.com".to_string();
   let block = create_link_preview_block(&mut test, Some(url.clone()), "");
 
   let document_data = test.get_document_data();
@@ -73,7 +73,7 @@ fn test_link_preview_parser_plain_text_format() {
   let mut test = BlockTestCore::new();
   let parser = LinkPreviewParser;
 
-  let url = "https://appflowy.io".to_string();
+  let url = "https://example.com".to_string();
   let block = create_link_preview_block(&mut test, Some(url.clone()), "");
 
   let document_data = test.get_document_data();
