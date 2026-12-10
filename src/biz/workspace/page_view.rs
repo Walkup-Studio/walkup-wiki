@@ -1,4 +1,5 @@
 use super::publish::PublishedCollabStore;
+use super::studio_template::{self, StarterBody};
 use crate::api::metrics::WikiWebMetrics;
 use crate::biz::chat::ops::create_chat;
 use crate::biz::collab::database::{
@@ -371,6 +372,12 @@ pub async fn create_page(
   view_id: Option<Uuid>,
   collab_id: Option<Uuid>,
 ) -> Result<Page, AppError> {
+  let starter = studio_template::selected(page_data, view_layout)?;
+  let name = name.or_else(|| starter.map(|template| template.title.as_str()));
+  let document = starter.and_then(|template| match &template.body {
+    StarterBody::Document { blocks } => Some(studio_template::document(blocks)),
+    StarterBody::Grid { .. } => None,
+  });
   match view_layout {
     ViewLayout::Document => {
       create_document_page(
@@ -379,14 +386,24 @@ pub async fn create_page(
         workspace_id,
         parent_view_id,
         name,
-        page_data,
+        document.as_ref().or(page_data),
         view_id,
         collab_id,
       )
       .await
     },
     //TODO: allow view id and database id to be overriden
-    ViewLayout::Grid => create_grid_page(state, user, workspace_id, parent_view_id, name).await,
+    ViewLayout::Grid => {
+      create_grid_page(
+        state,
+        user,
+        workspace_id,
+        parent_view_id,
+        name,
+        starter.map(|template| &template.body),
+      )
+      .await
+    },
     ViewLayout::Calendar => {
       create_calendar_page(state, user, workspace_id, parent_view_id, name).await
     },
@@ -1260,11 +1277,30 @@ async fn create_grid_page(
   workspace_id: Uuid,
   parent_view_id: &Uuid,
   name: Option<&str>,
+  starter: Option<&StarterBody>,
 ) -> Result<Page, AppError> {
   let view_id = Uuid::new_v4();
   let database_id: Uuid = gen_database_id().parse().unwrap();
-  let default_grid_encoded_database =
-    prepare_default_grid_encoded_database(&view_id, &database_id, name.unwrap_or_default()).await?;
+  let encoded = match starter {
+    Some(StarterBody::Grid { fields, rows }) => {
+      let (fields, rows) = studio_template::grid(fields, rows, &database_id)?;
+      prepare_new_encoded_database(
+        &view_id,
+        &database_id,
+        name.unwrap_or_default(),
+        fields,
+        rows,
+        DatabaseLayout::Grid,
+        None,
+        vec![],
+      )
+      .await?
+    },
+    _ => {
+      prepare_default_grid_encoded_database(&view_id, &database_id, name.unwrap_or_default())
+        .await?
+    },
+  };
   create_database_page(
     state,
     user,
@@ -1273,7 +1309,7 @@ async fn create_grid_page(
     &view_id,
     collab_folder::ViewLayout::Grid,
     name,
-    &default_grid_encoded_database,
+    &encoded,
   )
   .await
 }
@@ -2672,3 +2708,7 @@ async fn get_all_user_uuids_with_guest_access_to_page(
   // Note: this deployment does not support guest access, hence this will always return empty.
   Ok(vec![])
 }
+
+#[cfg(test)]
+#[path = "studio_template_tests.rs"]
+mod studio_template_tests;

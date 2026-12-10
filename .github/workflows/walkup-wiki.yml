@@ -110,7 +110,10 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-translation-copy.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-sidebar.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-startup.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-bookmark-recovery.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-final-copy.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-studio-templates.patch"
+          node deploy/wiki/prepare-studio-picker.mjs "$web_source"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials

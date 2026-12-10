@@ -2709,9 +2709,15 @@ async fn get_workspace_publish_outline_handler(
   Ok(Json(AppResponse::Ok().with_data(published_view)))
 }
 
+#[derive(serde::Deserialize)]
+struct ListDatabaseQuery {
+  view_id: Option<Uuid>,
+}
+
 async fn list_database_handler(
   user_uuid: UserUuid,
   workspace_id: web::Path<Uuid>,
+  query: web::Query<ListDatabaseQuery>,
   state: Data<AppState>,
 ) -> Result<Json<AppResponse<Vec<AFDatabase>>>> {
   let uid = state
@@ -2725,7 +2731,7 @@ async fn list_database_handler(
     .enforce_action(&uid, &workspace_id, Action::Read)
     .await
     .map_err(database_directory_error)?;
-  let visible = biz::collab::ops::list_database(&state, uid, workspace_id)
+  let visible = biz::collab::ops::list_database(&state, uid, workspace_id, query.view_id)
     .await
     .map_err(database_directory_error)?;
   Ok(Json(AppResponse::Ok().with_data(visible)))
@@ -2735,6 +2741,24 @@ fn database_directory_error(error: AppError) -> AppResponseError {
   let code = error.code();
   tracing::warn!(?code, "Could not read the database directory");
   AppResponseError::new(code, "Could not read the database directory")
+}
+
+#[test]
+fn database_directory_query_accepts_an_optional_typed_view() {
+  let id = Uuid::from_u128(71);
+  assert_eq!(
+    web::Query::<ListDatabaseQuery>::from_query("")
+      .unwrap()
+      .view_id,
+    None
+  );
+  assert_eq!(
+    web::Query::<ListDatabaseQuery>::from_query(&format!("view_id={id}"))
+      .unwrap()
+      .view_id,
+    Some(id)
+  );
+  assert!(web::Query::<ListDatabaseQuery>::from_query("view_id=invalid").is_err());
 }
 
 #[test]
