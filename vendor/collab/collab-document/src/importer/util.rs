@@ -126,6 +126,7 @@ pub(crate) fn is_inline_node(node: &mdast::Node) -> bool {
   matches!(
     node,
     mdast::Node::Text(_)
+      | mdast::Node::Break(_)
       | mdast::Node::Strong(_)
       | mdast::Node::Emphasis(_)
       | mdast::Node::Link(_)
@@ -176,6 +177,11 @@ pub(crate) fn inline_mdast_node_to_delta(
   mut attributes: Vec<(String, Value)>,
 ) -> Delta {
   match node {
+    mdast::Node::Break(_) => {
+      let mut delta = Delta::new();
+      delta.insert("\n".to_owned(), attributes);
+      delta
+    },
     mdast::Node::Text(text) => {
       let mut delta = Delta::new();
       delta.insert(text.value.clone(), attributes);

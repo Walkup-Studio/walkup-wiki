@@ -1,16 +1,20 @@
 use crate::error::ImporterError;
-use crate::zip_tool::util::{
-  archive_relative_path, archive_root_name, import_folder_name, is_multi_part_zip_signature,
-  remove_part_suffix,
-};
-use anyhow::{Result, anyhow};
-
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use crate::zip_tool::util::{archive_relative_path, import_folder_name};
+use anyhow::{Context, anyhow};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::{fs, io};
-use tracing::{trace, warn};
 use zip::read::ZipArchive;
+
+// The worker accepts uploads up to 3 GiB. Bound the total expanded writes, including multipart archives.
+pub(super) const MAX_ARCHIVE_BYTES: u64 = 3 * 1024 * 1024 * 1024;
+const MAX_EXPANDED_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_ENTRIES: usize = 100_000;
+
+struct ExtractionBudget {
+  bytes_left: u64,
+  entries_left: usize,
+}
 
 pub struct UnzipFile {
   pub dir_name: String,
@@ -20,199 +24,212 @@ pub struct UnzipFile {
 
 pub fn sync_unzip(
   file_path: PathBuf,
-  mut out_dir: PathBuf,
+  out_dir: PathBuf,
   default_file_name: Option<String>,
 ) -> Result<UnzipFile, ImporterError> {
-  let file = File::open(file_path)
-    .map_err(|e| ImporterError::Internal(anyhow!("Failed to open zip file: {:?}", e)))?;
+  let root = extraction_dir(&out_dir, default_file_name.as_deref());
+  fs::create_dir_all(&root)?;
+  let mut budget = ExtractionBudget {
+    bytes_left: MAX_EXPANDED_BYTES,
+    entries_left: MAX_ENTRIES,
+  };
+  extract(&file_path, &root, &mut budget)?;
+  finish_export(root, default_file_name, &mut budget)
+}
 
-  let mut archive = ZipArchive::new(file)
-    .map_err(|e| ImporterError::Internal(anyhow!("Failed to read zip archive: {:?}", e)))?;
-
-  let mut root_dir = None;
-  let mut parts = vec![];
-  let default_file_name = default_file_name.map(|name| import_folder_name(&name));
-
-  // Determine the root directory if the first entry is a directory
-  if let Ok(entry) = archive.by_index(0)
-    && entry.is_dir()
-  {
-    let filename = entry.name().map_err(|_| ImporterError::InvalidPathFormat)?;
-    let relative = archive_relative_path(&filename)?;
-    root_dir = archive_root_name(&relative);
-  }
-
-  if root_dir.is_none()
-    && let Some(default_name) = &default_file_name
-  {
-    out_dir = out_dir.join(default_name);
-    if !out_dir.exists() {
-      fs::create_dir_all(&out_dir)
-        .map_err(|e| ImporterError::Internal(anyhow!("Failed to create dir: {:?}", e)))?;
-    }
-  }
-
-  // Iterate through each file in the archive
-  for i in 0..archive.len() {
-    let mut entry = archive
-      .by_index(i)
-      .map_err(|e| ImporterError::Internal(anyhow!("Failed to read entry: {:?}", e)))?;
-
-    let filename = entry
-      .name()
-      .map_err(|_| ImporterError::InvalidPathFormat)?
-      .into_owned();
-    let relative = archive_relative_path(&filename)?;
-    // Skip zip files within subdirectories
-    if entry.is_file() && filename.ends_with(".zip") && i != 0 {
-      trace!("Skipping zip file: {:?}", filename);
-      continue;
-    }
-
-    let output_path = out_dir.join(&relative);
-    if entry.is_dir() {
-      fs::create_dir_all(&output_path)
-        .map_err(|e| ImporterError::Internal(anyhow!("Failed to create dir: {:?}", e)))?;
-    } else {
-      if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent)
-          .map_err(|e| ImporterError::Internal(anyhow!("Failed to create parent dir: {:?}", e)))?;
-      }
-
-      // Create and write the file
-      match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&output_path)
-        .map_err(|e| {
-          ImporterError::Internal(anyhow!(
-            "Failed to create or open file with path: {:?}, error: {:?}",
-            output_path,
-            e
-          ))
-        }) {
-        Ok(mut outfile) => {
-          let mut buffer = vec![];
-          entry.read_to_end(&mut buffer).map_err(|e| {
-            ImporterError::Internal(anyhow!("Failed to read entry content: {:?}", e))
-          })?;
-
-          // Check if it's a multipart zip file
-          if buffer.len() >= 4 {
-            let four_bytes: [u8; 4] = buffer[..4].try_into().unwrap();
-            if is_multi_part_zip_signature(&four_bytes) {
-              if let Some(file_name) = relative.file_stem().and_then(|s| s.to_str()) {
-                root_dir = Some(import_folder_name(&remove_part_suffix(file_name)));
-              }
-              parts.push(output_path.clone());
-            }
-          }
-
-          outfile
-            .write_all(&buffer)
-            .map_err(|e| ImporterError::Internal(anyhow!("Failed to write file: {:?}", e)))?;
-        },
-        Err(err) => {
-          warn!("{}", err);
-        },
-      }
-    }
-  }
-  drop(archive);
-
-  // Process multipart zip files
-  if !parts.is_empty() {
-    for part in &parts {
-      let part_file = fs::File::open(part)?;
-      let _ = unzip_single_file(part_file, &out_dir, root_dir.clone())?;
-      fs::remove_file(part)?;
-    }
-  }
-
-  // Move all unzipped file content into parent
-  match root_dir {
-    None => match default_file_name {
-      None => Err(ImporterError::FileNotFound),
-      Some(root_dir) => Ok(UnzipFile {
-        dir_name: root_dir,
-        unzip_dir: out_dir,
-        parts,
-      }),
-    },
-    Some(root_dir) => Ok(UnzipFile {
-      dir_name: root_dir.clone(),
-      unzip_dir: out_dir.join(root_dir),
-      parts,
-    }),
+fn extraction_dir(out_dir: &Path, name: Option<&str>) -> PathBuf {
+  match name {
+    Some(name) => out_dir.join(import_folder_name(name)),
+    None => out_dir.to_owned(),
   }
 }
 
-fn unzip_single_file(
-  archive_file: File,
-  out_dir: &Path,
-  mut root_dir: Option<String>,
-) -> Result<UnzipFile, ImporterError> {
-  let mut archive = ZipArchive::new(archive_file)
-    .map_err(|e| ImporterError::Internal(anyhow!("Failed to read zip archive: {:?}", e)))?;
-
-  // Iterate through each file in the archive
-  for i in 0..archive.len() {
-    let mut entry = archive
-      .by_index(i)
-      .map_err(|e| ImporterError::Internal(anyhow!("Failed to read entry: {:?}", e)))?;
-
-    let entry_name = entry.name().map_err(|_| ImporterError::InvalidPathFormat)?;
-    if entry_name == ".DS_Store" || entry_name.starts_with("__MACOSX") {
-      continue;
-    }
-
-    let relative = archive_relative_path(&entry_name)?;
-    if root_dir.is_none() && entry.is_dir() {
-      root_dir = archive_root_name(&relative);
-    }
-
-    let path = out_dir.join(relative);
-    // Create directories if needed
+fn extract(source: &Path, root: &Path, budget: &mut ExtractionBudget) -> Result<(), ImporterError> {
+  let file = File::open(source)?;
+  let mut zip = ZipArchive::new(file).context("Cannot read Notion export ZIP")?;
+  budget.entries_left = budget
+    .entries_left
+    .checked_sub(zip.len())
+    .context("Too many Notion export entries")?;
+  for i in 0..zip.len() {
+    let entry = zip.by_index(i).context("Cannot read ZIP entry")?;
+    let relative =
+      archive_relative_path(&entry.name().map_err(|_| ImporterError::InvalidPathFormat)?)?;
+    let path = root.join(relative);
     if entry.is_dir() {
-      if !path.exists() {
-        fs::create_dir_all(&path)
-          .map_err(|e| ImporterError::Internal(anyhow!("Failed to create directory: {:?}", e)))?;
-      }
+      fs::create_dir_all(path)?;
     } else {
-      // Ensure parent directories exist
-      if let Some(parent) = path.parent()
-        && !parent.exists()
-      {
-        fs::create_dir_all(parent).map_err(|e| {
-          ImporterError::Internal(anyhow!("Failed to create parent directory: {:?}", e))
-        })?;
+      fs::create_dir_all(path.parent().ok_or(ImporterError::InvalidPathFormat)?)?;
+      let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+      let size = entry.size();
+      let available = budget.bytes_left.min(MAX_ARCHIVE_BYTES);
+      if size > available {
+        return Err(anyhow!("Notion export exceeds the expanded size limit").into());
       }
+      let copied = io::copy(&mut entry.take(size + 1), &mut file)?;
+      if copied != size {
+        return Err(anyhow!("ZIP member size mismatch").into());
+      }
+      budget.bytes_left -= copied;
+    }
+  }
+  Ok(())
+}
 
-      // Create and write the file
-      let mut outfile = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|e| {
-          ImporterError::Internal(anyhow!(
-            "Failed to create part file: {:?}, path:{:?}",
-            e,
-            path
-          ))
-        })?;
+fn contents(root: &Path) -> io::Result<Vec<PathBuf>> {
+  fs::read_dir(root)?
+    .map(|entry| entry.map(|entry| entry.path()))
+    .filter(|entry| {
+      let name = entry
+        .as_ref()
+        .ok()
+        .and_then(|p| p.file_name())
+        .and_then(|s| s.to_str());
+      !matches!(name, Some("__MACOSX" | ".DS_Store"))
+    })
+    .collect()
+}
 
-      io::copy(&mut entry, &mut outfile)
-        .map_err(|e| ImporterError::Internal(anyhow!("Failed to write file: {:?}", e)))?;
+// Notion wraps split exports in a ZIP whose only files are Name-Part-N.zip.
+// Ordinary attached archives and Office documents remain intact.
+fn export_part(path: &Path) -> Option<(String, u32)> {
+  if !path.is_file() || !path.extension()?.eq_ignore_ascii_case("zip") {
+    return None;
+  }
+  let stem = path.file_stem()?.to_str()?;
+  let lower = stem.to_ascii_lowercase();
+  let (prefix, number) = lower.rsplit_once("-part-")?;
+  if prefix.is_empty() {
+    return None;
+  }
+  let index = number.parse::<u32>().ok().filter(|n| *n > 0)?;
+  Some((stem[..prefix.len()].to_owned(), index))
+}
+
+fn finish_export(
+  root: PathBuf,
+  default: Option<String>,
+  budget: &mut ExtractionBudget,
+) -> Result<UnzipFile, ImporterError> {
+  let mut entries = contents(&root)?;
+  if entries.is_empty() {
+    return Err(ImporterError::FileNotFound);
+  }
+  let mut parts = Vec::new();
+  let mut label = default.map(|name| import_folder_name(&name));
+  if let Some(mut group) = entries
+    .iter()
+    .map(|p| export_part(p).map(|(prefix, n)| (prefix, n, p)))
+    .collect::<Option<Vec<_>>>()
+  {
+    group.sort_by_key(|(_, number, _)| *number);
+    let prefix = &group[0].0;
+    if !group
+      .iter()
+      .enumerate()
+      .all(|(i, (name, n, _))| name == prefix && *n as usize == i + 1)
+    {
+      return Err(anyhow!("Inconsistent or incomplete Notion multipart export").into());
+    }
+    label = Some(prefix.clone());
+    for (_, _, part) in group {
+      extract(part, &root, budget)?;
+      parts.push(part.clone());
+      fs::remove_file(part)?;
+    }
+    entries = contents(&root)?;
+  }
+  if let [only] = entries.as_slice()
+    && only.is_dir()
+  {
+    let dir_name = only
+      .file_name()
+      .and_then(|s| s.to_str())
+      .ok_or(ImporterError::InvalidPathFormat)?
+      .to_owned();
+    return Ok(UnzipFile {
+      dir_name,
+      unzip_dir: only.clone(),
+      parts,
+    });
+  }
+  if entries.is_empty() {
+    return Err(ImporterError::FileNotFound);
+  }
+  Ok(UnzipFile {
+    dir_name: label
+      .or_else(|| root.file_name()?.to_str().map(str::to_owned))
+      .ok_or(ImporterError::InvalidPathFormat)?,
+    unzip_dir: root,
+    parts,
+  })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::zip_tool::async_zip::async_unzip;
+  use async_zip::base::read::stream::ZipFileReader;
+  use std::io::{Cursor, Write};
+  use zip::{ZipWriter, write::SimpleFileOptions};
+
+  fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for &(name, contents) in entries {
+      zip.start_file(name, SimpleFileOptions::default()).unwrap();
+      zip.write_all(contents).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+  }
+
+  #[tokio::test]
+  async fn preserves_zip_based_attachments_in_both_worker_extractors() {
+    let office = make_zip(&[("word/document.xml", b"<document/>")]);
+    let inputs = [
+      ("Page.md", &b"# Page"[..]),
+      ("Files/office.docx", &office),
+      ("Files/Archive.zip", &office),
+    ];
+    let zip = make_zip(&inputs);
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("export.zip");
+    fs::write(&source, &zip).unwrap();
+    let sync = sync_unzip(source, tmp.path().join("sync"), Some("Wiki".into())).unwrap();
+    let asynchronous = async_unzip(
+      ZipFileReader::new(zip.as_slice()),
+      tmp.path().join("stream"),
+      Some("Wiki".into()),
+    )
+    .await
+    .unwrap();
+    for root in [sync.unzip_dir, asynchronous.unzip_dir_path] {
+      for (name, bytes) in inputs {
+        assert_eq!(fs::read(root.join(name)).unwrap(), bytes);
+      }
     }
   }
 
-  // Return result with root directory info
-  match root_dir {
-    None => Err(ImporterError::FileNotFound),
-    Some(root_dir) => Ok(UnzipFile {
-      dir_name: root_dir.clone(),
-      unzip_dir: out_dir.join(root_dir),
-      parts: vec![],
-    }),
+  #[test]
+  fn extracts_only_complete_top_level_part_sets() {
+    let first = make_zip(&[("Workspace/Home.md", b"first")]);
+    let second = make_zip(&[("Workspace/More.md", b"second")]);
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("export.zip");
+    fs::write(
+      &source,
+      make_zip(&[
+        ("Export-Part-2.zip", &second),
+        ("Export-Part-1.zip", &first),
+      ]),
+    )
+    .unwrap();
+    let result = sync_unzip(source.clone(), tmp.path().join("good"), Some("Wiki".into())).unwrap();
+    assert_eq!(result.parts.len(), 2);
+    assert_eq!(
+      fs::read(result.unzip_dir.join("More.md")).unwrap(),
+      b"second"
+    );
+    fs::write(&source, make_zip(&[("Export-Part-2.zip", &second)])).unwrap();
+    assert!(sync_unzip(source, tmp.path().join("incomplete"), Some("Wiki".into())).is_err());
   }
 }

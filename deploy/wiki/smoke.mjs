@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
-import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
+import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyImportedRowInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
@@ -115,7 +117,8 @@ async function verifyStarterToDos(token) {
 }
 
 async function importWorkspace(token, fixture, name) {
-  const archive = await readFile(new URL(`../../tests/workspace/asset/${fixture}`, import.meta.url));
+  const fixtures = new URL('../../tests/workspace/asset/', import.meta.url);
+  const archive = Buffer.isBuffer(fixture) ? fixture : await readFile(new URL(fixture, fixtures));
   const { task_id: taskId, presigned_url: presignedUrl } = await appData(
     '/api/import/create',
     json('POST', { workspace_name: name, content_length: archive.length }, token),
@@ -143,9 +146,63 @@ async function importWorkspace(token, fixture, name) {
       assert.ok(workspace, 'Completed import is missing from the workspace list');
       return workspace.workspace_id;
     }
+    assert.ok(!task || task.status === 0, `Notion import finished with status ${task?.status}`);
     await wait(3_000);
   }
   assert.fail('Notion import did not complete within 150 seconds');
+}
+
+async function verifyModernNotionImport(owner, other, credentials) {
+  const generator = fileURLToPath(new URL('../../tests/workspace/asset/modern_notion.py', import.meta.url));
+  const archive = execFileSync('python3', [generator]);
+  const id = await importWorkspace(owner, archive, 'Wiki linked records fixture');
+  const api = `/api/workspace/${id}/database`;
+  const get = (path) => appData(path, json('GET', undefined, owner));
+  const tables = await get(api);
+  const db = tables.find((database) => database.views.some((view) => view.name === 'Reviews'));
+  assert.ok(db, 'Missing modern CSV database');
+  const view = db.views.find((item) => item.name === 'Reviews');
+  const rowPath = `${api}/${db.id}/row`;
+  const rows = await get(rowPath);
+  assert.equal(rows.length, 2);
+  const details = await get(`${rowPath}/detail?${new URLSearchParams({ ids: rows.map((row) => row.id).join(',') })}`);
+  const doc = async (objectId) => JSON.stringify((await get(`/api/workspace/v1/${id}/collab/${objectId}/json?collab_type=0`)).collab);
+  for (const code of ['First', 'Second']) {
+    const row = details.find((item) => item.cells.Code === code);
+    assert.ok(row?.has_doc, `Missing page for ${code} record`);
+    const documentId = rowDocumentId(row.id);
+    const content = await doc(documentId);
+    assert.ok(content.includes(`Body of the ${code.toLowerCase()} record.`), 'The imported row opened the wrong page');
+    const bytes = Buffer.from(`%PDF-1.4\n${code} private attachment\n%%EOF\n`);
+    const hash = createHash('sha256').update(bytes).digest('base64').replaceAll('/', '_').replaceAll('+', '-');
+    const assetPath = `/api/file_storage/${id}/v1/blob/${documentId}/${hash}.pdf`;
+    assert.ok(decodeURIComponent(content).includes(assetPath), 'Missing file link on the imported row document');
+    const ownerFile = await ok(assetPath, json('GET', undefined, owner));
+    assert.deepEqual(Buffer.from(await ownerFile.arrayBuffer()), bytes);
+    assert.equal((await request(assetPath)).status, 401);
+    assert.equal((await request(assetPath, json('GET', undefined, other))).status, 403);
+  }
+  const pending = [await folder(owner, id)];
+  let index;
+  while (pending.length && !index) {
+    const item = pending.pop();
+    if (item.name === 'Index') index = item;
+    else pending.push(...(item.children ?? []));
+  }
+  assert.ok(index, 'Missing index page');
+  const second = details.find((row) => row.cells.Code === 'Second');
+  // The JSON projection flattens Y.Text to its visible label. The document
+  // update returned by page-view retains the formatting attribute with the href.
+  const indexPage = await get(`/api/workspace/${id}/page-view/${index.view_id}`);
+  assert.ok(Buffer.from(indexPage.data.encoded_collab).includes(`/app/${id}/${view.view_id}?r=${second.id}`),
+    'The index did not link to the correct duplicate-title row');
+  if (process.env.WIKI_BROWSER_SMOKE === '1') {
+    await recordBrowserCheck(verifyImportedRowInBrowser({
+      origin, credentials, workspaceId: id, viewId: index.view_id, databaseViewId: view.view_id,
+      rowId: second.id, documentId: rowDocumentId(second.id),
+      pdfBytes: Buffer.from('%PDF-1.4\nSecond private attachment\n%%EOF\n'),
+    }), 'The Index link opened the Second record and its PDF downloaded with the original bytes');
+  }
 }
 
 async function folder(token, workspaceId) {
@@ -228,6 +285,7 @@ await verifyStarterToDos(owner);
 const otherCredentials = userCredentials();
 const { email: otherEmail } = otherCredentials;
 const other = await newUser(otherCredentials);
+await verifyModernNotionImport(owner, other, ownerCredentials);
 const projectId = await importWorkspace(owner, 'project&task.zip', 'Wiki project fixture');
 const projectFolder = await folder(owner, projectId);
 const projectPage = projectFolder.children.find((space) => space.name === 'Imported Space')

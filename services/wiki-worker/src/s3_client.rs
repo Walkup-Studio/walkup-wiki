@@ -263,7 +263,7 @@ pub async fn download_file(
   let zip_file_dir = storage_dir.join(format!("{}", Uuid::new_v4()));
   if !zip_file_dir.exists() {
     fs::create_dir_all(&zip_file_dir).await?;
-    let file_permissions = Permissions::from_mode(0o777);
+    let file_permissions = Permissions::from_mode(0o700);
     fs::set_permissions(&zip_file_dir, file_permissions).await?;
   }
 
@@ -295,7 +295,7 @@ pub async fn write_stream_to_file(
     .write(true)
     .create(true)
     .truncate(true)
-    .mode(0o644)
+    .mode(0o600)
     .open(file_path)
     .await
     .map_err(|err| anyhow!("Failed to create file with permissions: {:?}", err))?;

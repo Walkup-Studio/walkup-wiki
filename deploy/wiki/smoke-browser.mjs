@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -66,8 +68,8 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, b
     closeSession = () => session('DELETE', '');
     await session('POST', '/timeouts', { implicit: 25_000, pageLoad: 25_000 });
 
-    async function find(selector) {
-      const element = await session('POST', '/element', { using: 'css selector', value: selector });
+    async function find(selector, using = 'css selector') {
+      const element = await session('POST', '/element', { using, value: selector });
       assert.ok(element?.[elementKey], `The browser fixture is missing ${selector}`);
       return `/element/${element[elementKey]}`;
     }
@@ -266,20 +268,90 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...
   });
 }
 
+async function hover(session, element) {
+  await session('POST', '/actions', {
+    actions: [{
+      type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+      actions: [{ type: 'pointerMove', duration: 150, x: 0, y: 0,
+        origin: { [elementKey]: element.split('/').pop() } }],
+    }],
+  });
+}
+
+async function followRowLink(session, element, expected) {
+  const initial = new Set(await session('GET', '/window/handles'));
+  await session('POST', `${element}/click`, {});
+  let switched = false;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (!switched) {
+      const handles = await session('GET', '/window/handles');
+      const opened = handles.find(handle => !initial.has(handle));
+      if (opened) {
+        await session('POST', '/window', { handle: opened });
+        switched = true;
+      }
+    }
+    const url = new URL(await session('GET', '/url'));
+    if (url.origin === expected.origin && url.pathname === expected.pathname &&
+        url.searchParams.get('r') === expected.searchParams.get('r')) return;
+    await wait(250);
+  }
+  assert.fail('Clicking the Index link did not open the expected database and Second record');
+}
+
+export async function verifyImportedRowInBrowser({ databaseViewId, rowId, documentId, pdfBytes, ...browser }) {
+  const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
+  try {
+    await withSignedInBrowser(browser, async ({ session, find }) => {
+      await session('POST', '/goog/cdp/execute', {
+        cmd: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: downloads },
+      });
+      const link = await find(
+        `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="Second record"]`, 'xpath',
+      );
+      const target = new URL(`/app/${browser.workspaceId}/${databaseViewId}`, browser.origin);
+      target.searchParams.set('r', rowId);
+      await followRowLink(session, link, target);
+
+      const selector = `#editor-${documentId}[contenteditable="true"]`;
+      const editor = await find(selector);
+      let body;
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        body = await session('GET', `${editor}/text`);
+        if (body.includes('Body of the second record.')) break;
+        await wait(250);
+      }
+      assert.ok(body.includes('Body of the second record.'), 'The opened row did not render its source Markdown');
+      assert.ok(!body.includes('Body of the first record.'), 'The opened row mixed two duplicate-title pages');
+
+      const file = `${selector} [data-block-type="file"]`;
+      const element = await find(file);
+      assert.ok((await session('GET', `${element}/text`)).includes('Second file.pdf'),
+        'The opened row did not render its own PDF');
+      await hover(session, element);
+      const download = await find(`${file} button[aria-label="Download"]`);
+      await session('POST', `${download}/click`, {});
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        try {
+          const bytes = await readFile(join(downloads, 'Second file.pdf'));
+          assert.deepEqual(bytes, pdfBytes, 'The file downloaded from the row has unexpected bytes');
+          return;
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        await wait(250);
+      }
+      assert.fail('The signed-in browser did not download the row PDF from its file toolbar');
+    });
+  } finally {
+    await rm(downloads, { recursive: true, force: true });
+  }
+}
+
 export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, documentIdForRow, ...browser }) {
   await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
     async function click(selector) {
       await session('POST', `${await find(selector)}/click`, {});
-    }
-
-    async function hover(element) {
-      await session('POST', '/actions', {
-        actions: [{
-          type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
-          actions: [{ type: 'pointerMove', duration: 150, x: 0, y: 0,
-            origin: { [elementKey]: element.split('/').pop() } }],
-        }],
-      });
     }
 
     const newRowButton = '[data-testid="database-new-row"]';
@@ -287,7 +359,7 @@ export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, do
     assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
     const rowId = await waitForNewRow();
     const row = `[data-row-id="${rowId}"]`;
-    await hover(await find(row));
+    await hover(session, await find(row));
     await click(`${row} [data-testid="database-open-row"]`);
 
     const title = await find('[role="dialog"] textarea[placeholder="Untitled"]:not([readonly])');
@@ -314,7 +386,7 @@ export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, do
     // Keep a later row to prove Duplicate inserts after its source instead of appending.
     await click(newRowButton);
     assert.notEqual(await waitForNewRow(), rowId);
-    await hover(await find(row));
+    await hover(session, await find(row));
     await click(`${row} [data-testid="database-row-menu"]`);
     await click('[data-testid="database-duplicate-row"]');
     const duplicateId = await waitForNewRow(rowId);

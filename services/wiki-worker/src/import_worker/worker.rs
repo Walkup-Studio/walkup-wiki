@@ -20,9 +20,8 @@ use collab_importer::util::FileId;
 use database::collab::{insert_into_af_collab_bulk_for_user, select_blob_from_af_collab};
 use database::resource_usage::{insert_blob_metadata_bulk, BulkInsertMeta};
 use database::workspace::{
-  delete_from_workspace, select_import_task, select_workspace_database_storage_id,
-  update_import_task_status, update_updated_at_of_workspace_with_uid, update_workspace_status,
-  ImportTaskState,
+  select_import_task, select_workspace_database_storage_id, update_import_task_status,
+  update_updated_at_of_workspace_with_uid, update_workspace_status, ImportTaskState,
 };
 use database_entity::dto::CollabParams;
 
@@ -32,7 +31,7 @@ use collab_importer::zip_tool::async_zip::async_unzip;
 use collab_importer::zip_tool::sync_zip::sync_unzip;
 
 use futures::stream::FuturesUnordered;
-use futures::{stream, AsyncBufRead, AsyncReadExt, StreamExt};
+use futures::{stream, AsyncBufRead, AsyncReadExt, StreamExt, TryStreamExt};
 use infra::env_util::get_env_var;
 use redis::aio::ConnectionManager;
 use redis::streams::{
@@ -274,6 +273,23 @@ async fn consume_task(
   entry_id: String,
 ) -> Result<(), ImportError> {
   if let ImportTask::Notion(task) = &mut import_task {
+    let record = select_import_task(&context.pg_pool, &task.task_id)
+      .await
+      .map_err(anyhow::Error::from)?;
+    if record.workspace_id != task.workspace_id {
+      return Err(ImportError::Internal(anyhow!(
+        "Import workspace does not match the queued task"
+      )));
+    }
+    if record.status != ImportTaskState::Pending as i16 {
+      return delete_task(
+        &mut context.redis_client,
+        stream_name,
+        group_name,
+        &entry_id,
+      )
+      .await;
+    }
     // If no created_at timestamp, proceed directly to processing
     if task.created_at.is_none() {
       return process_and_ack_task(context, import_task, stream_name, group_name, &entry_id).await;
@@ -377,14 +393,16 @@ async fn handle_failed_task(
     task.workspace_id, error
   );
 
-  update_import_task_status(&import_record.task_id, task_state, &context.pg_pool)
-    .await
-    .map_err(|e| {
-      error!("Failed to update import task status: {:?}", e);
-      ImportError::Internal(e.into())
-    })?;
-  remove_workspace(&import_record.workspace_id, &context.pg_pool).await;
-  info!("[Import]: deleted workspace {}", task.workspace_id);
+  let changed = discard_pending_import(
+    &import_record.task_id,
+    &import_record.workspace_id,
+    task_state,
+    &context.pg_pool,
+  )
+  .await?;
+  if !changed {
+    return delete_task(&mut context.redis_client, stream_name, group_name, entry_id).await;
+  }
 
   if let Err(err) = context.s3_client.delete_blob(task.s3_key.as_str()).await {
     error!(
@@ -567,9 +585,8 @@ async fn process_task(
         task.workspace_id,
         unzip_result
       );
-      match unzip_result {
+      let result = match unzip_result {
         Ok((staging, unzip_dir_path)) => {
-          // 2. process unzip file
           let result = process_unzip_file(
             &task,
             &unzip_dir_path,
@@ -579,30 +596,24 @@ async fn process_task(
           )
           .await;
           clean_import_staging(staging).await;
-
-          // If there is any errors when processing the unzip file, we will remove the workspace and notify the user.
-          if result.is_err() {
-            info!(
-              "[Import]: failed to import notion file, delete workspace:{}",
-              task.workspace_id
-            );
-            remove_workspace(&task.workspace_id, &context.pg_pool).await;
-          }
-
-          clean_up(&context.s3_client, &task).await;
-          notify_user(&task, result, context.notifier, &context.metrics).await?;
+          result
         },
-        Err(err) => {
-          // If there is any errors when download or unzip the file, we will remove the file from S3 and notify the user.
-          if let Err(err) = &context.s3_client.delete_blob(task.s3_key.as_str()).await {
-            error!("Failed to delete zip file from S3: {:?}", err);
-          }
-          remove_workspace(&task.workspace_id, &context.pg_pool).await;
-          clean_up(&context.s3_client, &task).await;
-          notify_user(&task, Err(err), context.notifier, &context.metrics).await?;
-        },
+        Err(err) => Err(err),
+      };
+      if result.is_err()
+        && !discard_pending_import(
+          &task.task_id,
+          &task.workspace_id,
+          ImportTaskState::Failed,
+          &context.pg_pool,
+        )
+        .await?
+      {
+        // Another delivery already finalized this task.
+        return Ok(());
       }
-
+      clean_up(&context.s3_client, &task).await;
+      notify_user(&task, result, context.notifier, &context.metrics).await?;
       Ok(())
     },
     ImportTask::Custom(value) => {
@@ -943,6 +954,7 @@ async fn process_unzip_file(
   let mut stream = imported.into_collab_stream().await;
   let updated_at = Utc::now();
   while let Some(imported_collab_info) = stream.next().await {
+    let imported_collab_info = imported_collab_info.map_err(ImportError::ImportCollabError)?;
     trace!(
       "[Import]: {} imported collab: {}",
       import_task.workspace_id,
@@ -1012,28 +1024,6 @@ async fn process_unzip_file(
       ))
     })?;
 
-    match w_database_collab.encode_to_bytes() {
-      Ok(bytes) => {
-        if let Err(err) = redis_client
-          .set_ex::<String, Vec<u8>, Value>(
-            encode_collab_key(w_database_id.to_string()),
-            bytes,
-            2592000, // WorkspaceDatabase => 1 month
-          )
-          .await
-        {
-          warn!(
-            "[Import] Failed to insert workspace database to Redis: {}",
-            err
-          );
-        }
-      },
-      Err(err) => warn!(
-        "[Import] Failed to encode workspace database collab payload: {}",
-        err
-      ),
-    }
-
     trace!(
       "[Import]: {} did encode workspace database collab",
       import_task.workspace_id
@@ -1063,22 +1053,6 @@ async fn process_unzip_file(
     .encode_collab_v1(|collab| CollabType::Folder.validate_require_data(collab))
     .map_err(|err| ImportError::Internal(err.into()))?;
 
-  match folder_collab.encode_to_bytes() {
-    Ok(bytes) => {
-      if let Err(err) = redis_client
-        .set_ex::<String, Vec<u8>, Value>(
-          encode_collab_key(&import_task.workspace_id),
-          bytes,
-          604800, // Folder => 1 week
-        )
-        .await
-      {
-        warn!("[Import] Failed to insert folder collab to Redis: {}", err);
-      }
-    },
-    Err(err) => warn!("[Import] Failed to encode folder collab payload: {}", err),
-  }
-
   let folder_collab_params = CollabParams {
     object_id: workspace_id,
     collab_type: CollabType::Folder,
@@ -1091,7 +1065,7 @@ async fn process_unzip_file(
   );
   collab_params_list.push(folder_collab_params);
 
-  let upload_resources = process_resources(resources).await;
+  let upload_resources = process_resources(resources).await?;
 
   // 7. Start a transaction to insert all collabs
   let mut transaction = pg_pool.begin().await.map_err(|err| {
@@ -1100,6 +1074,24 @@ async fn process_unzip_file(
       err
     ))
   })?;
+
+  // A redelivered task must never overwrite a completed workspace.
+  let status: i16 = sqlx::query_scalar(
+    "SELECT status FROM af_import_task WHERE task_id = $1 AND workspace_id = $2 FOR UPDATE",
+  )
+  .bind(import_task.task_id)
+  .bind(&import_task.workspace_id)
+  .fetch_one(transaction.deref_mut())
+  .await
+  .map_err(anyhow::Error::from)?;
+  if status == ImportTaskState::Completed as i16 {
+    return Ok(());
+  }
+  if status != ImportTaskState::Pending as i16 {
+    return Err(ImportError::Internal(anyhow!(
+      "Import task is no longer pending"
+    )));
+  }
 
   trace!(
     "[Import]: {} insert collabs into database",
@@ -1185,35 +1177,34 @@ async fn process_unzip_file(
     })?;
 
   if affected_rows != upload_resources.len() as u64 {
-    warn!(
-      "[Import]: {}, Affected rows: {}, upload resources: {}",
-      import_task.workspace_id,
-      affected_rows,
-      upload_resources.len()
-    );
+    return Err(ImportError::Internal(anyhow!(
+      "Attachment metadata count differs from the verified import inventory"
+    )));
   }
 
-  let result = transaction.commit().await.map_err(|err| {
-    ImportError::Internal(anyhow!(
-      "Failed to commit transaction when importing data: {:?}",
-      err
-    ))
-  });
-
-  if result.is_err() {
-    let _: RedisResult<Value> = redis_client.del(encode_collab_key(w_database_id)).await;
-    let _: RedisResult<Value> = redis_client
-      .del(encode_collab_key(&import_task.workspace_id))
-      .await;
-
-    return result;
+  // Keep the workspace invisible until every attachment is present and readable.
+  if let Err(err) =
+    batch_upload_files_to_s3(&import_task.workspace_id, s3_client, &upload_resources).await
+  {
+    // This task holds the pending workspace lock. The page-scoped keys belong only to this import.
+    for res in &upload_resources {
+      let key = res.key(&import_task.workspace_id);
+      if let Err(err) = s3_client.delete_blob(&key).await {
+        warn!("Failed to clean an attachment after an unsuccessful import: {err}");
+      }
+    }
+    return Err(err.into());
   }
+  transaction.commit().await.map_err(anyhow::Error::from)?;
 
-  // 9. after inserting all collabs, upload all files to S3
-  trace!("[Import]: {} upload files to s3", import_task.workspace_id,);
-  batch_upload_files_to_s3(&import_task.workspace_id, s3_client, upload_resources)
-    .await
-    .map_err(|err| ImportError::Internal(anyhow!("Failed to upload files to S3: {:?}", err)))?;
+  // Cached starter versions predate the committed folder and database catalog.
+  let keys = [
+    encode_collab_key(w_database_id),
+    encode_collab_key(workspace_id),
+  ];
+  if let Err(err) = redis_client.del::<_, usize>(&keys[..]).await {
+    warn!("Failed to invalidate the imported catalog cache: {err}");
+  }
   Ok(())
 }
 
@@ -1223,15 +1214,31 @@ async fn clean_up(s3_client: &Arc<dyn S3Client>, task: &NotionImportTask) {
   }
 }
 
-async fn remove_workspace(workspace_id: &str, pg_pool: &PgPool) {
-  if let Ok(workspace_id) = Uuid::from_str(workspace_id) {
-    if let Err(err) = delete_from_workspace(pg_pool, &workspace_id).await {
-      error!(
-        "Failed to delete workspace: {:?} when fail to import notion file",
-        err
-      );
-    }
+async fn discard_pending_import(
+  task_id: &Uuid,
+  workspace: &str,
+  state: ImportTaskState,
+  pool: &PgPool,
+) -> Result<bool, ImportError> {
+  let workspace_id = Uuid::parse_str(workspace)?;
+  let mut tx = pool.begin().await.map_err(anyhow::Error::from)?;
+  let changed = sqlx::query(
+    "UPDATE af_import_task SET status = $1 WHERE task_id = $2 AND workspace_id = $3 AND status = $4",
+  )
+  .bind(state as i16)
+  .bind(task_id)
+  .bind(workspace)
+  .bind(ImportTaskState::Pending as i16)
+  .execute(tx.deref_mut()).await.map_err(anyhow::Error::from)?;
+  if changed.rows_affected() == 1 {
+    sqlx::query("DELETE FROM af_workspace WHERE workspace_id = $1 AND is_initialized IS FALSE")
+      .bind(workspace_id)
+      .execute(tx.deref_mut())
+      .await
+      .map_err(anyhow::Error::from)?;
   }
+  tx.commit().await.map_err(anyhow::Error::from)?;
+  Ok(changed.rows_affected() == 1)
 }
 
 async fn notify_user(
@@ -1290,46 +1297,49 @@ async fn notify_user(
 async fn batch_upload_files_to_s3(
   workspace_id: &str,
   client: &Arc<dyn S3Client>,
-  resources: Vec<UploadCollabResource>,
-) -> Result<(), anyhow::Error> {
-  // Create a stream of upload tasks
-  let upload_stream = stream::iter(resources.into_iter().map(|res| async move {
-    match upload_file_to_s3(
-      client,
-      workspace_id,
-      &res.object_id,
-      &res.meta.file_id,
-      &res.meta.file_type,
-      &res.file_path,
-    )
-    .await
-    {
-      Ok(_) => {
-        trace!("Successfully uploaded: {}", res);
-        Ok(())
-      },
-      Err(e) => {
-        error!("Failed to upload {}: {:?}", res, e);
-        Err(e)
-      },
-    }
+  resources: &[UploadCollabResource],
+) -> anyhow::Result<()> {
+  // Drain in-flight writes before a failure is returned so cleanup cannot race them.
+  let results = stream::iter(resources.iter().map(|res| async move {
+    let key = res.key(workspace_id);
+    upload_file_to_s3(client, &key, &res.meta.file_type, &res.file_path).await?;
+    let stored = client.get_blob_stream(&key).await?.stream;
+    let original = fs::File::open(&res.file_path).await?.compat();
+    verify_attachment_bytes(original, stored).await
   }))
-  .buffer_unordered(5);
-  let results: Vec<_> = upload_stream.collect().await;
-  let errors: Vec<_> = results.into_iter().filter_map(Result::err).collect();
+  .buffer_unordered(5)
+  .collect::<Vec<_>>()
+  .await;
+  results.into_iter().collect()
+}
 
-  if !errors.is_empty() {
-    error!("Some uploads failed: {:?}", errors);
+async fn verify_attachment_bytes(
+  mut original: impl futures::AsyncRead + Unpin,
+  mut stored: impl futures::AsyncRead + Unpin,
+) -> anyhow::Result<()> {
+  let mut source_chunk = vec![0; 65536];
+  let mut stored_chunk = vec![0; 65536];
+  loop {
+    let n = original.read(&mut source_chunk).await?;
+    if n == 0 {
+      anyhow::ensure!(
+        stored.read(&mut stored_chunk[..1]).await? == 0,
+        "Stored attachment has extra data"
+      );
+      break;
+    }
+    stored.read_exact(&mut stored_chunk[..n]).await?;
+    anyhow::ensure!(
+      source_chunk[..n] == stored_chunk[..n],
+      "Stored attachment differs from its source"
+    );
   }
-
   Ok(())
 }
 
 async fn upload_file_to_s3(
   client: &Arc<dyn S3Client>,
-  workspace_id: &str,
-  object_id: &str,
-  file_id: &str,
+  object_key: &str,
   file_type: &str,
   file_path: &str,
 ) -> Result<(), anyhow::Error> {
@@ -1341,11 +1351,10 @@ async fn upload_file_to_s3(
   let mut attempt = 0;
   let max_retries = 2;
 
-  let object_key = format!("{}/{}/{}", workspace_id, object_id, file_id);
   while attempt <= max_retries {
     let byte_stream = ByteStream::from_path(path).await?;
     match client
-      .put_blob(&object_key, byte_stream, Some(file_type))
+      .put_blob(object_key, byte_stream, Some(file_type))
       .await
     {
       Ok(_) => return Ok(()),
@@ -1555,32 +1564,33 @@ impl TryFrom<&StreamId> for ImportTask {
   }
 }
 
-async fn process_resources(resources: Vec<CollabResource>) -> Vec<UploadCollabResource> {
-  let upload_resources_stream = stream::iter(resources)
-    .flat_map(|resource| {
+async fn process_resources(
+  resources: Vec<CollabResource>,
+) -> Result<Vec<UploadCollabResource>, ImportError> {
+  let candidates = stream::iter(resources.into_iter().flat_map(|resource| {
+    resource.files.into_iter().map(move |file_path| {
       let object_id = resource.object_id.clone();
-      stream::iter(resource.files.into_iter().map(move |file_path| {
-        let object_id = object_id.clone();
-        let path = PathBuf::from(file_path.clone());
-        async move {
-          match insert_meta_from_path(&object_id, &path).await {
-            Ok(meta) => Some(UploadCollabResource {
-              object_id,
-              file_path,
-              meta,
-            }),
-            Err(_) => None,
-          }
-        }
-      }))
+      async move {
+        let path = PathBuf::from(&file_path);
+        let meta = insert_meta_from_path(&object_id, &path).await?;
+        Ok::<_, ImportError>(UploadCollabResource {
+          object_id,
+          file_path,
+          meta,
+        })
+      }
     })
-    // buffer_unordered method limits how many futures (tasks) are run concurrently.
-    .buffer_unordered(20);
-
-  upload_resources_stream
-    .filter_map(|result| async { result })
-    .collect::<Vec<UploadCollabResource>>()
-    .await
+  }))
+  .buffer_unordered(20)
+  .try_collect::<Vec<_>>()
+  .await?;
+  let mut keys = HashSet::new();
+  Ok(
+    candidates
+      .into_iter()
+      .filter(|res| keys.insert((res.object_id.clone(), res.meta.file_id.clone())))
+      .collect(),
+  )
 }
 
 struct UploadCollabResource {
@@ -1589,13 +1599,9 @@ struct UploadCollabResource {
   meta: BulkInsertMeta,
 }
 
-impl Display for UploadCollabResource {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    write!(
-      f,
-      "UploadCollabResource {{ object_id: {}, file_path: {}, file_size: {} }}",
-      self.object_id, self.file_path, self.meta.file_size
-    )
+impl UploadCollabResource {
+  fn key(&self, workspace_id: &str) -> String {
+    format!("{}/{}/{}", workspace_id, self.object_id, self.meta.file_id)
   }
 }
 
@@ -1630,4 +1636,55 @@ fn collab_key(workspace_id: &Uuid, object_id: &Uuid) -> String {
 
 fn encode_collab_key<T: Display>(object_id: T) -> String {
   format!("encode_collab_v0:{}", object_id)
+}
+
+#[cfg(test)]
+mod attachment_verification_tests {
+  use super::*;
+  use futures::io::Cursor;
+
+  #[tokio::test]
+  async fn verifies_stored_bytes_across_chunk_boundaries_and_at_eof() {
+    let source = vec![97; 150_000];
+    let mut corrupted = source.clone();
+    corrupted[70_000] = 98;
+    let mut extended = source.clone();
+    extended.push(99);
+    for wrong in [
+      corrupted.as_slice(),
+      &source[..100_000],
+      extended.as_slice(),
+    ] {
+      assert!(
+        verify_attachment_bytes(Cursor::new(&source), Cursor::new(wrong))
+          .await
+          .is_err()
+      );
+    }
+    verify_attachment_bytes(Cursor::new(&source), Cursor::new(&source))
+      .await
+      .unwrap();
+    verify_attachment_bytes(Cursor::new([]), Cursor::new([]))
+      .await
+      .unwrap();
+  }
+
+  #[tokio::test]
+  async fn metadata_requires_readable_files_and_keeps_distinct_page_scopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("report.pdf");
+    let path = file.to_str().unwrap().to_owned();
+    let resource = |object: &str| CollabResource {
+      object_id: object.into(),
+      files: vec![path.clone()],
+    };
+    assert!(process_resources(vec![resource("one")]).await.is_err());
+    fs::write(file, b"sample").await.unwrap();
+    let resources = process_resources(vec![resource("one"), resource("one"), resource("two")])
+      .await
+      .unwrap();
+    assert_eq!(resources.len(), 2);
+    assert_eq!(resources[0].meta.file_id, resources[1].meta.file_id);
+    assert_ne!(resources[0].key("wiki"), resources[1].key("wiki"));
+  }
 }

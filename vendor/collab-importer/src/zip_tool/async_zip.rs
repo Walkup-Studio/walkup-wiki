@@ -1,16 +1,14 @@
-use anyhow::{Context, Result, anyhow};
-use async_recursion::async_recursion;
+use anyhow::{Context, Result};
 use async_zip::base::read::stream::{Ready, ZipFileReader};
 use async_zip::{StringEncoding, ZipString};
-use futures::AsyncReadExt as FuturesAsyncReadExt;
 use futures::io::AsyncBufRead;
 use std::ffi::OsString;
-use std::{io, str};
+use std::str;
 
 use std::path::{Path, PathBuf};
 use tokio::fs;
 use tokio::fs::File;
-use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::io::BufReader;
 
 use async_zip::base::read::seek::ZipFileReader as SeekZipFileReader;
 
@@ -19,11 +17,8 @@ use tokio_util::compat::TokioAsyncReadCompatExt;
 use tokio_util::compat::TokioAsyncWriteCompatExt;
 
 use crate::error::ImporterError;
-use crate::zip_tool::util::{
-  archive_relative_path, archive_root_name, import_folder_name, is_multi_part_zip_signature,
-  remove_part_suffix,
-};
-use tracing::error;
+use crate::zip_tool::sync_zip::{MAX_ARCHIVE_BYTES, sync_unzip};
+use crate::zip_tool::util::{archive_relative_path, archive_root_name};
 
 pub struct UnzipFile {
   pub file_name: String,
@@ -31,155 +26,39 @@ pub struct UnzipFile {
   pub parts: Vec<PathBuf>,
 }
 
-#[async_recursion(?Send)]
 pub async fn async_unzip<R>(
-  mut zip_reader: ZipFileReader<Ready<R>>,
+  zip_reader: ZipFileReader<Ready<R>>,
   out_dir: PathBuf,
   default_file_name: Option<String>,
 ) -> Result<UnzipFile, ImporterError>
 where
   R: AsyncBufRead + Unpin,
 {
-  let mut root_dir = None;
-  let mut parts = vec![];
-  #[allow(irrefutable_let_patterns)]
-  while let result = zip_reader.next_with_entry().await {
-    match result {
-      Ok(Some(mut next_reader)) => {
-        let entry_reader = next_reader.reader_mut();
-        let filename = get_filename_from_zip_string(entry_reader.entry().filename())
-          .with_context(|| "Failed to extract filename from entry".to_string())?;
-        let relative = archive_relative_path(&filename)?;
-
-        if root_dir.is_none() && entry_reader.entry().dir().unwrap_or(false) {
-          root_dir = archive_root_name(&relative);
-        }
-
-        let output_path = out_dir.join(&relative);
-        if filename.ends_with('/') {
-          fs::create_dir_all(&output_path)
-            .await
-            .with_context(|| format!("Failed to create directory: {}", output_path.display()))?;
-        } else {
-          // Ensure parent directories exist
-          if let Some(parent) = output_path.parent()
-            && !parent.exists()
-          {
-            fs::create_dir_all(parent).await.with_context(|| {
-              format!("Failed to create parent directory: {}", parent.display())
-            })?;
-          }
-
-          // Write file contents
-          if let Ok(mut outfile) = File::create(&output_path).await {
-            let mut buffer = vec![];
-            match entry_reader.read_to_end(&mut buffer).await {
-              Ok(_) => {
-                if buffer.len() >= 4
-                  && let Ok(four_bytes) = buffer[..4].try_into()
-                  && is_multi_part_zip_signature(four_bytes)
-                {
-                  if let Some(file_name) = relative.file_stem().and_then(|s| s.to_str()) {
-                    root_dir = Some(import_folder_name(&remove_part_suffix(file_name)));
-                  }
-                  parts.push(output_path.clone());
-                }
-
-                outfile.write_all(&buffer).await.with_context(|| {
-                  format!("Failed to write data to file: {}", output_path.display())
-                })?;
-              },
-              Err(err) => {
-                error!(
-                  "Failed to read entry: {:?}. Error: {:?}",
-                  entry_reader.entry(),
-                  err,
-                );
-                return Err(ImporterError::Internal(anyhow!(
-                  "Unexpected EOF while reading: {}",
-                  filename
-                )));
-              },
-            }
-          }
-        }
-
-        // Move to the next file in the zip
-        zip_reader = next_reader
-          .done()
-          .await
-          .with_context(|| "Failed to move to the next entry")?;
-      },
-      Ok(None) => break,
-      Err(zip_error) => {
-        error!("Error reading zip file: {:?}", zip_error);
-        break;
-      },
-    }
+  // A streaming local header can omit the CRC and size. Spool to a private file so both
+  // worker transports validate the central directory and each member with the same extractor.
+  fs::create_dir_all(&out_dir).await?;
+  let (file, path) = tempfile::NamedTempFile::new_in(&out_dir)?.into_parts();
+  let mut output = fs::File::from_std(file).compat_write();
+  let mut source =
+    futures::AsyncReadExt::take(zip_reader.into_inner().await, MAX_ARCHIVE_BYTES + 1);
+  let copied = futures_lite::io::copy(&mut source, &mut output).await?;
+  if copied > MAX_ARCHIVE_BYTES {
+    return Err(anyhow::anyhow!("Notion archive exceeds the upload limit").into());
   }
-
-  if !parts.is_empty() {
-    for part in &parts {
-      let part_file = File::open(part).await?;
-      let _ = unzip_single_file(part_file, &out_dir, root_dir.clone()).await?;
-      let _ = fs::remove_file(part).await;
-    }
-  }
-
-  // move all unzip file content into parent
-  match root_dir {
-    None => match default_file_name {
-      None => Err(ImporterError::FileNotFound),
-      Some(default_file_name) => {
-        let default_file_name = import_folder_name(&default_file_name);
-        let new_out_dir = out_dir
-          .parent()
-          .ok_or_else(|| ImporterError::FileNotFound)?
-          .join(uuid::Uuid::new_v4().to_string())
-          .join(&default_file_name);
-        move_all(&out_dir, &new_out_dir).await?;
-        let _ = fs::remove_dir_all(&out_dir).await;
-        Ok(UnzipFile {
-          file_name: default_file_name.clone(),
-          unzip_dir_path: new_out_dir,
-          parts,
-        })
-      },
-    },
-    Some(file_name) => Ok(UnzipFile {
-      file_name: file_name.clone(),
-      unzip_dir_path: out_dir.join(file_name),
-      parts,
-    }),
-  }
-}
-
-#[async_recursion]
-async fn move_all(old_path: &Path, new_path: &Path) -> io::Result<()> {
-  if !new_path.exists() {
-    fs::create_dir_all(new_path).await?;
-  }
-
-  let mut read_dir = fs::read_dir(old_path).await?;
-  while let Some(entry) = read_dir.next_entry().await? {
-    let path = entry.path();
-    let file_name = match path.file_name() {
-      Some(name) => name,
-      None => continue,
-    };
-
-    let new_file_path = new_path.join(file_name);
-    if path.is_dir() {
-      if !new_file_path.exists() {
-        fs::create_dir_all(&new_file_path).await?;
-      }
-      move_all(&path, &new_file_path).await?;
-      fs::remove_dir_all(&path).await?;
-    } else if path.is_file() {
-      fs::rename(&path, &new_file_path).await?;
-    }
-  }
-  Ok(())
+  futures_lite::io::AsyncWriteExt::flush(&mut output).await?;
+  drop(output);
+  // Keep the temporary archive outside the extracted tree even when no label was supplied.
+  let destination = out_dir.join(uuid::Uuid::new_v4().to_string());
+  let result = tokio::task::spawn_blocking(move || {
+    sync_unzip(path.to_path_buf(), destination, default_file_name)
+  })
+  .await
+  .context("Cannot finish the extracted workspace")??;
+  Ok(UnzipFile {
+    file_name: result.dir_name,
+    unzip_dir_path: result.unzip_dir,
+    parts: result.parts,
+  })
 }
 
 pub fn get_filename_from_zip_string(zip_string: &ZipString) -> Result<String, anyhow::Error> {
