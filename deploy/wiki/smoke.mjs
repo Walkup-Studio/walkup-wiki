@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyImportedRowInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
+import { verifyStudioTemplatesInBrowser } from './smoke-studio-templates.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
@@ -446,6 +447,19 @@ assert.match(shell.headers.get('content-type') ?? '', /text\/html/);
 const ownerCredentials = userCredentials();
 const owner = await newUser(ownerCredentials);
 const ownerToDos = await verifyStarterToDos(owner);
+if (process.env.WIKI_BROWSER_SMOKE === '1') {
+  const starterWorkspace = ownerToDos.workspace_id;
+  const resolveViewPath = async (id) => readablePagePath(await resolveWikiPath(owner, starterWorkspace, id));
+  const space = await appData(`/api/workspace/${starterWorkspace}/space`, json('POST', {
+    name: 'Template workshop', space_permission: 0, space_icon: 'space_icon_1', space_icon_color: '0xFFA34AFD',
+  }, owner));
+  const anchor = await createDocument(owner, starterWorkspace, space.view_id, 'Template workshop notes');
+  await recordBrowserCheck(verifyStudioTemplatesInBrowser({
+    origin, credentials: ownerCredentials, workspaceId: starterWorkspace, viewId: anchor.view_id,
+    parentId: space.view_id, canonicalPath: await resolveViewPath(anchor.view_id), resolveViewPath,
+    read: (path) => appData(path, json('GET', undefined, owner)),
+  }), 'Chrome created all 30 studio templates and reopened saved edits in a document and database');
+}
 const otherCredentials = userCredentials();
 const { email: otherEmail } = otherCredentials;
 const other = await newUser(otherCredentials);
