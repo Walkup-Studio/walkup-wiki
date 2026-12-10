@@ -40,11 +40,14 @@ def records(data):
     return list(csv.reader(io.StringIO(data.decode('utf-8-sig'), newline='')))
 
 
-def build(prepared, companion, zone_name, witness_files=()):
+def build(prepared, companion, zone_name, witness_files=(), view_witness=None):
     from people import build_people, PeopleWitness
     witness = PeopleWitness.from_files(witness_files) if witness_files else None
     from views import restore_views
     views, review = restore_views(prepared, companion)
+    if view_witness:
+        from recovered_views import apply_view_witness
+        apply_view_witness(views, review, companion, view_witness)
     archived_rules = defaultdict(list)
     for notice in review["notices"]:
         if notice["path"]:
@@ -101,11 +104,14 @@ def main():
     parser.add_argument('--review', required=True, type=Path)
     parser.add_argument('--source-witness', '--people-witness', dest='people_witness', action='append', nargs=2, metavar=('FILE', 'SHA256'),
                         default=[], help='Offline Notion property evidence pinned by digest')
+    parser.add_argument('--view-witness', nargs=2, metavar=('FILE', 'SHA256'),
+                        help='Pinned read-only Notion database and saved-view receipts')
     args = parser.parse_args()
     if args.review.exists() or args.output.exists() or args.output.resolve() == args.review.resolve():
         parser.error('Choose fresh output and review paths')
     prefix, data, review = build(args.prepared_export, args.html_export, args.source_timezone,
-                                 [(Path(p), sha) for p, sha in args.people_witness])
+                                 [(Path(p), sha) for p, sha in args.people_witness],
+                                 (Path(args.view_witness[0]), args.view_witness[1]) if args.view_witness else None)
     # Publish each complete file without replacing an existing destination.
     with tempfile.NamedTemporaryFile(dir=args.output.parent) as archive:
         with args.prepared_export.open('rb') as src:

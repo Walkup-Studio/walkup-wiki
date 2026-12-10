@@ -105,6 +105,7 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-deep-link-startup.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-readable-paths.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-calendar-dates.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-filter-single-select.patch"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
