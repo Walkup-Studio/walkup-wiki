@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # =============================================================================
-# AppFlowy Cloud - Diagnostic Tool - Utility Functions
+# Walkup Wiki - Diagnostic Tool - Utility Functions
 # =============================================================================
 # This module provides utility functions for output formatting, color support,
 # environment variable loading, and URL parsing.
@@ -117,11 +117,11 @@ extract_url_path() {
 # Function to show help
 show_help() {
     cat << EOF
-AppFlowy Cloud Diagnostic Tool v${SCRIPT_VERSION}
+Walkup Wiki Diagnostic Tool v${SCRIPT_VERSION}
 
 Usage: $0 [OPTIONS]
 
-This tool diagnoses common issues with AppFlowy Cloud docker-compose
+This tool diagnoses common issues with Walkup Wiki docker-compose
 deployments, particularly login and authentication problems.
 
 Options:

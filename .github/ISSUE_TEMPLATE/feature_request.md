@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea for this project
+about: Suggest a change for Walkup Wiki
 title: "[FR] Untitled Feature Request"
 labels: ''
 assignees: ''

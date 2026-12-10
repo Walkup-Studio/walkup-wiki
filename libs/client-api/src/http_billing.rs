@@ -3,6 +3,7 @@ use client_api_entity::billing_dto::{
   SetSubscriptionRecurringInterval, SubscriptionCancelRequest, SubscriptionLinkRequest,
   SubscriptionPlanDetail, WorkspaceUsageAndLimit,
 };
+use infra::env_util::read_env_var;
 use reqwest::Method;
 use shared_entity::{
   dto::billing_dto::{RecurringInterval, SubscriptionPlan, WorkspaceSubscriptionStatus},
@@ -10,10 +11,10 @@ use shared_entity::{
 };
 
 lazy_static::lazy_static! {
-  static ref BASE_BILLING_URL: Option<String> = match std::env::var("APPFLOWY_CLOUD_BASE_BILLING_URL") {
+  static ref BASE_BILLING_URL: Option<String> = match read_env_var("WIKI_CLOUD_BASE_BILLING_URL") {
     Ok(url) => Some(url),
     Err(err) => {
-      tracing::warn!("std::env::var(APPFLOWY_CLOUD_BASE_BILLING_URL): {}", err);
+      tracing::warn!("Could not read WIKI_CLOUD_BASE_BILLING_URL: {}", err);
       None
     },
   };

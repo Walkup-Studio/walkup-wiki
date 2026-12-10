@@ -15,7 +15,6 @@ use uuid::Uuid;
 
 use access_control::workspace::WorkspaceAccessControl;
 use app_error::{AppError, ErrorCode};
-use appflowy_collaborate::CollabMetrics;
 use collab_stream::model::UpdateStreamMessage;
 use database::collab::CollabStore;
 use database::file::s3_client_impl::S3BucketStorage;
@@ -26,13 +25,14 @@ use database_entity::dto::{
   AFRole, AFWorkspace, AFWorkspaceInvitation, AFWorkspaceInvitationStatus, AFWorkspaceSettings,
   GlobalComment, Reaction, WorkspaceMemberProfile, WorkspaceUsage,
 };
+use wiki_collaborate::CollabMetrics;
 
 use crate::biz::authentication::jwt::OptionalUserUuid;
 use crate::biz::user::user_init::{
   create_user_awareness, create_workspace_collab, create_workspace_database_collab,
   initialize_workspace_for_user,
 };
-use crate::mailer::{AFCloudMailer, WorkspaceInviteMailerParam};
+use crate::mailer::{WikiMailer, WorkspaceInviteMailerParam};
 use crate::state::RedisConnectionManager;
 use shared_entity::dto::workspace_dto::{
   CreateWorkspaceMember, WorkspaceMemberChangeset, WorkspaceMemberInvitation,
@@ -356,12 +356,12 @@ pub async fn accept_workspace_invite(
 #[instrument(level = "debug", skip_all, err)]
 #[allow(clippy::too_many_arguments)]
 pub async fn invite_workspace_members(
-  mailer: &AFCloudMailer,
+  mailer: &WikiMailer,
   pg_pool: &PgPool,
   inviter: &Uuid,
   workspace_id: &Uuid,
   invitations: Vec<WorkspaceMemberInvitation>,
-  appflowy_web_url: &str,
+  wiki_web_url: &str,
 ) -> Result<(), AppError> {
   let mut txn = pg_pool
     .begin()
@@ -431,7 +431,7 @@ pub async fn invite_workspace_members(
     // Generate a link such that when clicked, the user is added to the workspace.
     let accept_url = format!(
       "{}/accept-invitation?invited_id={}",
-      appflowy_web_url, invite_id
+      wiki_web_url, invite_id
     );
 
     if !invitation.skip_email_send {

@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use appflowy_ai_client::dto::CalculateSimilarityParams;
 use client_api_test::{ai_test_enabled, collect_answer, TestClient};
 use collab::core::collab::{default_client_id, CollabOptions};
 use collab::core::origin::{CollabClient, CollabOrigin};
@@ -14,6 +13,7 @@ use shared_entity::dto::chat_dto::{CreateChatMessageParams, CreateChatParams};
 use shared_entity::dto::search_dto::SearchResult;
 use tokio::time::sleep;
 use uuid::Uuid;
+use wiki_ai_client::dto::CalculateSimilarityParams;
 use workspace_template::document::getting_started::getting_started_document_data;
 
 #[tokio::test]

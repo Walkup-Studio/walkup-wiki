@@ -51,7 +51,7 @@ async fn main() {
   let address = format!("{}:{}", config.host, config.port);
   let path_prefix = config.path_prefix.clone();
   let state = AppState {
-    appflowy_cloud_url: config.appflowy_cloud_url.clone(),
+    wiki_cloud_url: config.wiki_cloud_url.clone(),
     gotrue_client,
     session_store,
     config,
@@ -60,7 +60,7 @@ async fn main() {
   let web_app_router = web_app::router(state.clone()).with_state(state.clone());
   let web_api_router = web_api::router().with_state(state.clone());
 
-  let favicon_redirect_url = state.prepend_with_path_prefix("/assets/favicon.ico");
+  let favicon_redirect_url = state.prepend_with_path_prefix("/assets/wiki.svg");
   let base_path_redirect_url = state.prepend_with_path_prefix("/web");
   let base_app = Router::new()
     .route(

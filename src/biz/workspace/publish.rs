@@ -39,7 +39,7 @@ use crate::{
   api::metrics::PublishedCollabMetrics, biz::collab::folder_view::to_dto_folder_view_miminal,
 };
 
-use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
+use wiki_collaborate::ws2::WorkspaceCollabInstanceCache;
 
 async fn check_workspace_owner_or_publisher(
   pg_pool: &PgPool,

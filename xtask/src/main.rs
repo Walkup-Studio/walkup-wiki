@@ -10,7 +10,7 @@ use tokio::time::{sleep, Duration};
 /// Run servers and stress tests:
 /// cargo run --package xtask -- --stress-test
 ///
-/// Run without appflowy-worker:
+/// Run without wiki-worker:
 /// cargo run --package xtask -- --no-worker
 ///
 /// Run with optimizations (recommended for development):
@@ -58,8 +58,8 @@ async fn main() -> Result<()> {
     vec![] // Default dev profile
   };
 
-  let appflowy_cloud_bin_name = "appflowy_cloud";
-  let worker_bin_name = "appflowy_worker";
+  let wiki_cloud_bin_name = "wiki_cloud";
+  let worker_bin_name = "wiki_worker";
 
   // Show which profile is being used
   let profile_name = if profile_flags.contains(&"release") {
@@ -74,11 +74,11 @@ async fn main() -> Result<()> {
   println!("Using profile: {}", profile_name);
 
   if no_worker {
-    println!("Worker disabled - running without appflowy-worker");
+    println!("Worker disabled - running without wiki-worker");
   }
 
   // Step 1: Kill existing processes
-  let kill_cloud_result = kill_existing_process(appflowy_cloud_bin_name);
+  let kill_cloud_result = kill_existing_process(wiki_cloud_bin_name);
   let kill_worker_result = if no_worker {
     // Still kill existing worker processes if they exist, even if we won't start a new one
     kill_existing_process(worker_bin_name)
@@ -92,7 +92,7 @@ async fn main() -> Result<()> {
 
   // Step 2: Start servers
   if no_worker {
-    println!("Starting appflowy-cloud only...");
+    println!("Starting wiki-cloud only...");
   } else {
     println!("Starting servers in parallel...");
   }
@@ -102,18 +102,18 @@ async fn main() -> Result<()> {
   cloud_args.extend(&profile_flags);
   cloud_args.extend(&["--features", "history, use_actix_cors"]);
 
-  let appflowy_cloud_handle = tokio::spawn(async move {
-    let cmd = spawn_server("cargo", &cloud_args, appflowy_cloud_bin_name)?;
-    wait_for_readiness(appflowy_cloud_bin_name).await?;
+  let wiki_cloud_handle = tokio::spawn(async move {
+    let cmd = spawn_server("cargo", &cloud_args, wiki_cloud_bin_name)?;
+    wait_for_readiness(wiki_cloud_bin_name).await?;
     Ok::<_, anyhow::Error>(cmd)
   });
 
-  let appflowy_worker_handle = if no_worker {
+  let wiki_worker_handle = if no_worker {
     None
   } else {
     let mut worker_args = vec!["run"];
     worker_args.extend(&profile_flags);
-    worker_args.extend(&["--manifest-path", "./services/appflowy-worker/Cargo.toml"]);
+    worker_args.extend(&["--manifest-path", "./services/wiki-worker/Cargo.toml"]);
 
     Some(tokio::spawn(async move {
       let cmd = spawn_server("cargo", &worker_args, worker_bin_name)?;
@@ -123,15 +123,15 @@ async fn main() -> Result<()> {
   };
 
   // Wait for servers to be ready
-  let mut appflowy_cloud_cmd = appflowy_cloud_handle.await??;
-  let appflowy_worker_cmd = if let Some(handle) = appflowy_worker_handle {
+  let mut wiki_cloud_cmd = wiki_cloud_handle.await??;
+  let wiki_worker_cmd = if let Some(handle) = wiki_worker_handle {
     Some(handle.await??)
   } else {
     None
   };
 
   if no_worker {
-    println!("AppFlowy Cloud is up and running (worker disabled).");
+    println!("Walkup Wiki is ready (worker disabled).");
   } else {
     println!("All servers are up and running.");
   }
@@ -152,12 +152,12 @@ async fn main() -> Result<()> {
   };
 
   // Step 4: Monitor processes
-  match appflowy_worker_cmd {
+  match wiki_worker_cmd {
     Some(mut worker_cmd) => {
       // Monitor both cloud and worker
       select! {
-          status = appflowy_cloud_cmd.wait() => {
-              handle_process_exit(status?, appflowy_cloud_bin_name)?;
+          status = wiki_cloud_cmd.wait() => {
+              handle_process_exit(status?, wiki_cloud_bin_name)?;
           },
           status = worker_cmd.wait() => {
               handle_process_exit(status?, worker_bin_name)?;
@@ -178,8 +178,8 @@ async fn main() -> Result<()> {
     None => {
       // Monitor only cloud (no worker)
       select! {
-          status = appflowy_cloud_cmd.wait() => {
-              handle_process_exit(status?, appflowy_cloud_bin_name)?;
+          status = wiki_cloud_cmd.wait() => {
+              handle_process_exit(status?, wiki_cloud_bin_name)?;
           },
           status = async {
               if let Some(mut stress_cmd) = stress_test_cmd {

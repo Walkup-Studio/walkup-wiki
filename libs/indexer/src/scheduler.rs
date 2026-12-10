@@ -66,7 +66,7 @@ impl IndexerScheduler {
     // Since threads often block while waiting for I/O, you can use more threads than CPU cores to improve concurrency.
     // A good rule of thumb is 2x to 10x the number of CPU cores
     let buffer_size = max(
-      get_env_var("APPFLOWY_INDEXER_SCHEDULER_NUM_THREAD", "50")
+      get_env_var("WIKI_INDEXER_SCHEDULER_NUM_THREAD", "50")
         .parse::<usize>()
         .unwrap_or(50),
       5,

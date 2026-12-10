@@ -25,7 +25,7 @@ pub fn load_env() {
 }
 
 pub fn ai_test_enabled() -> bool {
-  // In appflowy GitHub CI, we enable 'ai-test-enabled' feature by default, so even if the env var is not set,
+  // In the hosted integration tests, we enable 'ai-test-enabled' feature by default, so even if the env var is not set,
   // we still enable the local ai test.
   if cfg!(feature = "ai-test-enabled") {
     return true;
@@ -47,7 +47,7 @@ pub fn setup_log() {
     let mut filters = vec![];
     filters.push(format!("client_api={}", level));
     filters.push(format!("client_api_test={}", level));
-    filters.push(format!("appflowy_cloud={}", level));
+    filters.push(format!("wiki_cloud={}", level));
     filters.push(format!("sync_log={}", level));
     filters.push(format!("collab={}", level));
     std::env::set_var("RUST_LOG", filters.join(","));

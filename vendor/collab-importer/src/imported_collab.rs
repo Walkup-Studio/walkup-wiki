@@ -6,7 +6,7 @@ use collab::entity::EncodedCollab;
 use collab_entity::CollabType;
 use std::fmt;
 
-use futures::StreamExt;
+use futures::TryStreamExt;
 use std::fmt::Display;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
@@ -30,8 +30,8 @@ pub async fn import_notion_zip_file(
   let infos = imported
     .into_collab_stream()
     .await
-    .collect::<Vec<ImportedCollabInfo>>()
-    .await;
+    .try_collect::<Vec<ImportedCollabInfo>>()
+    .await?;
   Ok(RepeatedImportedCollabInfo { infos })
 }
 

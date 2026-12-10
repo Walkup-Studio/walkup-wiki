@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # =============================================================================
-# AppFlowy Cloud - Diagnostic Tool - Container Checks
+# Walkup Wiki - Diagnostic Tool - Container Checks
 # =============================================================================
 # This module handles Docker and container-related checks including:
 # - Docker installation verification
@@ -172,16 +172,16 @@ check_service_versions() {
 
     local compose_cmd=$(get_compose_command)
 
-    # Check AppFlowy Cloud version
+    # Check Walkup Wiki version
     local appflowy_cloud_container=$($compose_cmd ps -q appflowy_cloud 2>/dev/null)
     if [[ -n "$appflowy_cloud_container" ]]; then
-        # Extract version from logs - look for "Using AppFlowy Cloud version:X.X.X"
-        APPFLOWY_CLOUD_VERSION=$(docker logs "$appflowy_cloud_container" 2>&1 | grep -oE 'Using AppFlowy Cloud version:[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/Using AppFlowy Cloud version://')
+        # Extract version from logs - look for "Using (AppFlowy Cloud|Walkup Wiki) version:X.X.X"
+        APPFLOWY_CLOUD_VERSION=$(docker logs "$appflowy_cloud_container" 2>&1 | grep -oE 'Using (AppFlowy Cloud|Walkup Wiki) version:[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed -E 's/Using (AppFlowy Cloud|Walkup Wiki) version://')
 
         if [[ -n "$APPFLOWY_CLOUD_VERSION" ]]; then
-            print_success "AppFlowy Cloud version: $APPFLOWY_CLOUD_VERSION"
+            print_success "Walkup Wiki version: $APPFLOWY_CLOUD_VERSION"
         else
-            print_verbose "AppFlowy Cloud: Version not found in logs"
+            print_verbose "Walkup Wiki: Version not found in logs"
         fi
 
         # Check deployment type
@@ -190,7 +190,7 @@ check_service_versions() {
             print_verbose "Deployment type: $DEPLOYMENT_TYPE"
         fi
     else
-        print_verbose "AppFlowy Cloud: Container not running"
+        print_verbose "Walkup Wiki: Container not running"
     fi
 
     # Check Admin Frontend version

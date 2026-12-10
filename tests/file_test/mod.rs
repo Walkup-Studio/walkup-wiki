@@ -6,12 +6,12 @@ mod multiple_part_test;
 mod put_and_get;
 mod usage;
 
-use appflowy_cloud::application::get_aws_s3_client;
-use appflowy_cloud::config::config::S3Setting;
 use database::file::s3_client_impl::AwsS3BucketClientImpl;
 use lazy_static::lazy_static;
 use secrecy::Secret;
 use tracing::warn;
+use wiki_cloud::application::get_aws_s3_client;
+use wiki_cloud::config::config::S3Setting;
 
 lazy_static! {
   pub static ref LOCALHOST_MINIO_URL: Cow<'static, str> =

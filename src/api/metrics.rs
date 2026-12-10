@@ -229,14 +229,14 @@ impl PublishedCollabMetrics {
   }
 }
 
-pub struct AppFlowyWebMetrics {
+pub struct WikiWebMetrics {
   pub update_size_bytes: Histogram,
   pub decoding_failure_count: Gauge,
   pub apply_update_failure_count: Gauge,
   pub apply_update_timeout_count: Gauge,
 }
 
-impl AppFlowyWebMetrics {
+impl WikiWebMetrics {
   pub fn init() -> Self {
     let update_size_buckets = exponential_buckets(1024.0, 2.0, 10);
 

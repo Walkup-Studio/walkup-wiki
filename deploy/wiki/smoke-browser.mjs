@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -66,8 +68,8 @@ async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, b
     closeSession = () => session('DELETE', '');
     await session('POST', '/timeouts', { implicit: 25_000, pageLoad: 25_000 });
 
-    async function find(selector) {
-      const element = await session('POST', '/element', { using: 'css selector', value: selector });
+    async function find(selector, using = 'css selector') {
+      const element = await session('POST', '/element', { using, value: selector });
       assert.ok(element?.[elementKey], `The browser fixture is missing ${selector}`);
       return `/element/${element[elementKey]}`;
     }
@@ -166,8 +168,10 @@ async function browserCanReadAttachment(session, asset) {
   });
 }
 
-async function verifyCallbackReturn({ session, find, documentUrl, browser, asset }) {
-  assert.equal(await browserCanReadAttachment(session, asset), false, 'A prior attachment session survived sign-out');
+async function verifyCallbackReturn({ session, find, documentUrl, browser, asset, savedText, previousGrant = null }) {
+  if (!previousGrant) {
+    assert.equal(await browserCanReadAttachment(session, asset), false, 'A prior attachment session survived sign-out');
+  }
   const issued = await fetch(new URL('/gotrue/token?grant_type=password', browser.origin), {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify(browser.credentials), redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -186,15 +190,23 @@ async function verifyCallbackReturn({ session, find, documentUrl, browser, asset
     token_type: 'bearer', expires_in: String(grant.expires_in),
   }).toString();
   await session('POST', '/url', { url: callback.href });
-  await find(`#editor-${browser.viewId}[contenteditable="true"]`);
+  const editor = await find(`#editor-${browser.viewId}[contenteditable="true"]`);
   // Assertions never print the current URL or a token-bearing response.
   assert.ok(await session('POST', '/execute/sync', {
-    script: `const token = JSON.parse(localStorage.getItem('token') || 'null');
-      return location.href === arguments[0] && localStorage.getItem('redirectTo') === null &&
-        token?.user?.id === arguments[1] && Boolean(token.access_token && token.refresh_token) &&
-        token.expires_at > Date.now() / 1000;`,
-    args: [documentUrl.href, grant.user.id],
+    script: `const [destination, userId, oldGrant] = arguments;
+      const token = JSON.parse(localStorage.getItem('token') || 'null');
+      return location.href === destination && localStorage.getItem('redirectTo') === null &&
+        token?.user?.id === userId && Boolean(token.access_token && token.refresh_token) &&
+        token.refresh_token !== oldGrant && token.expires_at > Date.now() / 1000 &&
+        performance.getEntriesByType('navigation')[0]?.type === 'navigate';`,
+    args: [documentUrl.href, grant.user.id, previousGrant],
   }), 'The callback did not return to the saved document with a refreshed session');
+  let body = await session('GET', `${editor}/text`);
+  for (let attempt = 0; attempt < 32 && !body.includes(savedText); attempt += 1) {
+    await wait(250);
+    body = await session('GET', `${editor}/text`);
+  }
+  assert.ok(body.includes(savedText), 'The callback did not render the saved editor body on first navigation');
   assert.equal(await browserCanReadAttachment(session, asset), true, 'The callback session could not read the protected attachment');
 }
 
@@ -239,8 +251,101 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...
     });
     assert.equal(expired.status, 400, 'The signed-out browser could still refresh');
     assert.equal((await expired.json()).error, 'invalid_grant');
-    await verifyCallbackReturn({ session, find, documentUrl, browser, asset });
+    await verifyCallbackReturn({ session, find, documentUrl, browser, asset, savedText: browserText });
+
+    const forcedLogin = new URL('/login', browser.origin);
+    forcedLogin.search = new URLSearchParams({ force: 'true', redirectTo: documentUrl.href });
+    await session('POST', '/url', { url: forcedLogin.href });
+    await find('#root button');
+    const previousGrant = await session('POST', '/execute/sync', {
+      script: `if (location.href !== arguments[0]) return null;
+        const token = JSON.parse(localStorage.getItem('token') || 'null');
+        return token?.expires_at > Date.now() / 1000 ? token.refresh_token : null;`,
+      args: [forcedLogin.href],
+    });
+    assert.ok(previousGrant, 'Forced sign-in did not keep the prior grant active on the login screen');
+    await verifyCallbackReturn({ session, find, documentUrl, browser, asset, savedText: browserText, previousGrant });
   });
+}
+
+async function hover(session, element) {
+  await session('POST', '/actions', {
+    actions: [{
+      type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+      actions: [{ type: 'pointerMove', duration: 150, x: 0, y: 0,
+        origin: { [elementKey]: element.split('/').pop() } }],
+    }],
+  });
+}
+
+async function followRowLink(session, element, expected) {
+  const initial = new Set(await session('GET', '/window/handles'));
+  await session('POST', `${element}/click`, {});
+  let switched = false;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (!switched) {
+      const handles = await session('GET', '/window/handles');
+      const opened = handles.find(handle => !initial.has(handle));
+      if (opened) {
+        await session('POST', '/window', { handle: opened });
+        switched = true;
+      }
+    }
+    const url = new URL(await session('GET', '/url'));
+    if (url.origin === expected.origin && url.pathname === expected.pathname &&
+        url.searchParams.get('r') === expected.searchParams.get('r')) return;
+    await wait(250);
+  }
+  assert.fail('Clicking the Index link did not open the expected database and Second record');
+}
+
+export async function verifyImportedRowInBrowser({ databaseViewId, rowId, documentId, pdfBytes, ...browser }) {
+  const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
+  try {
+    await withSignedInBrowser(browser, async ({ session, find }) => {
+      await session('POST', '/goog/cdp/execute', {
+        cmd: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: downloads },
+      });
+      const link = await find(
+        `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="Second record"]`, 'xpath',
+      );
+      const target = new URL(`/app/${browser.workspaceId}/${databaseViewId}`, browser.origin);
+      target.searchParams.set('r', rowId);
+      await followRowLink(session, link, target);
+
+      const selector = `#editor-${documentId}[contenteditable="true"]`;
+      const editor = await find(selector);
+      let body;
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        body = await session('GET', `${editor}/text`);
+        if (body.includes('Body of the second record.')) break;
+        await wait(250);
+      }
+      assert.ok(body.includes('Body of the second record.'), 'The opened row did not render its source Markdown');
+      assert.ok(!body.includes('Body of the first record.'), 'The opened row mixed two duplicate-title pages');
+
+      const file = `${selector} [data-block-type="file"]`;
+      const element = await find(file);
+      assert.ok((await session('GET', `${element}/text`)).includes('Second file.pdf'),
+        'The opened row did not render its own PDF');
+      await hover(session, element);
+      const download = await find(`${file} button[aria-label="Download"]`);
+      await session('POST', `${download}/click`, {});
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        try {
+          const bytes = await readFile(join(downloads, 'Second file.pdf'));
+          assert.deepEqual(bytes, pdfBytes, 'The file downloaded from the row has unexpected bytes');
+          return;
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        await wait(250);
+      }
+      assert.fail('The signed-in browser did not download the row PDF from its file toolbar');
+    });
+  } finally {
+    await rm(downloads, { recursive: true, force: true });
+  }
 }
 
 export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, documentIdForRow, ...browser }) {
@@ -249,22 +354,12 @@ export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, do
       await session('POST', `${await find(selector)}/click`, {});
     }
 
-    async function hover(element) {
-      await session('POST', '/actions', {
-        actions: [{
-          type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
-          actions: [{ type: 'pointerMove', duration: 150, x: 0, y: 0,
-            origin: { [elementKey]: element.split('/').pop() } }],
-        }],
-      });
-    }
-
     const newRowButton = '[data-testid="database-new-row"]';
     await click(newRowButton);
     assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
     const rowId = await waitForNewRow();
     const row = `[data-row-id="${rowId}"]`;
-    await hover(await find(row));
+    await hover(session, await find(row));
     await click(`${row} [data-testid="database-open-row"]`);
 
     const title = await find('[role="dialog"] textarea[placeholder="Untitled"]:not([readonly])');
@@ -291,7 +386,7 @@ export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, do
     // Keep a later row to prove Duplicate inserts after its source instead of appending.
     await click(newRowButton);
     assert.notEqual(await waitForNewRow(), rowId);
-    await hover(await find(row));
+    await hover(session, await find(row));
     await click(`${row} [data-testid="database-row-menu"]`);
     await click('[data-testid="database-duplicate-row"]');
     const duplicateId = await waitForNewRow(rowId);

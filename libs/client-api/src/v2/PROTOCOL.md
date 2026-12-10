@@ -84,7 +84,7 @@ Once the connection is established, the client and server can exchange messages.
 asynchronous and **DOESN'T** require to follow request-response pattern: some messages can trigger responses but that's
 not guaranteed.
 
-At this moment, the protocol supports several message types defined in `./libs/appflowy-proto/proto` folder:
+At this moment, the protocol supports several message types defined in `./libs/wiki-proto/proto` folder:
 
 ```protobuf
 message Message {
@@ -282,11 +282,11 @@ pnpm install -g protobufjs-cli
 ```
 
 Once this is done we need to generate the JavaScript code from the protobuf definitions, available under
-`./libs/appflowy-proto/proto` path:
+`./libs/wiki-proto/proto` path:
 
 ```bash
 # generate JavaScript code from protobuf definitions
-pbjs -t status-module -w es6 -o ./path/to/output.js ./libs/appflowy-proto/proto/messages.proto
+pbjs -t status-module -w es6 -o ./path/to/output.js ./libs/wiki-proto/proto/messages.proto
 
 # generate TypeScript definitions from protobuf definitions
 pbts -o ./path/to/output.d.ts ./path/to/output.js

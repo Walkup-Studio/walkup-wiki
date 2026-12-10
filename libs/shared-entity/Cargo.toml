@@ -21,7 +21,7 @@ infra = { workspace = true, features = ["request_util"] }
 collab-entity = { workspace = true }
 app-error = { workspace = true }
 chrono = { workspace = true, features = ["default"] }
-appflowy-ai-client = { workspace = true, default-features = false, features = [
+wiki-ai-client = { workspace = true, default-features = false, features = [
   "dto",
 ] }
 pin-project = "1.1.5"

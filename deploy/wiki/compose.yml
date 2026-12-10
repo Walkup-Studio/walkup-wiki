@@ -4,18 +4,18 @@ x-origin: &origin "http://localhost:${WIKI_BIND_PORT:-18080}"
 x-auth-audience: &auth-audience walkup-wiki
 x-database: &database "postgres://appflowy:${WIKI_POSTGRES_PASSWORD:?Set WIKI_POSTGRES_PASSWORD}@postgres:5432/appflowy"
 x-storage: &storage
-  APPFLOWY_S3_USE_MINIO: "true"
-  APPFLOWY_S3_MINIO_URL: http://minio:9000
-  APPFLOWY_S3_ACCESS_KEY: wiki-storage
-  APPFLOWY_S3_SECRET_KEY: "${WIKI_STORAGE_PASSWORD:?Set WIKI_STORAGE_PASSWORD}"
-  APPFLOWY_S3_BUCKET: appflowy
-  APPFLOWY_S3_REGION: us-east-1
+  WIKI_S3_USE_MINIO: "true"
+  WIKI_S3_MINIO_URL: http://minio:9000
+  WIKI_S3_ACCESS_KEY: wiki-storage
+  WIKI_S3_SECRET_KEY: "${WIKI_STORAGE_PASSWORD:?Set WIKI_STORAGE_PASSWORD}"
+  WIKI_S3_BUCKET: appflowy
+  WIKI_S3_REGION: us-east-1
 x-mailer: &mailer
   # Keep notification attempts inside the container during password-based testing.
-  APPFLOWY_MAILER_SMTP_HOST: 127.0.0.1
-  APPFLOWY_MAILER_SMTP_PORT: "25"
-  APPFLOWY_MAILER_SMTP_EMAIL: wiki@example.invalid
-  APPFLOWY_MAILER_SMTP_TLS_KIND: none
+  WIKI_MAILER_SMTP_HOST: 127.0.0.1
+  WIKI_MAILER_SMTP_PORT: "25"
+  WIKI_MAILER_SMTP_EMAIL: wiki@example.invalid
+  WIKI_MAILER_SMTP_TLS_KIND: none
 
 services:
   gateway:
@@ -118,19 +118,19 @@ services:
     restart: unless-stopped
     environment:
       <<: [*storage, *mailer]
-      APPFLOWY_ENVIRONMENT: production
-      APPFLOWY_APPLICATION_HOST: "0.0.0.0"
-      APPFLOWY_DATABASE_URL: *database
-      APPFLOWY_DATABASE_MAX_CONNECTIONS: "16"
-      APPFLOWY_REDIS_URI: redis://redis:6379
-      APPFLOWY_GOTRUE_BASE_URL: http://gotrue:9999
+      WIKI_ENVIRONMENT: production
+      WIKI_APPLICATION_HOST: "0.0.0.0"
+      WIKI_DATABASE_URL: *database
+      WIKI_DATABASE_MAX_CONNECTIONS: "16"
+      WIKI_REDIS_URI: redis://redis:6379
+      WIKI_GOTRUE_BASE_URL: http://gotrue:9999
       GOTRUE_JWT_AUD: *auth-audience
-      APPFLOWY_GOTRUE_JWT_SECRET: "${WIKI_JWT_SECRET:?Set WIKI_JWT_SECRET}"
-      APPFLOWY_ACCESS_CONTROL: "true"
-      APPFLOWY_WEB_URL: *origin
-      APPFLOWY_S3_CREATE_BUCKET: "true"
-      APPFLOWY_S3_PRESIGNED_URL_ENDPOINT: http://localhost:${WIKI_BIND_PORT:-18080}/minio-api
-      APPFLOWY_INDEXER_ENABLED: "false"
+      WIKI_GOTRUE_JWT_SECRET: "${WIKI_JWT_SECRET:?Set WIKI_JWT_SECRET}"
+      WIKI_ACCESS_CONTROL: "true"
+      WIKI_WEB_URL: *origin
+      WIKI_S3_CREATE_BUCKET: "true"
+      WIKI_S3_PRESIGNED_URL_ENDPOINT: http://localhost:${WIKI_BIND_PORT:-18080}/minio-api
+      WIKI_INDEXER_ENABLED: "false"
       AI_ENABLED: "false"
       RUST_LOG: warn
     depends_on:
@@ -150,16 +150,16 @@ services:
     image: walkup-wiki/appflowy_worker:${WIKI_IMAGE_TAG:-pilot}
     build:
       context: ../..
-      dockerfile: services/appflowy-worker/Dockerfile
+      dockerfile: services/wiki-worker/Dockerfile
     restart: unless-stopped
     environment:
       <<: [*storage, *mailer]
-      APPFLOWY_WORKER_ENVIRONMENT: production
-      APPFLOWY_WORKER_DATABASE_NAME: appflowy
-      APPFLOWY_WORKER_DATABASE_URL: *database
-      APPFLOWY_WORKER_REDIS_URL: redis://redis:6379
-      APPFLOWY_WORKER_IMPORT_TICK_INTERVAL: "5"
-      APPFLOWY_INDEXER_ENABLED: "false"
+      WIKI_WORKER_ENVIRONMENT: production
+      WIKI_WORKER_DATABASE_NAME: appflowy
+      WIKI_WORKER_DATABASE_URL: *database
+      WIKI_WORKER_REDIS_URL: redis://redis:6379
+      WIKI_WORKER_IMPORT_TICK_INTERVAL: "5"
+      WIKI_INDEXER_ENABLED: "false"
       RUST_LOG: warn
     depends_on:
       appflowy_cloud:
@@ -168,7 +168,7 @@ services:
   appflowy_web:
     image: walkup-wiki/appflowy_web:${WIKI_IMAGE_TAG:-pilot}
     build:
-      context: "${APPFLOWY_WEB_SOURCE:-./web-source}"
+      context: "${WIKI_WEB_SOURCE:-${APPFLOWY_WEB_SOURCE:-./web-source}}"
       # Install pnpm directly to avoid the pinned source's old Corepack signing keys.
       dockerfile_inline: |
         FROM node:22.22.2-bookworm-slim AS builder
@@ -179,7 +179,6 @@ services:
         RUN pnpm install --frozen-lockfile
         RUN pnpm exec tsc --project tsconfig.node.json --declaration --emitDeclarationOnly --skipLibCheck
         RUN pnpm run type-check && pnpm exec jest --runInBand && pnpm run build
-        RUN rm -f dist/appflowy.ico dist/appflowy.svg dist/og-image.png
 
         FROM nginx:1.30.8-alpine
         COPY --from=builder /app/dist /usr/share/nginx/html/
@@ -188,9 +187,9 @@ services:
         ENTRYPOINT ["/docker-entrypoint.sh"]
     restart: unless-stopped
     environment:
-      APPFLOWY_BASE_URL: *origin
-      APPFLOWY_GOTRUE_BASE_URL: http://localhost:${WIKI_BIND_PORT:-18080}/gotrue
-      APPFLOWY_WS_BASE_URL: ws://localhost:${WIKI_BIND_PORT:-18080}/ws/v2
+      WIKI_BASE_URL: *origin
+      WIKI_GOTRUE_BASE_URL: http://localhost:${WIKI_BIND_PORT:-18080}/gotrue
+      WIKI_WS_BASE_URL: ws://localhost:${WIKI_BIND_PORT:-18080}/ws/v2
     depends_on:
       appflowy_cloud:
         condition: service_healthy

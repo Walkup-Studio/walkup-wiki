@@ -1,8 +1,8 @@
-use appflowy_cloud::api::search::create_ai_tool;
 use client_api_test::{ai_test_enabled, load_env, setup_log};
 use indexer::vector::embedder::get_open_ai_config;
 use llm_client::chat::LLMDocument;
 use uuid::Uuid;
+use wiki_cloud::api::search::create_ai_tool;
 
 #[tokio::test]
 async fn chat_with_search_result_simple() {

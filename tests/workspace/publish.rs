@@ -1,7 +1,5 @@
 use crate::workspace::published_data::{self};
 use app_error::ErrorCode;
-use appflowy_cloud::biz::collab::folder_view::collab_folder_to_folder_view;
-use appflowy_cloud::biz::collab::utils::collab_from_doc_state;
 use client_api::entity::{
   AFRole, GlobalComment, PatchPublishedCollab, PublishCollabItem, PublishCollabMetadata,
   PublishInfoMeta,
@@ -28,6 +26,8 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
 use uuid::Uuid;
+use wiki_cloud::biz::collab::folder_view::collab_folder_to_folder_view;
+use wiki_cloud::biz::collab::utils::collab_from_doc_state;
 use yrs::block::ClientID;
 
 #[tokio::test]

@@ -256,3 +256,14 @@ index 247162a..d7ee108 100644
 +        setIsAuthenticated(isTokenValid());
 +      }
      };
+diff --git a/src/components/editor/components/blocks/file/FileBlock.tsx b/src/components/editor/components/blocks/file/FileBlock.tsx
+--- a/src/components/editor/components/blocks/file/FileBlock.tsx
++++ b/src/components/editor/components/blocks/file/FileBlock.tsx
+@@ -38,6 +38,6 @@ export const FileBlock = memo(
+     const url = useMemo(() => {
+       if (!dataUrl) return '';
+
+-      if (isURL(dataUrl)) {
++      if (dataUrl.startsWith(`${window.location.origin}/api/file_storage/`) || isURL(dataUrl)) {
+         return dataUrl;
+       }

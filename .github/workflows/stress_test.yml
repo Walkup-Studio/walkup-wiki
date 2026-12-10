@@ -1,4 +1,4 @@
-name: AppFlowy-Cloud Stress Test
+name: Walkup Wiki stress test
 
 # This suite requires the configured self-hosted stress runner.
 on:

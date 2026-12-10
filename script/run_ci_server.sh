@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
 #===============================================================================
-# AppFlowy Cloud CI Server Runner
+# Walkup Wiki CI server runner
 #===============================================================================
 #
 # DESCRIPTION:
-#   This script builds and runs AppFlowy Cloud services using Docker Compose.
+#   This script builds and runs Wiki services using Docker Compose.
 #   It supports building individual services or combinations of services,
 #   with options for development or production builds.
 #
@@ -129,7 +129,7 @@ if [[ -z "${SKIP_BUILD+x}" ]]; then
     -f Dockerfile .
   $BUILD_WORKER && docker build $BUILD_ARGS \
     -t appflowyinc/appflowy_worker:"$IMAGE_VERSION" \
-    -f services/appflowy-worker/Dockerfile .
+    -f services/wiki-worker/Dockerfile .
   $BUILD_ADMIN_FRONTEND && docker build $BUILD_ARGS \
     -t appflowyinc/admin_frontend:"$IMAGE_VERSION" \
     -f admin_frontend/Dockerfile .

@@ -1,8 +1,9 @@
 use crate::error::ImporterError;
 use crate::imported_collab::{ImportType, ImportedCollab, ImportedCollabInfo};
+use crate::notion::file::ExportLinks;
 use crate::notion::file::NotionFile;
 use crate::notion::page::{CollabResource, NotionPage, build_imported_collab_recursively};
-use crate::notion::walk_dir::{file_name_from_path, process_entry, walk_sub_dir};
+use crate::notion::walk_dir::file_name_from_path;
 use collab_folder::hierarchy_builder::{
   NestedChildViewBuilder, NestedViews, ParentChildViews, ViewExtraBuilder,
 };
@@ -20,8 +21,7 @@ use csv::Reader;
 use fancy_regex::Regex;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
-use walkdir::WalkDir;
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Debug)]
 pub struct NotionImporter {
@@ -80,59 +80,13 @@ impl NotionImporter {
   }
 
   async fn collect_pages(&mut self) -> Result<Vec<NotionPage>, ImporterError> {
-    let mut has_spaces = false;
-    let mut has_pages = false;
-
-    let path = self.path.clone();
-    let csv_relation = tokio::task::spawn_blocking(move || {
-      find_parent_child_csv_relationships(&path).unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default();
-
-    let no_subpages = !has_subdirectories(&self.path, 1);
-    let notion_export = NotionExportContext {
-      csv_relation,
-      no_subpages,
-    };
-
     let path = self.path.clone();
     let host = self.host.clone();
     let workspace_id = self.workspace_id.clone();
-    let pages = tokio::task::spawn_blocking(move || {
-      // Process entries and track whether we have spaces (directories) and pages (non-directories)
-      let mut notion_pages: Vec<NotionPage> = vec![];
-      for entry in walk_sub_dir(&path) {
-        if let Some(view) = process_entry(&host, &workspace_id, &entry, false, &notion_export) {
-          has_spaces |= view.is_dir;
-          has_pages |= !view.is_dir;
-          notion_pages.push(view);
-        }
-      }
-
-      // If there are only spaces (directories) and no pages, return the pages
-      if !has_pages && has_spaces {
-        return Ok(notion_pages);
-      }
-
-      if has_pages && has_spaces {
-        notion_pages.iter_mut().for_each(|page| {
-          if !page.is_dir {
-            let mut cloned_page = page.clone();
-            cloned_page.is_dir = false;
-
-            page.turn_into_space();
-            page.children.push(cloned_page);
-          }
-        });
-      }
-
-      Ok::<_, ImporterError>(notion_pages)
-    })
-    .await
-    .map_err(|err| ImporterError::Internal(err.into()))??;
-
-    Ok(pages)
+    tokio::task::spawn_blocking(move || super::hierarchy::discover(&path, &host, &workspace_id))
+      .await
+      .map_err(|err| ImporterError::Internal(err.into()))?
+      .map_err(ImporterError::Internal)
   }
 }
 
@@ -147,7 +101,8 @@ pub struct ImportedInfo {
   space_collab: Collab,
 }
 
-pub type ImportedCollabInfoStream<'a> = Pin<Box<dyn Stream<Item = ImportedCollabInfo> + 'a>>;
+pub type ImportedCollabInfoStream<'a> =
+  Pin<Box<dyn Stream<Item = Result<ImportedCollabInfo, ImporterError>> + 'a>>;
 impl ImportedInfo {
   pub fn new(
     uid: i64,
@@ -156,7 +111,7 @@ impl ImportedInfo {
     name: String,
     views: Vec<NotionPage>,
   ) -> Result<Self, ImporterError> {
-    let view_id = uuid::Uuid::new_v4().to_string();
+    let view_id = super::hierarchy::imported_space_id(&workspace_id);
     let (space_view, space_collab) = create_space_view(
       uid,
       &workspace_id,
@@ -227,7 +182,7 @@ impl ImportedInfo {
         import_type: ImportType::Document,
       };
 
-      let space_view_collab_stream = stream::once(async { space_view_collab });
+      let space_view_collab_stream = stream::once(async { Ok(space_view_collab) });
       let combined_view_stream = stream::iter(view_streams)
         .then(|stream_future| stream_future)
         .flatten();
@@ -295,7 +250,7 @@ async fn convert_notion_page_to_parent_child(
   uid: i64,
 ) -> ParentChildViews {
   let view_layout = match notion_page.notion_file {
-    NotionFile::Empty => ViewLayout::Document,
+    NotionFile::Empty | NotionFile::Attachments { .. } => ViewLayout::Document,
     NotionFile::CSV { .. } => ViewLayout::Grid,
     NotionFile::CSVPart { .. } => ViewLayout::Grid,
     NotionFile::Markdown { .. } => ViewLayout::Document,
@@ -327,6 +282,8 @@ pub struct NotionExportContext {
 /// reference the *_all.csv file using the specified ID.
 #[derive(Default, Debug, Clone)]
 pub struct CSVRelation {
+  pub(crate) links: Arc<OnceLock<ExportLinks>>,
+  pub(crate) row_ids: Arc<HashMap<PathBuf, Vec<String>>>,
   inner: Arc<HashMap<String, PathBuf>>,
   page_by_path_buf: Arc<Mutex<HashMap<PathBuf, NotionPage>>>,
 }
@@ -342,7 +299,18 @@ impl CSVRelation {
   pub fn new(inner: Arc<HashMap<String, PathBuf>>) -> Self {
     Self {
       inner,
-      page_by_path_buf: Default::default(),
+      ..Default::default()
+    }
+  }
+
+  pub(crate) fn row_ids(&self, path: &std::path::Path) -> Option<&[String]> {
+    self.row_ids.get(path).map(Vec::as_slice)
+  }
+
+  pub(super) fn with_row_ids(ids: HashMap<PathBuf, Vec<String>>) -> Self {
+    Self {
+      row_ids: Arc::new(ids),
+      ..Default::default()
     }
   }
 
@@ -396,58 +364,6 @@ impl CSVContentCache {
   }
 }
 
-/// Main function to find parent-child CSV relationships with content caching
-fn find_parent_child_csv_relationships(dir: &PathBuf) -> Result<CSVRelation, anyhow::Error> {
-  let mut parent_csvs = Vec::new();
-  let mut child_csvs = Vec::new();
-
-  // Scan for parent and child CSVs in the directory
-  for entry in WalkDir::new(dir).into_iter().filter_map(Result::ok) {
-    let path = entry.path();
-    if path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("csv") {
-      if path
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().ends_with("_all.csv"))
-      {
-        parent_csvs.push(path.to_path_buf());
-      } else {
-        child_csvs.push(path.to_path_buf());
-      }
-    }
-  }
-
-  let mut csv_map: HashMap<String, PathBuf> = HashMap::new();
-  let mut csv_cache = CSVContentCache::new();
-
-  // Iterate over parent-child combinations
-  for parent_csv in &parent_csvs {
-    // Load parent CSV content into cache
-    let parent_rows = csv_cache.get_or_load(parent_csv)?;
-
-    for child_csv in &child_csvs {
-      // Load child CSV content into cache
-      let child_rows = csv_cache.get_or_load(child_csv)?;
-
-      // Check if child rows are contained in parent rows
-      let is_contained = are_rows_contained(parent_rows.as_ref(), child_rows.as_ref());
-      if is_contained {
-        if let Some(child_csv_str) = child_csv.to_str() {
-          let normalized_child_name = extract_file_name(child_csv_str);
-          csv_map.insert(normalized_child_name, parent_csv.clone());
-        }
-      } else {
-        // println!(
-        //   "{:?} is not contained in {:?}",
-        //   child_csv.file_name(),
-        //   parent_csv.file_name()
-        // );
-      }
-    }
-  }
-
-  Ok(CSVRelation::new(Arc::new(csv_map)))
-}
-
 pub fn is_csv_contained_cached(
   file_a: &PathBuf,
   file_b: &PathBuf,
@@ -481,29 +397,6 @@ fn extract_file_name_from_view_ref(input: &str) -> String {
     return name.as_str().trim().to_string();
   }
   input.to_string()
-}
-
-fn extract_file_name(input: &str) -> String {
-  let normalized = input.trim().to_lowercase();
-  let re = Regex::new(r"(?:.*/)?([^/()]+(?:\.[a-zA-Z0-9]+)?)").unwrap();
-  if let Ok(Some(captures)) = re.captures(&normalized)
-    && let Some(path) = captures.get(1)
-  {
-    return PathBuf::from(path.as_str())
-      .file_name()
-      .map(|os_str| os_str.to_string_lossy().to_string())
-      .unwrap_or(normalized);
-  }
-
-  normalized
-}
-
-fn has_subdirectories(path: &PathBuf, max_depth: usize) -> bool {
-  WalkDir::new(path)
-    .max_depth(max_depth)
-    .into_iter()
-    .filter_map(Result::ok)
-    .any(|entry| entry.file_type().is_dir() && entry.path() != path)
 }
 
 #[cfg(test)]

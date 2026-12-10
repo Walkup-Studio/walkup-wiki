@@ -1,11 +1,11 @@
 use app_error::AppError;
-use appflowy_ai_client::dto::EmbeddingModel;
 use async_openai::config::{AzureConfig, Config, OpenAIConfig};
 use async_openai::types::{CreateEmbeddingRequest, CreateEmbeddingResponse};
 use async_openai::Client;
 use text_splitter::{ChunkConfig, TextSplitter};
 use tiktoken_rs::CoreBPE;
 use tracing::{trace, warn};
+use wiki_ai_client::dto::EmbeddingModel;
 
 pub const OPENAI_EMBEDDINGS_URL: &str = "https://api.openai.com/v1/embeddings";
 

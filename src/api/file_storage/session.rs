@@ -22,7 +22,7 @@ fn key(session: Uuid) -> String {
 }
 
 fn check_origin(req: &HttpRequest, state: &AppState) -> Result<bool> {
-  let url = reqwest::Url::parse(&state.config.appflowy_web_url)
+  let url = reqwest::Url::parse(&state.config.wiki_web_url)
     .map_err(|_| ErrorForbidden("Invalid attachment origin"))?;
   let secure = url.scheme() == "https";
   let local =

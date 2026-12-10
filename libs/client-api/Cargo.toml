@@ -49,7 +49,7 @@ pin-project.workspace = true
 percent-encoding = "2.3.1"
 lazy_static = { workspace = true }
 mime_guess = "2.0.5"
-appflowy-proto = { path = "../appflowy-proto" }
+wiki-proto = { path = "../wiki-proto" }
 dashmap.workspace = true
 tokio-tungstenite = { workspace = true, features = ["stream"] }
 rand = "0.8.5"

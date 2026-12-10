@@ -43,10 +43,10 @@ use yrs::{Map, MapRef};
 use crate::biz::collab::utils::collab_to_bin;
 
 use crate::state::AppState;
-use appflowy_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
-use appflowy_collaborate::CollabMetrics;
 use collab::core::collab::default_client_id;
 use collab_database::database_trait::NoPersistenceDatabaseCollabService;
+use wiki_collaborate::ws2::{CollabUpdatePublisher, WorkspaceCollabInstanceCache};
+use wiki_collaborate::CollabMetrics;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn duplicate_published_collab_to_workspace(
