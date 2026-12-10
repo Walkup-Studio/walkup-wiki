@@ -53,11 +53,25 @@ impl NotionPage {
     self.notion_file = NotionFile::Empty;
     self.external_links.clear();
   }
+  /// Native row pages participate in the folder hierarchy when they own children.
+  /// Their folder entry and their record both point to the same document.
+  pub(super) fn folder_children(&self) -> impl Iterator<Item = &NotionPage> {
+    let rows = match &self.notion_file {
+      NotionFile::CSV { row_documents, .. } => row_documents.as_slice(),
+      _ => &[],
+    };
+    self.children.iter().chain(
+      rows
+        .iter()
+        .map(|row| &row.page)
+        .filter(|page| !page.children.is_empty()),
+    )
+  }
+
   /// Returns the number of CSV files in the view and its children.
   pub fn num_of_csv(&self) -> usize {
     self
-      .children
-      .iter()
+      .folder_children()
       .map(|view| view.num_of_csv())
       .sum::<usize>()
       + if matches!(self.notion_file, NotionFile::CSV { .. }) {
@@ -70,8 +84,7 @@ impl NotionPage {
   /// Returns the number of markdown files in the view and its children.
   pub fn num_of_markdown(&self) -> usize {
     self
-      .children
-      .iter()
+      .folder_children()
       .map(|view| view.num_of_markdown())
       .sum::<usize>()
       + if matches!(self.notion_file, NotionFile::Markdown { .. }) {
@@ -115,21 +128,13 @@ impl NotionPage {
   /// Get the view with the given ID.
   /// It will search the view recursively.
   pub fn get_view(&self, id: &str) -> Option<NotionPage> {
-    fn search_view(views: &[NotionPage], id: &str) -> Option<NotionPage> {
-      for view in views {
-        if let Some(notion_id) = &view.notion_id
-          && notion_id == id
-        {
-          return Some(view.clone());
-        }
-        if let Some(child_view) = search_view(&view.children, id) {
-          return Some(child_view);
-        }
+    self.folder_children().find_map(|child| {
+      if child.notion_id.as_deref() == Some(id) {
+        Some(child.clone())
+      } else {
+        child.get_view(id)
       }
-      None
-    }
-
-    search_view(&self.children, id)
+    })
   }
 
   pub async fn as_document(&self) -> Result<(Document, CollabResource), ImporterError> {
@@ -521,7 +526,7 @@ impl NotionPage {
             .csv_relation
             .row_ids(file_path)
             .ok_or_else(|| ImporterError::InvalidFileType("Missing source row plan".into()))?;
-          let (template, resource) = links
+          let (mut template, resource) = links
             .csv_template(
               file_path,
               &content,
@@ -531,9 +536,29 @@ impl NotionPage {
               &self.view_id,
             )
             .await?;
+          let properties = links.restored.get(file_path);
+          if let Some(entry) = properties {
+            for date in &entry.dates {
+              date.apply(&mut template)?;
+            }
+            entry.people.apply(&mut template)?;
+          }
           let service = Arc::new(NoPersistenceDatabaseCollabService::new(default_client_id()));
           let mut database =
             Database::create_with_template(template, service.clone(), service).await?;
+          if let Some(entry) = properties {
+            super::restore_views::apply(&mut database, &self.view_id, &entry.views)?;
+            if !entry.exported_rules.is_empty() {
+              use collab::preclude::Map;
+              let rules =
+                serde_json::to_string(&entry.exported_rules).map_err(anyhow::Error::from)?;
+              let mut txn = database.collab.transact_mut();
+              database
+                .body
+                .metas
+                .insert(&mut txn, "notion_exported_view_rules", rules);
+            }
+          }
           let mut by_document = HashMap::new();
           for id in row_ids {
             let row_id = RowId::from(id.as_str());
@@ -627,7 +652,6 @@ impl NotionPage {
     }
   }
 
-  #[async_recursion::async_recursion(?Send)]
   pub async fn build_imported_collab(&self) -> Result<Option<ImportedCollabInfo>, ImporterError> {
     let name = self.notion_name.clone();
     match &self.notion_file {
@@ -665,13 +689,6 @@ impl NotionPage {
             encoded_collab: document.encode_collab()?,
           });
           row_document_ids.push(row_document.page.view_id.clone());
-
-          for child in row_document.page.children {
-            if let Some(value) = child.build_imported_collab().await? {
-              imported_collabs.extend(value.imported_collabs);
-              resources.extend(value.resources);
-            }
-          }
         }
 
         Ok(Some(ImportedCollabInfo {
@@ -725,17 +742,24 @@ impl NotionPage {
 }
 
 pub async fn build_imported_collab_recursively<'a>(
-  notion_page: NotionPage,
+  mut notion_page: NotionPage,
 ) -> ImportedCollabInfoStream<'a> {
   let imported_collab_info = notion_page.build_imported_collab().await;
+  // Each child needs its own stream item, especially databases whose catalog
+  // metadata would be lost if their collabs were folded into the outer table.
+  let mut children = notion_page.children;
+  if let NotionFile::CSV { row_documents, .. } = &mut notion_page.notion_file {
+    for row in row_documents {
+      children.append(&mut row.page.children);
+    }
+  }
   let initial_stream: ImportedCollabInfoStream = match imported_collab_info {
     Ok(Some(info)) => Box::pin(stream::once(async { Ok(info) })),
     Ok(None) => Box::pin(stream::empty()),
     Err(error) => Box::pin(stream::once(async { Err(error) })),
   };
 
-  let child_streams = notion_page
-    .children
+  let child_streams = children
     .into_iter()
     .map(|child| async move { build_imported_collab_recursively(child).await });
 

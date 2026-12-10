@@ -18,9 +18,8 @@ impl ImportNotifier for EmailNotifier {
       ImportProgress::Finished(result) => {
         let subject = "Notification: Import Report";
         trace!(
-          "[Import]: sending import notion report email to {}, params: {:?}",
+          "[Import]: sending import notion report email to {}",
           result.user_email,
-          result,
         );
 
         let template_name = if result.is_success {

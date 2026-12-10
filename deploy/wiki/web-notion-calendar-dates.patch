@@ -1,0 +1,303 @@
+diff --git a/src/application/database-yjs/__tests__/notion-date.test.ts b/src/application/database-yjs/__tests__/notion-date.test.ts
+new file mode 100644
+index 0000000..332a40b
+--- /dev/null
++++ b/src/application/database-yjs/__tests__/notion-date.test.ts
+@@ -0,0 +1,104 @@
++import * as Y from 'yjs';
++
++import { getCellDataText, parseYDatabaseDateTimeCellToCell } from '@/application/database-yjs/cell.parse';
++import { FieldType, FilterType } from '@/application/database-yjs/database.type';
++import { DateFilterCondition } from '@/application/database-yjs/fields/date/date.type';
++import { dateFilterCheck } from '@/application/database-yjs/filter';
++import { writeDateTimestamp } from '@/application/database-yjs/notion-date';
++import { DateFormat, YDatabaseCell, YDatabaseField, YjsDatabaseKey } from '@/application/types';
++
++jest.mock('dayjs', () => ({ __esModule: true, default: jest.requireActual('dayjs') }));
++
++jest.mock('@/utils/runtime-config', () => ({
++  getConfigValue: (_key: string, fallback: string) => fallback,
++}));
++
++const sourceStart = '2026-03-08';
++const sourceEnd = '2026-03-09';
++
++function seconds(date: string) {
++  return String(new Date(date).getTime() / 1000);
++}
++
++function fixture() {
++  const doc = new Y.Doc();
++  const cell = doc.getMap('date') as YDatabaseCell;
++  const field = doc.getMap('field') as YDatabaseField;
++  const typeOptions = new Y.Map();
++  const dateOptions = new Y.Map();
++
++  cell.set(YjsDatabaseKey.field_type, FieldType.DateTime);
++  cell.set(YjsDatabaseKey.include_time, false);
++  cell.set(YjsDatabaseKey.is_range, true);
++  cell.set(YjsDatabaseKey.data, seconds(`${sourceStart}T00:00:00Z`));
++  cell.set(YjsDatabaseKey.end_timestamp, seconds(`${sourceEnd}T00:00:00Z`));
++  cell.set(YjsDatabaseKey.notion_start_day, sourceStart);
++  cell.set(YjsDatabaseKey.notion_end_day, sourceEnd);
++  cell.set(YjsDatabaseKey.notion_source_start, cell.get(YjsDatabaseKey.data));
++  cell.set(YjsDatabaseKey.notion_source_end, cell.get(YjsDatabaseKey.end_timestamp));
++  field.set(YjsDatabaseKey.type, FieldType.DateTime);
++  field.set(YjsDatabaseKey.type_option, typeOptions);
++  typeOptions.set(String(FieldType.DateTime), dateOptions);
++  dateOptions.set(YjsDatabaseKey.date_format, String(DateFormat.ISO));
++
++  return { doc, cell, field };
++}
++
++it('keeps imported date-only range endpoints on their source days for the formatter, picker and filters', () => {
++  const { doc, cell, field } = fixture();
++  const parsed = parseYDatabaseDateTimeCellToCell(cell);
++  const localStart = seconds(`${sourceStart}T00:00:00`);
++  const localEnd = seconds(`${sourceEnd}T00:00:00`);
++
++  expect(parsed.data).toBe(localStart);
++  expect(parsed.endTimestamp).toBe(localEnd);
++  expect(getCellDataText(cell, field)).toBe(`${sourceStart} → ${sourceEnd}`);
++  expect(dateFilterCheck(parsed, {
++    id: 'filter', fieldId: 'date', filterType: FilterType.Data, content: '',
++    condition: DateFilterCondition.DateStartsOn, timestamp: Number(localStart),
++  })).toBe(true);
++  expect(dateFilterCheck(parsed, {
++    id: 'filter', fieldId: 'date', filterType: FilterType.Data, content: '',
++    condition: DateFilterCondition.DateEndsOn, timestamp: Number(localEnd),
++  })).toBe(true);
++  expect(cell.get(YjsDatabaseKey.data)).toBe(seconds(`${sourceStart}T00:00:00Z`));
++  doc.destroy();
++});
++
++it('keeps same-day submissions and clears only the endpoint that was edited', () => {
++  const { doc, cell } = fixture();
++  const parsed = parseYDatabaseDateTimeCellToCell(cell);
++
++  writeDateTimestamp(cell, 'start', parsed.data, true);
++  expect(cell.get(YjsDatabaseKey.data)).toBe(seconds(`${sourceStart}T00:00:00Z`));
++  expect(cell.get(YjsDatabaseKey.notion_start_day)).toBe(sourceStart);
++
++  const edited = seconds('2026-03-10T00:00:00');
++
++  writeDateTimestamp(cell, 'start', edited, true);
++  expect(parseYDatabaseDateTimeCellToCell(cell).data).toBe(edited);
++  expect(cell.get(YjsDatabaseKey.notion_start_day)).toBeUndefined();
++  expect(cell.get(YjsDatabaseKey.notion_source_start)).toBeUndefined();
++  expect(cell.get(YjsDatabaseKey.notion_end_day)).toBe(sourceEnd);
++  expect(parseYDatabaseDateTimeCellToCell(cell).endTimestamp).toBe(parsed.endTimestamp);
++
++  writeDateTimestamp(cell, 'start', '', true);
++  expect(parseYDatabaseDateTimeCellToCell(cell).data).toBe('');
++  doc.destroy();
++});
++
++it('leaves native timestamps, stale markers and time-enabled cells on the native path', () => {
++  const { doc, cell } = fixture();
++  const edited = seconds('2026-03-17T21:45:00Z');
++
++  cell.set(YjsDatabaseKey.data, edited);
++  expect(parseYDatabaseDateTimeCellToCell(cell).data).toBe(edited);
++  cell.set(YjsDatabaseKey.include_time, true);
++  expect(parseYDatabaseDateTimeCellToCell(cell).endTimestamp).toBe(seconds(`${sourceEnd}T00:00:00Z`));
++  cell.set(YjsDatabaseKey.include_time, false);
++  cell.set(YjsDatabaseKey.notion_end_day, '2026-02-30');
++  expect(parseYDatabaseDateTimeCellToCell(cell).endTimestamp).toBe(seconds(`${sourceEnd}T00:00:00Z`));
++  cell.delete(YjsDatabaseKey.notion_source_start);
++  expect(parseYDatabaseDateTimeCellToCell(cell).data).toBe(edited);
++  doc.destroy();
++});
+diff --git a/src/application/database-yjs/cell.parse.ts b/src/application/database-yjs/cell.parse.ts
+index 9b3916a..93436ef 100644
+--- a/src/application/database-yjs/cell.parse.ts
++++ b/src/application/database-yjs/cell.parse.ts
+@@ -5,6 +5,7 @@ import { getDateCellStr, parseChecklistData, parseSelectOptionTypeOptions } from
+ import { User, YDatabaseCell, YDatabaseField, YjsDatabaseKey } from '@/application/types';
+
+ import { Cell, DateTimeCell, FileMediaCell, FileMediaCellData } from './cell.type';
++import { getNotionDateTimestamp } from './notion-date';
+
+ export function parseYDatabaseCommonCellToCell(cell: YDatabaseCell): Cell {
+   return {
+@@ -46,9 +47,9 @@ export function parseYDatabaseDateTimeCellToCell(cell: YDatabaseCell): DateTimeC
+
+   return {
+     ...parseYDatabaseCommonCellToCell(cell),
+-    data,
++    data: getNotionDateTimestamp(cell, 'start') ?? data,
+     fieldType: FieldType.DateTime,
+-    endTimestamp: cell.get(YjsDatabaseKey.end_timestamp),
++    endTimestamp: getNotionDateTimestamp(cell, 'end') ?? cell.get(YjsDatabaseKey.end_timestamp),
+     includeTime: cell.get(YjsDatabaseKey.include_time),
+     isRange: cell.get(YjsDatabaseKey.is_range),
+     reminderId: cell.get(YjsDatabaseKey.reminder_id),
+diff --git a/src/application/database-yjs/dispatch.ts b/src/application/database-yjs/dispatch.ts
+index af15f05..14e79ba 100644
+--- a/src/application/database-yjs/dispatch.ts
++++ b/src/application/database-yjs/dispatch.ts
+@@ -44,6 +44,7 @@ import { EnhancedBigStats } from '@/application/database-yjs/fields/number/Enhan
+ import { createSelectOptionCell } from '@/application/database-yjs/fields/select-option/utils';
+ import { createTextField } from '@/application/database-yjs/fields/text/utils';
+ import { dateFilterFillData, filterFillData, getDefaultFilterCondition } from '@/application/database-yjs/filter';
++import { clearNotionDateTimestamp, writeDateTimestamp } from '@/application/database-yjs/notion-date';
+ import { getOptionsFromRow } from '@/application/database-yjs/row';
+ import { generateRowMeta, getMetaIdMap, getMetaJSON } from '@/application/database-yjs/row_meta';
+ import { useBoardLayoutSettings, useFieldSelector, useFieldType } from '@/application/database-yjs/selector';
+@@ -1839,10 +1840,14 @@ function updateDateCell(
+     reminderId?: string;
+   }
+ ) {
+-  cell.set(YjsDatabaseKey.data, payload.data);
++  const preserveSourceDay = payload.includeTime !== true;
++
++  writeDateTimestamp(cell, 'start', payload.data, preserveSourceDay);
+
+   if (payload.endTimestamp !== undefined) {
+-    cell.set(YjsDatabaseKey.end_timestamp, payload.endTimestamp);
++    writeDateTimestamp(cell, 'end', payload.endTimestamp, preserveSourceDay && payload.isRange !== false);
++  } else if (payload.includeTime === true || payload.isRange === false) {
++    clearNotionDateTimestamp(cell, 'end');
+   }
+
+   if (payload.includeTime !== undefined) {
+@@ -1904,13 +1909,15 @@ export function useUpdateCellDispatch(rowId: string, fieldId: string) {
+
+           cells.set(fieldId, newCell);
+         } else {
+-          cell.set(YjsDatabaseKey.data, data);
+-
+           if (dateOpts && (typeof data === 'string' || typeof data === 'number')) {
+             updateDateCell(cell, {
+               data,
+               ...dateOpts,
+             });
++          } else if (type === FieldType.DateTime && (typeof data === 'string' || typeof data === 'number')) {
++            writeDateTimestamp(cell, 'start', data, true);
++          } else {
++            cell.set(YjsDatabaseKey.data, data);
+           }
+
+           cell.set(YjsDatabaseKey.field_type, type);
+diff --git a/src/application/database-yjs/notion-date.ts b/src/application/database-yjs/notion-date.ts
+new file mode 100644
+index 0000000..833ec61
+--- /dev/null
++++ b/src/application/database-yjs/notion-date.ts
+@@ -0,0 +1,63 @@
++import { YDatabaseCell, YjsDatabaseKey } from '@/application/types';
++
++type DateEndpoint = 'start' | 'end';
++
++const keys = {
++  start: {
++    timestamp: YjsDatabaseKey.data,
++    day: YjsDatabaseKey.notion_start_day,
++    source: YjsDatabaseKey.notion_source_start,
++  },
++  end: {
++    timestamp: YjsDatabaseKey.end_timestamp,
++    day: YjsDatabaseKey.notion_end_day,
++    source: YjsDatabaseKey.notion_source_end,
++  },
++} as const;
++
++/** Use the imported civil day only while its stored endpoint is unchanged. */
++export function getNotionDateTimestamp(cell: YDatabaseCell, endpoint: DateEndpoint): string | undefined {
++  const { day, source } = keys[endpoint];
++  const raw = endpoint === 'start' ? cell.get(YjsDatabaseKey.data) : cell.get(YjsDatabaseKey.end_timestamp);
++  const sourceDay = cell.get(day);
++
++  if (
++    cell.get(YjsDatabaseKey.include_time) !== false ||
++    (typeof raw !== 'string' && typeof raw !== 'number') ||
++    raw === '' ||
++    String(raw) !== cell.get(source) ||
++    typeof sourceDay !== 'string' ||
++    !/^\d{4}-\d{2}-\d{2}$/.test(sourceDay)
++  ) {
++    return undefined;
++  }
++
++  const localDate = new Date(`${sourceDay}T00:00:00`);
++  const [year, month, date] = sourceDay.split('-').map(Number);
++
++  if (localDate.getFullYear() !== year || localDate.getMonth() + 1 !== month || localDate.getDate() !== date) {
++    return undefined;
++  }
++
++  return String(localDate.getTime() / 1000);
++}
++
++export function clearNotionDateTimestamp(cell: YDatabaseCell, endpoint: DateEndpoint) {
++  const { day, source } = keys[endpoint];
++
++  cell.delete(day);
++  cell.delete(source);
++}
++
++/** A picker can resubmit an untouched, locally projected endpoint. Keep its original value and marker. */
++export function writeDateTimestamp(
++  cell: YDatabaseCell,
++  endpoint: DateEndpoint,
++  value: string | number,
++  preserveSourceDay: boolean
++) {
++  if (preserveSourceDay && getNotionDateTimestamp(cell, endpoint) === String(value)) return;
++
++  clearNotionDateTimestamp(cell, endpoint);
++  cell.set(keys[endpoint].timestamp, value);
++}
+diff --git a/src/application/database-yjs/sort.ts b/src/application/database-yjs/sort.ts
+index 9962249..686feb2 100644
+--- a/src/application/database-yjs/sort.ts
++++ b/src/application/database-yjs/sort.ts
+@@ -3,6 +3,7 @@ import * as Y from 'yjs';
+ import { FieldType, SortCondition } from '@/application/database-yjs/database.type';
+ import { parseChecklistData, parseSelectOptionCellData } from '@/application/database-yjs/fields';
+ import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
++import { getNotionDateTimestamp } from '@/application/database-yjs/notion-date';
+ import { Row } from '@/application/database-yjs/selector';
+ import {
+   RowId,
+@@ -78,7 +79,9 @@ export function sortBy(rows: Row[], sorts: YDatabaseSorts, fields: YDatabaseFiel
+
+       const cells = meta.get(YjsDatabaseKey.cells);
+       const cell = cells.get(fieldId);
+-      const data = cell?.get(YjsDatabaseKey.data);
++      const data = fieldType === FieldType.DateTime && cell
++        ? getNotionDateTimestamp(cell, 'start') ?? cell.get(YjsDatabaseKey.data)
++        : cell?.get(YjsDatabaseKey.data);
+
+       if (!cell || !data) return defaultData;
+       return parseCellDataForSort(field, data, Number(sort.get(YjsDatabaseKey.condition)));
+diff --git a/src/application/types.ts b/src/application/types.ts
+index 759e907..d5f3452 100644
+--- a/src/application/types.ts
++++ b/src/application/types.ts
+@@ -342,6 +342,10 @@ export enum YjsDatabaseKey {
+   cells = 'cells',
+   field_type = 'field_type',
+   end_timestamp = 'end_timestamp',
++  notion_start_day = 'notion_start_day',
++  notion_end_day = 'notion_end_day',
++  notion_source_start = 'notion_source_start',
++  notion_source_end = 'notion_source_end',
+   include_time = 'include_time',
+   is_range = 'is_range',
+   reminder_id = 'reminder_id',
+@@ -403,6 +407,14 @@ export interface YDatabaseCell extends Y.Map<unknown> {
+
+   get(key: YjsDatabaseKey.end_timestamp): EndTimestamp;
+
++  get(
++    key:
++      | YjsDatabaseKey.notion_start_day
++      | YjsDatabaseKey.notion_end_day
++      | YjsDatabaseKey.notion_source_start
++      | YjsDatabaseKey.notion_source_end
++  ): string | undefined;
++
+   get(key: YjsDatabaseKey.include_time): boolean;
+
+   // eslint-disable-next-line @typescript-eslint/unified-signatures

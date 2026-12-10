@@ -890,7 +890,7 @@ async fn process_unzip_file(
   pg_pool: &PgPool,
   redis_client: &mut ConnectionManager,
   s3_client: &Arc<dyn S3Client>,
-) -> Result<(), ImportError> {
+) -> Result<Vec<String>, ImportError> {
   let client_id = default_client_id();
   let _ =
     Uuid::parse_str(&import_task.workspace_id).map_err(|err| ImportError::Internal(err.into()))?;
@@ -910,6 +910,7 @@ async fn process_unzip_file(
     .import()
     .await
     .map_err(ImportError::ImportCollabError)?;
+  let missing_attachments = imported.missing_attachments().to_vec();
   let nested_views = imported.build_nested_views().await;
   trace!(
     "[Import]: {} imported nested views:{}",
@@ -1038,6 +1039,7 @@ async fn process_unzip_file(
   // 5. Insert orphan view to folder
   let orphan_views = orphan_view_ids
     .into_iter()
+    .filter(|id| folder.get_view(id, import_task.uid).is_none())
     .map(|orphan_view_id| {
       View::orphan_view(&orphan_view_id, ViewLayout::Document, Some(import_task.uid))
     })
@@ -1083,7 +1085,7 @@ async fn process_unzip_file(
   .await
   .map_err(anyhow::Error::from)?;
   if status == ImportTaskState::Completed as i16 {
-    return Ok(());
+    return Ok(missing_attachments);
   }
   if status != ImportTaskState::Pending as i16 {
     return Err(ImportError::Internal(anyhow!(
@@ -1203,7 +1205,7 @@ async fn process_unzip_file(
   if let Err(err) = redis_client.del::<_, usize>(&keys[..]).await {
     warn!("Failed to invalidate the imported catalog cache: {err}");
   }
-  Ok(())
+  Ok(missing_attachments)
 }
 
 async fn clean_up(s3_client: &Arc<dyn S3Client>, task: &NotionImportTask) {
@@ -1241,18 +1243,18 @@ async fn discard_pending_import(
 
 async fn notify_user(
   import_task: &NotionImportTask,
-  result: Result<(), ImportError>,
+  result: Result<Vec<String>, ImportError>,
   notifier: Arc<dyn ImportNotifier>,
   metrics: &Option<Arc<ImportMetrics>>,
 ) -> Result<(), ImportError> {
   let task_id = import_task.task_id.to_string();
-  let (error, error_detail) = match result {
-    Ok(_) => {
+  let (error, error_detail, missing_attachments) = match result {
+    Ok(missing) => {
       info!("[Import]: successfully imported:{}", import_task);
       if let Some(metrics) = metrics {
         metrics.incr_import_success_count(1);
       }
-      (None, None)
+      (None, None, missing)
     },
     Err(err) => {
       error!(
@@ -1263,7 +1265,7 @@ async fn notify_user(
         metrics.incr_import_fail_count(1);
       }
       let (error, error_detail) = err.report(&task_id);
-      (Some(error), Some(error_detail))
+      (Some(error), Some(error_detail), Vec::new())
     },
   };
 
@@ -1276,6 +1278,8 @@ async fn notify_user(
     workspace_id: import_task.workspace_id.clone(),
     workspace_name: import_task.workspace_name.clone(),
     open_workspace: false,
+    missing_attachment_count: missing_attachments.len(),
+    missing_attachments,
     error,
     error_detail,
   })
@@ -1684,5 +1688,97 @@ mod attachment_verification_tests {
     assert_eq!(resources.len(), 2);
     assert_eq!(resources[0].meta.file_id, resources[1].meta.file_id);
     assert_ne!(resources[0].key("wiki"), resources[1].key("wiki"));
+  }
+}
+
+#[cfg(test)]
+mod completion_report_tests {
+  use super::*;
+  use crate::mailer::{AFWorkerMailer, IMPORT_SUCCESS_TEMPLATE};
+  use mailer::sender::Mailer;
+
+  struct Capture(tokio::sync::mpsc::UnboundedSender<ImportProgress>);
+  #[axum::async_trait]
+  impl ImportNotifier for Capture {
+    async fn notify_progress(&self, progress: ImportProgress) {
+      self.0.send(progress).unwrap();
+    }
+  }
+
+  #[tokio::test]
+  async fn missing_attachments_reach_the_completion_report() {
+    let mailer = Mailer::new(
+      String::new(),
+      String::new(),
+      String::new().into(),
+      "localhost",
+      25,
+      "none",
+    )
+    .await
+    .unwrap();
+    let templates = AFWorkerMailer::new(mailer).await.unwrap();
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let notifier = Arc::new(Capture(sender));
+    let task: NotionImportTask = serde_json::from_value(serde_json::json!({
+      "uid": 1, "user_name": "Owner", "user_email": "owner@example.invalid",
+      "task_id": Uuid::new_v4(), "workspace_id": Uuid::new_v4(),
+      "workspace_name": "Fixture", "s3_key": "input.zip", "host": "http://localhost"
+    }))
+    .unwrap();
+
+    let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/workspace/asset");
+    let mut cases = vec![(
+      vec!["Reviews/<evidence>.png".to_string()],
+      Some("Reviews/&lt;evidence&gt;.png"),
+    )];
+    for (archive, expected) in [
+      ("notion-row-complete.zip", None),
+      (
+        "notion-row-missing-attachment.zip",
+        Some("Reviews/Launch review/evidence.png"),
+      ),
+    ] {
+      let staging = tempfile::tempdir().unwrap();
+      let unpacked = sync_unzip(
+        fixture_dir.join(archive),
+        staging.path().to_path_buf(),
+        Some(task.workspace_name.clone()),
+      )
+      .unwrap();
+      let imported = NotionImporter::new(
+        task.uid,
+        unpacked.unzip_dir,
+        task.workspace_id.clone(),
+        task.host.clone(),
+      )
+      .unwrap()
+      .import()
+      .await
+      .unwrap();
+      let missing = imported.missing_attachments().to_vec();
+      assert_eq!(missing, expected.into_iter().collect::<Vec<_>>());
+      cases.push((missing, expected));
+    }
+
+    for (missing, expected) in cases {
+      notify_user(&task, Ok(missing), notifier.clone(), &None)
+        .await
+        .unwrap();
+      let ImportProgress::Finished(result) = receiver.try_recv().unwrap() else {
+        panic!("no completion report")
+      };
+      assert!(result.is_success);
+      let html = templates
+        .render(IMPORT_SUCCESS_TEMPLATE, &result.value)
+        .unwrap();
+      if let Some(path) = expected {
+        assert!(html.contains("Missing attachments (1)"));
+        assert!(html.contains(path));
+        assert!(!html.contains("<evidence>"));
+      } else {
+        assert!(!html.contains("Missing attachments"));
+      }
+    }
   }
 }

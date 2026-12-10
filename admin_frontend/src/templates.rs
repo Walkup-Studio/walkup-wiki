@@ -123,6 +123,21 @@ pub struct AdminHome<'a> {
 }
 
 #[derive(Template)]
+#[template(path = "pages/admin_directory.html")]
+pub struct AdminDirectory<'a> {
+  pub path_prefix: &'a str,
+  pub configured: bool,
+  pub running: bool,
+  pub error: Option<&'a str>,
+  pub snapshot: Option<&'a crate::directory_store::DirectorySnapshot>,
+  pub csrf_token: String,
+  pub entries: &'a [crate::directory_source::DirectoryEntry],
+  pub total: usize,
+  pub page: usize,
+  pub pages: usize,
+}
+
+#[derive(Template)]
 #[template(path = "components/admin_users.html")]
 pub struct AdminUsers<'a> {
   pub users: &'a [gotrue_entity::dto::User],
@@ -142,6 +157,28 @@ pub struct AdminUserDetails<'a> {
 
 // Any filter defined in the module `filters` is accessible in your template.
 mod filters {
+  // A readable server-rendered fallback when local-time formatting is unavailable.
+  pub fn relative_utc_time(seconds: &u64) -> ::askama::Result<String> {
+    let today = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .unwrap_or_default()
+      .as_secs()
+      / 86_400;
+    let day = seconds / 86_400;
+    let label = match today.checked_sub(day) {
+      Some(0) => "Today".to_owned(),
+      Some(1) => "Yesterday".to_owned(),
+      Some(days) => format!("{days} days ago"),
+      None => format!("In {} days", day - today),
+    };
+    Ok(format!(
+      "{label} at {:02}:{:02}:{:02} UTC",
+      seconds / 3600 % 24,
+      seconds / 60 % 60,
+      seconds % 60
+    ))
+  }
+
   pub fn default<T: std::fmt::Display>(
     input: &Option<T>,
     default_val: &str,

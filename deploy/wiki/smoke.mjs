@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
-import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyImportedRowInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
+import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyImportedRowInBrowser, verifyRestoredViewInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
 import { verifyStudioTemplatesInBrowser } from './smoke-studio-templates.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
@@ -177,14 +179,134 @@ async function importWorkspace(token, fixture, name) {
   assert.fail('Notion import did not complete within 150 seconds');
 }
 
-async function verifyImportedRowAttachment({ owner, other, workspaceId, documentId, content, bytes }) {
+async function verifyImportedRowAttachment({ owner, other, workspaceId, documentId, content, bytes, extension = 'pdf' }) {
   const hash = createHash('sha256').update(bytes).digest('base64').replaceAll('/', '_').replaceAll('+', '-');
-  const assetPath = `/api/file_storage/${workspaceId}/v1/blob/${documentId}/${hash}.pdf`;
+  const assetPath = `/api/file_storage/${workspaceId}/v1/blob/${documentId}/${hash}.${extension}`;
   assert.ok(decodeURIComponent(content).includes(assetPath), 'Missing file link on the imported row document');
   const ownerFile = await ok(assetPath, json('GET', undefined, owner));
   assert.deepEqual(Buffer.from(await ownerFile.arrayBuffer()), bytes);
   assert.equal((await request(assetPath)).status, 401);
   assert.equal((await request(assetPath, json('GET', undefined, other))).status, 403);
+}
+
+async function verifyRowImageImport(owner, other, missing) {
+  const fixture = missing ? 'notion-row-missing-attachment.zip' : 'notion-row-complete.zip';
+  const workspaceId = await importWorkspace(owner, fixture, fixture.slice(0, -4));
+  const path = `/api/workspace/${workspaceId}`;
+  const get = (url) => appData(url, json('GET', undefined, owner));
+  const tables = await get(`${path}/database`);
+  const reviews = tables.find((table) => table.views.some((view) => view.name === 'Reviews'));
+  assert.ok(reviews, 'Missing Reviews database');
+  const grid = reviews.views.find((view) => view.name === 'Reviews');
+  const rowPath = `${path}/database/${reviews.id}/row`;
+  const rows = await get(rowPath);
+  assert.equal(rows.length, 1);
+  const [row] = await get(`${rowPath}/detail?ids=${rows[0].id}`);
+  assert.ok(row.has_doc);
+  assert.equal(row.cells.Name, 'Launch review');
+  assert.equal(row.cells.Code, 'R-17');
+  assert.equal(String(row.cells.Estimate), '8');
+  const documentId = rowDocumentId(row.id);
+  const rowView = await get(`${path}/folder?root_view_id=${documentId}&depth=1`);
+  assert.equal(rowView.parent_view_id, grid.view_id);
+  assert.equal(rowView.view_id, documentId);
+  assert.equal(rowView.children.length, 1);
+  const [child] = rowView.children;
+  assert.equal(child.name, 'Handoff notes');
+  assert.equal(child.parent_view_id, documentId);
+
+  const collabPath = (id) => `/api/workspace/v1/${workspaceId}/collab/${id}`;
+  const doc = (await get(`${collabPath(documentId)}/json?collab_type=0`)).collab.document;
+  const childDoc = (await get(`${collabPath(child.view_id)}/json?collab_type=0`)).collab.document;
+  assert.ok(JSON.stringify(doc).includes('Confirm the release checklist.'));
+  assert.ok(JSON.stringify(childDoc).includes('Verify the blue swatch before approval.'));
+  const { doc_state: state } = await get(`${collabPath(documentId)}?collab_type=0`);
+  assert.ok(Buffer.from(state).includes(Buffer.from(new URL(`/app/${workspaceId}/${child.view_id}`, origin).href)),
+    'The row link should target its nested page');
+
+  const images = Object.values(doc.blocks).filter((block) => block.ty === 'image');
+  if (missing) {
+    assert.equal(images.length, 0);
+    assert.ok(JSON.stringify(doc).includes('Evidence swatch (not included in export)'));
+    assert.deepEqual(await get(`/api/file_storage/${workspaceId}/blobs`), []);
+    console.log('Missing-PNG fixture completed with its nested page, placeholder and zero uploaded files');
+  } else {
+    assert.equal(images.length, 1);
+    const data = JSON.parse(images[0].data);
+    assert.equal(data.alt, 'Evidence swatch');
+    const archive = fileURLToPath(new URL(`../../tests/workspace/asset/${fixture}`, import.meta.url));
+    const bytes = execFileSync('unzip', ['-p', archive, 'Reviews/Launch review/evidence.png']);
+    await verifyImportedRowAttachment({ owner, other, workspaceId, documentId, content: data.url, bytes, extension: 'png' });
+    console.log('Complete PNG fixture retained the row, nested page, link, image alt text, PNG bytes and file access controls');
+  }
+}
+
+async function verifyRestoredNotionProperties(owner, other, credentials) {
+  // This existing synthetic account intentionally matches the archived person's display name.
+  await appData('/api/user/update', json('POST', { name: 'Quill Pilot' }, other));
+  const outsider = await appData('/api/user/profile', json('GET', undefined, other));
+  assert.equal(outsider.name, 'Quill Pilot');
+
+  const generator = fileURLToPath(new URL('../../script/notion_restore/pilot_fixture.py', import.meta.url));
+  const dir = await mkdtemp(join(tmpdir(), 'wiki-properties-'));
+  let workspaceId;
+  try {
+    const archive = join(dir, 'prepared.zip');
+    execFileSync('python3', [generator, archive]);
+    workspaceId = await importWorkspace(owner, await readFile(archive), 'Wiki restored properties fixture');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+  const get = (path) => appData(path, json('GET', undefined, owner));
+  const api = `/api/workspace/${workspaceId}`;
+  const collab = async (id, type) =>
+    (await get(`/api/workspace/v1/${workspaceId}/collab/${id}/json?collab_type=${type}`)).collab;
+  const tables = await get(`${api}/database`);
+  const table = tables.find((item) => item.views.some((view) => view.name === 'Beacon Trials'));
+  assert.ok(table, 'The prepared database was not imported');
+  const restored = table.views.find((view) => view.name === 'Open Beacons');
+  assert.ok(restored, 'The restored linked grid is missing');
+
+  const { database } = await collab(table.id, 1);
+  const fields = Object.values(database.fields);
+  const observer = fields.find((f) => f.name === 'Observer');
+  const date = fields.find((f) => f.name === 'Visit date');
+  assert.equal(Number(observer.ty), 0, 'Archived people should retain display attribution in a text field');
+  assert.equal(Number(date.ty), 2, 'The visit date should be a native Wiki date');
+  const rowPath = `${api}/database/${table.id}/row`;
+  const rows = await get(rowPath);
+  const ids = new URLSearchParams({ ids: rows.map((row) => row.id).join(',') });
+  const details = await get(`${rowPath}/detail?${ids}`);
+  const rowIds = Object.fromEntries(details.map((row) => [row.cells.Name, row.id]));
+  assert.deepEqual(Object.keys(rowIds).sort(), ['Copper Beacon', 'Ivory Beacon', 'Silver Beacon']);
+  assert.equal(rows.length, 3);
+  const copper = (await collab(rowIds['Copper Beacon'], 4)).data.cells;
+  assert.equal(copper[observer.id].data, 'Quill Pilot');
+  assert.deepEqual(JSON.parse(copper[observer.id].notion_people).users, [
+    { label: 'Quill Pilot', notion_user_id: 'b0000000000000000000000000000031' },
+  ]);
+  assert.equal(copper[date.id].data, '1932955200');
+  assert.equal(copper[date.id].notion_start_day, '2031-04-03');
+  assert.equal(copper[date.id].include_time, false);
+  assert.equal(String(copper[date.id].notion_source_start), copper[date.id].data);
+
+  const members = await get(`${api}/member`);
+  assert.deepEqual(members.map((member) => member.role), ['Owner']);
+  assert.equal(members[0].email, credentials.email);
+  const invitations = await appData('/api/workspace/invite', json('GET', undefined, other));
+  assert.ok(!invitations.some((invitation) => invitation.workspace_id === workspaceId));
+  await expectDenied(`${api}/page-view/${restored.view_id}`, json('GET', undefined, other),
+    'The archived display name granted access to a matching account', { concealed: true });
+  console.log('Native date, source person attribution, and matching-account access checks passed');
+
+  if (process.env.WIKI_BROWSER_SMOKE === '1') {
+    const address = await resolveWikiPath(owner, workspaceId, restored.view_id);
+    await recordBrowserCheck(verifyRestoredViewInBrowser({
+      origin, workspaceId, credentials, viewId: restored.view_id,
+      canonicalPath: readablePagePath(address),
+      expectedRowIds: [rowIds['Ivory Beacon'], rowIds['Copper Beacon']],
+    }), 'The restored Open Beacons grid displays exactly Ivory then Copper; Silver is filtered out');
+  }
 }
 
 async function verifyModernNotionImport(owner, other, credentials) {
@@ -216,6 +338,9 @@ async function verifyModernNotionImport(owner, other, credentials) {
     const documentId = rowDocumentId(row.id);
     const rowPage = await get(`/api/workspace/${id}/page-view/${documentId}`);
     assert.equal(rowPage.view.view_id, documentId);
+    if (code === 'Second') {
+      assert.equal(rowPage.view.parent_view_id, view.view_id, 'The row that owns Follow-ups lost its Reviews parent');
+    }
     assert.ok(rowPage.data.encoded_collab.length > 0, `The ${code} row page has no readable document`);
     const content = await doc(documentId);
     assert.ok(content.includes(`Body of the ${code.toLowerCase()} record.`), 'The imported row opened the wrong page');
@@ -258,6 +383,7 @@ async function verifyModernNotionImport(owner, other, credentials) {
   assert.ok(checklist?.has_doc, 'The nested Checklist row has no native page');
   const childPage = await get(`/api/workspace/${id}/page-view/${childGrid.view_id}`);
   assert.equal(childPage.view.view_id, childGrid.view_id);
+  assert.equal(childPage.view.parent_view_id, rowDocumentId(second.id), 'The nested Grid was moved out of its row page');
   assert.equal(childPage.view.layout, 1);
   assert.ok(childPage.data.encoded_collab.length > 0, 'The nested Grid has no readable collab');
   assert.deepEqual(Object.keys(childPage.data.row_data), [childRow.id]);
@@ -475,7 +601,10 @@ await expectDenied(wikiPathEndpoint, json('POST', {
 await expectDenied(wikiPathEndpoint, json('POST', {
   workspace: ownerToDos.workspace_slug, page: ownerToDos.page_slug,
 }, other), 'The same workspace title allowed access to a different member’s Wiki address', { concealed: true });
+await verifyRestoredNotionProperties(owner, other, ownerCredentials);
 await verifyModernNotionImport(owner, other, ownerCredentials);
+await verifyRowImageImport(owner, other, false);
+await verifyRowImageImport(owner, other, true);
 const projectId = await importWorkspace(owner, 'project&task.zip', 'Wiki project fixture');
 const projectFolder = await folder(owner, projectId);
 const projectPage = projectFolder.children.find((space) => space.name === 'Imported Space')
