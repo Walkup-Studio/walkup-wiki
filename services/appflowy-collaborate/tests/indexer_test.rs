@@ -13,7 +13,7 @@ fn document_plain_text() {
   let collab = Collab::new_with_options(CollabOrigin::Server, options).unwrap();
   let document = Document::create_with_data(collab, doc).unwrap();
   let text = document.to_plain_text().join("");
-  let expected = "Welcome to AppFlowy$Download for macOS, Windows, and Linux link$$$quick start Ask AI powered by advanced AI models: chat, search, write, and much more ✨---❤\u{fe0f}Love AppFlowy and open source? Follow our latest product updates:Twitter: @appflowyReddit: r/appflowyGithub";
+  let expected = "Welcome to Walkup WikiUse this workspace to write team notes, organize reference material, and track shared work.$$$$";
   assert_eq!(&text, expected);
 }
 

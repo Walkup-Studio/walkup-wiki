@@ -46,6 +46,8 @@ jobs:
         run: cargo test --locked --lib -p workspace-template
       - name: Check archived realtime frames and persisted collaboration records
         run: cargo test --locked -p collab-rt-entity -p database-entity --lib --test serde_test
+      - name: Verify the Wiki starter workspace
+        run: cargo test --locked --lib -p workspace-template
       - name: Check PostgreSQL timestamps, imports and time zones
         run: cargo test --locked -p database --test timestamp_compat
 
@@ -96,6 +98,7 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-private-databases.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-logout.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-dependencies.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-branding.patch"
           echo "APPFLOWY_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials

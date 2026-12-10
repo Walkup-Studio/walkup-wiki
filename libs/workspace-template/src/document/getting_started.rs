@@ -23,9 +23,9 @@ use crate::{gen_view_id, TemplateData, TemplateObjectId, WorkspaceTemplate};
 // Template Folder Structure:
 // |-- General (space)
 //     |-- Getting started (document)
-//          |-- Desktop guide (document)
-//          |-- Mobile guide (document)
-//          |-- Web guide (document)
+//          |-- Editing pages (document)
+//          |-- Using the wiki on a phone (document)
+//          |-- Finding and organizing pages (document)
 //     |-- To-dos (board)
 //          |-- Grid (view of the same database)
 // |-- Shared (space)
@@ -115,7 +115,7 @@ impl GettingStartedTemplate {
           // desktop guide view
           let desktop_guide_view_uuid = desktop_guide_view_uuid.clone();
           child_view_builder
-            .with_name("Desktop guide")
+            .with_name("Editing pages")
             .with_icon("📎")
             .with_view_id(desktop_guide_view_uuid)
             .build()
@@ -129,7 +129,7 @@ impl GettingStartedTemplate {
           // mobile guide view
           let mobile_guide_view_uuid = mobile_guide_view_uuid.clone();
           child_view_builder
-            .with_name("Mobile guide")
+            .with_name("Using the wiki on a phone")
             .with_view_id(mobile_guide_view_uuid)
             .build()
         }
@@ -142,7 +142,7 @@ impl GettingStartedTemplate {
           // web guide view
           let web_guide_view_uuid = web_guide_view_uuid.clone();
           child_view_builder
-            .with_name("Web guide")
+            .with_name("Finding and organizing pages")
             .with_view_id(web_guide_view_uuid)
             .build()
         }
@@ -196,6 +196,7 @@ impl WorkspaceTemplate for GettingStartedTemplate {
 
     // Create general space with 2 built-in views: Getting started, To-dos
     //    The Getting started view is a document view, and the To-dos view is a board view
+    //    The Getting started view contains three guide pages.
     //    Folder IDs for the To-dos views must match the database and workspace catalog.
     workspace_view_builder
       .with_view_builder(|view_builder| async {
