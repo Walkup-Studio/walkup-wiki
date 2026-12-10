@@ -114,6 +114,7 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-final-copy.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-studio-templates.patch"
           node deploy/wiki/prepare-studio-picker.mjs "$web_source"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-page-navigation.patch"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
