@@ -1,0 +1,1132 @@
+From a2e46a0b4be1bad56ad158ae107f5e4292aaa526 Mon Sep 17 00:00:00 2001
+From: Walkup Studio <44300246+walkupstudio@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 23:15:31 +0000
+Subject: [PATCH] Walkup design: databases
+
+Restyle AppFlowy Web's databases in the Walkup look:
+
+- Single-select fields are called Status and show a small square in the
+  option's tone next to a plain label: in cells, grouped grid and list
+  headers, the group visibility menu and board column heads.
+- Multi-select fields are called Tags and show outlined mono capital tags.
+- Options have five tones (Plain, Grey, Green, Rust, Black) picked from a
+  short list. They are stored as AppFlowy colours the server already knows,
+  so nothing changes on the server or for desktop users.
+- Board columns get a 2px rule in the status tone, a light lane behind the
+  cards, mono counts, and cards whose properties run in one wrapped row.
+- Numbers are right-aligned mono, dates are mono, and the name column is
+  medium weight.
+
+Two tests that checked AppFlowy's rounded, colour-filled tags now check for
+the Walkup tone instead.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01D5rR7raYpq4xuFN3YDxUah
+---
+ src/@types/translations/en.json               |  11 +-
+ .../fields/select-option/index.ts             |   1 +
+ .../fields/select-option/utils.ts             |  22 +-
+ .../fields/select-option/walkup-tone.ts       |  86 ++++++
+ src/components/_shared/tag/Tag.tsx            |  42 ++-
+ .../components/board/card/CardPrimitive.tsx   |   2 +-
+ .../components/board/column/CardList.tsx      |  17 +-
+ .../board/column/ColumnHeaderPrimitive.tsx    |   3 +-
+ .../board/column/useRenderColumn.tsx          |  14 +-
+ .../components/cell/date/DateTimeCell.tsx     |   2 +
+ .../components/cell/number/NumberCell.tsx     |   4 +-
+ .../cell/select-option/SelectOptionCell.tsx   |   5 +-
+ .../cell/select-option/TagsInput.tsx          |  32 +--
+ .../grid/grid-group/GridGroupHeader.tsx       |   7 +-
+ .../__tests__/GridGroupHeader.test.tsx        |   8 +-
+ .../components/property/select/OptionMenu.tsx | 179 +++----------
+ .../components/settings/GridSettingGroup.tsx  |  15 +-
+ .../__tests__/GridSettingGroup.test.tsx       |   3 +-
+ src/components/database/list/ListGroup.tsx    |  20 +-
+ src/styles/walkup/database.css                | 251 ++++++++++++++++++
+ src/styles/walkup/index.css                   |   1 +
+ 21 files changed, 491 insertions(+), 234 deletions(-)
+ create mode 100644 src/application/database-yjs/fields/select-option/walkup-tone.ts
+ create mode 100644 src/styles/walkup/database.css
+
+diff --git a/src/@types/translations/en.json b/src/@types/translations/en.json
+index 3cd805a..050e733 100644
+--- a/src/@types/translations/en.json
++++ b/src/@types/translations/en.json
+@@ -2073,8 +2073,8 @@
+       "createdByFieldName": "Created by",
+       "lastEditedByFieldName": "Last edited by",
+       "numberFieldName": "Numbers",
+-      "singleSelectFieldName": "Select",
+-      "multiSelectFieldName": "Multiselect",
++      "singleSelectFieldName": "Status",
++      "multiSelectFieldName": "Tags",
+       "urlFieldName": "URL",
+       "checklistFieldName": "Checklist",
+       "relationFieldName": "Relation",
+@@ -5690,5 +5690,12 @@
+   },
+   "walkupShell": {
+     "openDesktopApp": "Open in the desktop app"
++  },
++  "walkupDatabase": {
++    "tonePlain": "Plain",
++    "toneGrey": "Grey",
++    "toneGreen": "Green",
++    "toneRust": "Rust",
++    "toneBlack": "Black"
+   }
+ }
+diff --git a/src/application/database-yjs/fields/select-option/index.ts b/src/application/database-yjs/fields/select-option/index.ts
+index 0991177..544f12a 100644
+--- a/src/application/database-yjs/fields/select-option/index.ts
++++ b/src/application/database-yjs/fields/select-option/index.ts
+@@ -1,3 +1,4 @@
+ export * from './select_option.type';
+ export * from './parse';
+ export * from './utils';
++export * from './walkup-tone';
+diff --git a/src/application/database-yjs/fields/select-option/utils.ts b/src/application/database-yjs/fields/select-option/utils.ts
+index 03ccc56..fe3adf9 100644
+--- a/src/application/database-yjs/fields/select-option/utils.ts
++++ b/src/application/database-yjs/fields/select-option/utils.ts
+@@ -5,6 +5,7 @@ import { FieldType } from '@/application/database-yjs/database.type';
+ import { YDatabaseCell, YjsDatabaseKey } from '@/application/types';
+ 
+ import { SelectOption, SelectOptionColor } from './select_option.type';
++import { nextWalkupToneColor } from './walkup-tone';
+ 
+ export function createSelectOptionCell (fieldId: string, type: FieldType, data: string) {
+   const cell = new Y.Map() as YDatabaseCell;
+@@ -23,23 +24,6 @@ export function generateOptionId () {
+ }
+ 
+ export function getColorByOption (options: SelectOption[]): SelectOptionColor {
+-  const colorFrequency = Array(10).fill(0);
+-
+-  for (const option of options) {
+-    const colorIndex = Object.values(SelectOptionColor).indexOf(option.color);
+-
+-    if (colorIndex < 10) {
+-      colorFrequency[colorIndex]++;
+-    }
+-  }
+-
+-  let minIndex = 0;
+-
+-  for (let i = 1; i < colorFrequency.length; i++) {
+-    if (colorFrequency[i] < colorFrequency[minIndex]) {
+-      minIndex = i;
+-    }
+-  }
+-
+-  return Object.values(SelectOptionColor)?.[minIndex];
++  // Walkup: new options take the least-used of the five Walkup tones.
++  return nextWalkupToneColor(options.map((option) => option.color));
+ }
+diff --git a/src/application/database-yjs/fields/select-option/walkup-tone.ts b/src/application/database-yjs/fields/select-option/walkup-tone.ts
+new file mode 100644
+index 0000000..6126346
+--- /dev/null
++++ b/src/application/database-yjs/fields/select-option/walkup-tone.ts
+@@ -0,0 +1,86 @@
++import { SelectOptionColor } from './select_option.type';
++
++/**
++ * Walkup: select options use the five tones of the studio apps instead of
++ * AppFlowy's twenty colours. Options still store AppFlowy colour names, so the
++ * desktop app keeps reading them, and each name maps to a tone here.
++ */
++export type WalkupTone = 'plain' | 'grey' | 'green' | 'rust' | 'black';
++
++/**
++ * The tones in picker order, each with the colour it is stored as. They are
++ * all among the first nine colours, the only ones the server's collab code
++ * knows; Purple is that code's default, so options made elsewhere stay plain.
++ */
++export const WALKUP_TONES: readonly { tone: WalkupTone; color: SelectOptionColor }[] = [
++  { tone: 'plain', color: SelectOptionColor.OptionColor1 },
++  { tone: 'grey', color: SelectOptionColor.OptionColor8 },
++  { tone: 'green', color: SelectOptionColor.OptionColor7 },
++  { tone: 'rust', color: SelectOptionColor.OptionColor4 },
++  { tone: 'black', color: SelectOptionColor.OptionColor9 },
++];
++
++// Each colour goes to the nearest tone. Colours 11 to 20 are the darker
++// ("emphasized") versions of 1 to 10.
++const TONE_BY_COLOR: Record<SelectOptionColor, WalkupTone> = {
++  [SelectOptionColor.OptionColor1]: 'plain',
++  [SelectOptionColor.OptionColor2]: 'rust',
++  [SelectOptionColor.OptionColor3]: 'rust',
++  [SelectOptionColor.OptionColor4]: 'rust',
++  [SelectOptionColor.OptionColor5]: 'rust',
++  [SelectOptionColor.OptionColor6]: 'green',
++  [SelectOptionColor.OptionColor7]: 'green',
++  [SelectOptionColor.OptionColor8]: 'grey',
++  [SelectOptionColor.OptionColor9]: 'black',
++  [SelectOptionColor.OptionColor10]: 'grey',
++  [SelectOptionColor.OptionColor11]: 'black',
++  [SelectOptionColor.OptionColor12]: 'rust',
++  [SelectOptionColor.OptionColor13]: 'rust',
++  [SelectOptionColor.OptionColor14]: 'rust',
++  [SelectOptionColor.OptionColor15]: 'rust',
++  [SelectOptionColor.OptionColor16]: 'green',
++  [SelectOptionColor.OptionColor17]: 'green',
++  [SelectOptionColor.OptionColor18]: 'grey',
++  [SelectOptionColor.OptionColor19]: 'black',
++  [SelectOptionColor.OptionColor20]: 'black',
++};
++
++export function walkupTone(color?: string | null): WalkupTone {
++  return TONE_BY_COLOR[color as SelectOptionColor] ?? 'plain';
++}
++
++const TAG_FILL_TOKEN = /^--tag-fill-(\d{2})-(light|thick)$/;
++
++/**
++ * The tone behind a tag fill token such as `--tag-fill-04-light`, the form the
++ * option colour maps hand to tags. No token means a plain tag; a token that is
++ * not a tag fill gives undefined, and the caller keeps its own colours.
++ */
++export function walkupToneFromTagToken(token?: string): WalkupTone | undefined {
++  if (!token) return 'plain';
++  const match = TAG_FILL_TOKEN.exec(token);
++
++  if (!match) return undefined;
++  const index = Number(match[1]) - 1 + (match[2] === 'thick' ? 10 : 0);
++
++  return walkupTone(Object.values(SelectOptionColor)[index]);
++}
++
++/** The colour for a new option: the least-used tone, in picker order. */
++export function nextWalkupToneColor(colors: readonly (string | null | undefined)[]): SelectOptionColor {
++  const used = new Map<WalkupTone, number>();
++
++  for (const color of colors) {
++    const tone = walkupTone(color);
++
++    used.set(tone, (used.get(tone) ?? 0) + 1);
++  }
++
++  let next = WALKUP_TONES[0];
++
++  for (const entry of WALKUP_TONES) {
++    if ((used.get(entry.tone) ?? 0) < (used.get(next.tone) ?? 0)) next = entry;
++  }
++
++  return next.color;
++}
+diff --git a/src/components/_shared/tag/Tag.tsx b/src/components/_shared/tag/Tag.tsx
+index 85f4628..322e2bf 100644
+--- a/src/components/_shared/tag/Tag.tsx
++++ b/src/components/_shared/tag/Tag.tsx
+@@ -1,5 +1,6 @@
+-import { FC, useMemo } from 'react';
++import { FC } from 'react';
+ 
++import { walkupToneFromTagToken } from '@/application/database-yjs/fields/select-option/walkup-tone';
+ import { ReactComponent as CircleIcon } from '@/assets/icons/circle.svg';
+ import { cn } from '@/lib/utils';
+ 
+@@ -8,24 +9,39 @@ export interface TagProps {
+   textColor?: string;
+   label?: string;
+   badge?: string;
++  /**
++   * Walkup: `status` draws a small square and a plain label, for single-select
++   * (Status) values; `tag` is the mono capital tag used for everything else.
++   */
++  variant?: 'tag' | 'status';
+ }
+ 
+-export const Tag: FC<TagProps> = ({ bgColor, textColor, label, badge }) => {
+-  const className = useMemo(() => {
+-    return cn(
+-      'text-[0.75rem] leading-[1.5] truncate',
+-      'min-w-[22px] w-fit flex items-center gap-0.5 py-[1px] px-2 max-w-full justify-center, rounded-[6px]',
+-      badge && 'px-2 gap-1'
++export const Tag: FC<TagProps> = ({ bgColor, textColor, label, badge, variant = 'tag' }) => {
++  // Option colours arrive as tag fill tokens and become one of the five Walkup
++  // tones; any other colour is drawn as given.
++  const tone = walkupToneFromTagToken(bgColor);
++
++  if (variant === 'status') {
++    return (
++      <div data-slot='status' className={cn('wk-status', `wk-tone-${tone ?? 'plain'}`)}>
++        <span aria-hidden='true' className='wk-status-mark' />
++        <span className='wk-status-label'>{label}</span>
++      </div>
+     );
+-  }, [badge]);
++  }
+ 
+   return (
+     <div
+-      style={{
+-        backgroundColor: bgColor ? `var(${bgColor})` : undefined,
+-        color: `var(${textColor || '--text-primary'})`,
+-      }}
+-      className={className}
++      data-slot='tag'
++      style={
++        tone
++          ? undefined
++          : {
++              backgroundColor: bgColor ? `var(${bgColor})` : undefined,
++              color: `var(${textColor || '--text-primary'})`,
++            }
++      }
++      className={cn('wk-tag', tone && `wk-tone-${tone}`, badge && 'gap-1')}
+     >
+       {badge && (
+         <CircleIcon
+diff --git a/src/components/database/components/board/card/CardPrimitive.tsx b/src/components/database/components/board/card/CardPrimitive.tsx
+index a059001..6820934 100644
+--- a/src/components/database/components/board/card/CardPrimitive.tsx
++++ b/src/components/database/components/board/card/CardPrimitive.tsx
+@@ -184,7 +184,7 @@ const CardBody = forwardRef<HTMLDivElement, CardProps & { fields: CardFieldInfo[
+         )}
+       >
+         {cover && <div className={'h-[100px] w-full bg-cover bg-center'}>{renderCoverImage(cover)}</div>}
+-        <div className={'flex flex-col gap-2 truncate px-3 py-2'}>
++        <div className={'wk-card-body flex flex-col gap-2 truncate px-3 py-2'}>
+           {showFields.map((field, index) => {
+             return (
+               <CardField
+diff --git a/src/components/database/components/board/column/CardList.tsx b/src/components/database/components/board/column/CardList.tsx
+index 4e98476..fb4efbe 100644
+--- a/src/components/database/components/board/column/CardList.tsx
++++ b/src/components/database/components/board/column/CardList.tsx
+@@ -1,5 +1,5 @@
+ import { useVirtualizer, VirtualItem, Virtualizer } from '@tanstack/react-virtual';
+-import { createContext, memo, useCallback, useContext, useMemo, useRef } from 'react';
++import { createContext, CSSProperties, memo, useCallback, useContext, useMemo, useRef } from 'react';
+ 
+ import { PADDING_END } from '@/application/database-yjs';
+ import { useBoardActions, useBoardSelection } from '@/components/database/board/BoardProvider';
+@@ -161,11 +161,16 @@ function CardList({
+       style={onScreen ? CARD_LIST_STYLE : OFFSCREEN_CARD_LIST_STYLE}
+     >
+       <div
+-        style={{
+-          height: virtualizer.getTotalSize(),
+-          width: '100%',
+-          position: 'relative',
+-        }}
++        // Walkup: the lane behind a column's cards stops above the end padding.
++        className='wk-board-lane'
++        style={
++          {
++            height: virtualizer.getTotalSize(),
++            width: '100%',
++            position: 'relative',
++            '--wk-lane-end': `${PADDING_END}px`,
++          } as CSSProperties
++        }
+       >
+         {awaitingMeasurement && (
+           <div
+diff --git a/src/components/database/components/board/column/ColumnHeaderPrimitive.tsx b/src/components/database/components/board/column/ColumnHeaderPrimitive.tsx
+index 98074df..372c198 100644
+--- a/src/components/database/components/board/column/ColumnHeaderPrimitive.tsx
++++ b/src/components/database/components/board/column/ColumnHeaderPrimitive.tsx
+@@ -33,7 +33,7 @@ function ColumnHeaderPrimitive(
+   } & React.HTMLAttributes<HTMLDivElement>,
+   ref: React.Ref<HTMLDivElement>
+ ) {
+-  const { header, tint, renameEnabled, deleteEnabled, hideEnabled } = useRenderColumn(id, fieldId);
++  const { header, tint, tone, renameEnabled, deleteEnabled, hideEnabled } = useRenderColumn(id, fieldId);
+   const { t } = useTranslation();
+   const readOnly = useReadOnly();
+   const { pendingColumnId } = useBoardSelection();
+@@ -42,6 +42,7 @@ function ColumnHeaderPrimitive(
+   return (
+     <div
+       ref={ref}
++      data-wk-tone={tone}
+       className={cn(
+         'column-header relative flex h-[26px] w-[240px] select-none items-center justify-start gap-2 overflow-hidden whitespace-nowrap text-sm font-medium leading-[16px]',
+         className
+diff --git a/src/components/database/components/board/column/useRenderColumn.tsx b/src/components/database/components/board/column/useRenderColumn.tsx
+index 141c0bd..45c9eeb 100644
+--- a/src/components/database/components/board/column/useRenderColumn.tsx
++++ b/src/components/database/components/board/column/useRenderColumn.tsx
+@@ -2,7 +2,7 @@ import { Tooltip } from '@mui/material';
+ import { useMemo } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+-import { FieldType, parseSelectOptionTypeOptions, useFieldSelector } from '@/application/database-yjs';
++import { FieldType, parseSelectOptionTypeOptions, useFieldSelector, walkupTone } from '@/application/database-yjs';
+ import { type BoardColumnTint, resolveBoardColumnTint } from '@/application/database-yjs/board-column-color';
+ import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
+ import { YjsDatabaseKey } from '@/application/types';
+@@ -37,6 +37,15 @@ export function useRenderColumn(id: string, fieldId: string) {
+   const fieldName = field?.get(YjsDatabaseKey.name) || '';
+   const { t } = useTranslation();
+   const tint = useBoardColumnTint(id, fieldId);
++  // Walkup: an option column's tone colours the rule under its header.
++  const tone = useMemo(() => {
++    void clock;
++    if (!field || tint) return undefined;
++    if (fieldType !== FieldType.SingleSelect && fieldType !== FieldType.MultiSelect) return undefined;
++    const option = parseSelectOptionTypeOptions(field)?.options.find((item) => item?.id === id);
++
++    return walkupTone(option?.color);
++  }, [clock, field, fieldType, id, tint]);
+   const header = useMemo(() => {
+     if (!field) return null;
+     if (fieldType === FieldType.Checkbox)
+@@ -66,6 +75,8 @@ export function useRenderColumn(id: string, fieldId: string) {
+           <span>
+             <Tag
+               label={label}
++              // Walkup: a Status (single-select) column is headed by its square and name.
++              variant={fieldType === FieldType.SingleSelect && !tint ? 'status' : 'tag'}
+               // `Tag` takes CSS variable names: a tinted column's tag uses the block border and text colours.
+               textColor={
+                 tint
+@@ -106,6 +117,7 @@ export function useRenderColumn(id: string, fieldId: string) {
+   return {
+     header,
+     tint,
++    tone,
+     renameEnabled,
+     deleteEnabled,
+     hideEnabled,
+diff --git a/src/components/database/components/cell/date/DateTimeCell.tsx b/src/components/database/components/cell/date/DateTimeCell.tsx
+index aad2b91..6d811d2 100644
+--- a/src/components/database/components/cell/date/DateTimeCell.tsx
++++ b/src/components/database/components/cell/date/DateTimeCell.tsx
+@@ -77,6 +77,8 @@ export function DateTimeCell({
+       className={cn(
+         'flex gap-1',
+         !cell?.data && 'text-text-tertiary',
++        // Walkup: dates are mono.
++        cell?.data && 'wk-cell-date',
+         readOnly ? 'cursor-text' : 'cursor-pointer',
+         wrap ? 'flex-wrap whitespace-pre-wrap break-words' : 'flex-nowrap'
+       )}
+diff --git a/src/components/database/components/cell/number/NumberCell.tsx b/src/components/database/components/cell/number/NumberCell.tsx
+index 915c769..a0754aa 100644
+--- a/src/components/database/components/cell/number/NumberCell.tsx
++++ b/src/components/database/components/cell/number/NumberCell.tsx
+@@ -47,7 +47,9 @@ export function NumberCell({
+         'w-full select-text',
+         readOnly ? 'cursor-text' : 'cursor-pointer',
+         undefinedValue && placeholder ? 'text-text-tertiary' : '',
+-        wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-nowrap'
++        wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-nowrap',
++        // Walkup: numbers are mono and line up on the right.
++        !undefinedValue && !editing && 'wk-cell-number'
+       )}
+     >
+       {undefinedValue ? (
+diff --git a/src/components/database/components/cell/select-option/SelectOptionCell.tsx b/src/components/database/components/cell/select-option/SelectOptionCell.tsx
+index 1ee5060..b666a03 100644
+--- a/src/components/database/components/cell/select-option/SelectOptionCell.tsx
++++ b/src/components/database/components/cell/select-option/SelectOptionCell.tsx
+@@ -27,6 +27,8 @@ export function SelectOptionCell({
+ 
+     return options.slice(0, 1);
+   }, [cell]);
++  // Walkup: a single-select value is a status (square and label); several values are tags.
++  const isStatus = cell?.fieldType === FieldType.SingleSelect;
+   const { field, clock } = useFieldSelector(fieldId);
+   const typeOption = useMemo(() => {
+     if (!field) return null;
+@@ -46,11 +48,12 @@ export function SelectOptionCell({
+               bgColor={SelectOptionColorMap[option.color]}
+               textColor={SelectOptionFgColorMap[option.color]}
+               label={option.name}
++              variant={isStatus ? 'status' : 'tag'}
+             />
+           </div>
+         );
+       }),
+-    [typeOption]
++    [typeOption, isStatus]
+   );
+ 
+   const isEmpty = !typeOption || !selectOptionIds?.length;
+diff --git a/src/components/database/components/cell/select-option/TagsInput.tsx b/src/components/database/components/cell/select-option/TagsInput.tsx
+index 6ad67c0..b9c5ea7 100644
+--- a/src/components/database/components/cell/select-option/TagsInput.tsx
++++ b/src/components/database/components/cell/select-option/TagsInput.tsx
+@@ -2,32 +2,14 @@ import { cva, type VariantProps } from 'class-variance-authority';
+ import { forwardRef, useState, useRef, useEffect, KeyboardEvent } from 'react';
+ import * as React from 'react';
+ 
+-import { SelectOptionColor } from '@/application/database-yjs';
++import { SelectOptionColor, walkupTone } from '@/application/database-yjs';
+ import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
+ import { cn } from '@/lib/utils';
+ 
+-const tagColorClasses = {
+-  [SelectOptionColor.OptionColor1]: 'bg-tag-fill-01-light text-tag-text-01-light',
+-  [SelectOptionColor.OptionColor2]: 'bg-tag-fill-02-light text-tag-text-02-light',
+-  [SelectOptionColor.OptionColor3]: 'bg-tag-fill-03-light text-tag-text-03-light',
+-  [SelectOptionColor.OptionColor4]: 'bg-tag-fill-04-light text-tag-text-04-light',
+-  [SelectOptionColor.OptionColor5]: 'bg-tag-fill-05-light text-tag-text-05-light',
+-  [SelectOptionColor.OptionColor6]: 'bg-tag-fill-06-light text-tag-text-06-light',
+-  [SelectOptionColor.OptionColor7]: 'bg-tag-fill-07-light text-tag-text-07-light',
+-  [SelectOptionColor.OptionColor8]: 'bg-tag-fill-08-light text-tag-text-08-light',
+-  [SelectOptionColor.OptionColor9]: 'bg-tag-fill-09-light text-tag-text-09-light',
+-  [SelectOptionColor.OptionColor10]: 'bg-tag-fill-10-light text-tag-text-10-light',
+-  [SelectOptionColor.OptionColor11]: 'bg-tag-fill-01-thick text-tag-text-01-thick',
+-  [SelectOptionColor.OptionColor12]: 'bg-tag-fill-02-thick text-tag-text-02-thick',
+-  [SelectOptionColor.OptionColor13]: 'bg-tag-fill-03-thick text-tag-text-03-thick',
+-  [SelectOptionColor.OptionColor14]: 'bg-tag-fill-04-thick text-tag-text-04-thick',
+-  [SelectOptionColor.OptionColor15]: 'bg-tag-fill-05-thick text-tag-text-05-thick',
+-  [SelectOptionColor.OptionColor16]: 'bg-tag-fill-06-thick text-tag-text-06-thick',
+-  [SelectOptionColor.OptionColor17]: 'bg-tag-fill-07-thick text-tag-text-07-thick',
+-  [SelectOptionColor.OptionColor18]: 'bg-tag-fill-08-thick text-tag-text-08-thick',
+-  [SelectOptionColor.OptionColor19]: 'bg-tag-fill-09-thick text-tag-text-09-thick',
+-  [SelectOptionColor.OptionColor20]: 'bg-tag-fill-10-thick text-tag-text-10-thick',
+-};
++// Walkup: the options picked in the editor use the same tone tags as cells.
++const tagColorClasses = Object.fromEntries(
++  Object.values(SelectOptionColor).map((color) => [color, `wk-tag wk-tone-${walkupTone(color)}`])
++) as Record<SelectOptionColor, string>;
+ 
+ export interface Tag {
+   id: string;
+@@ -103,8 +85,8 @@ interface TagComponentProps {
+ 
+ const TagComponent = ({ tag, onRemove }: TagComponentProps) => {
+   return (
+-    <div className={cn(tagStyles({ color: tag.color || SelectOptionColor.OptionColor9 }))}>
+-      <span className={'flex-1 truncate text-[0.75rem] leading-[1.5]'}>{tag.text}</span>
++    <div className={cn(tagStyles({ color: tag.color || SelectOptionColor.OptionColor1 }))}>
++      <span className={'flex-1 truncate'}>{tag.text}</span>
+       <button
+         type='button'
+         tabIndex={-1}
+diff --git a/src/components/database/components/grid/grid-group/GridGroupHeader.tsx b/src/components/database/components/grid/grid-group/GridGroupHeader.tsx
+index 12f1cb0..b357779 100644
+--- a/src/components/database/components/grid/grid-group/GridGroupHeader.tsx
++++ b/src/components/database/components/grid/grid-group/GridGroupHeader.tsx
+@@ -80,7 +80,12 @@ function GridGroupHeader({ data }: { data: RenderRow }) {
+           data-testid='grid-group-option-tag'
+           data-text-color-token={optionTextToken}
+         >
+-          <Tag bgColor={optionBackgroundToken} label={data.groupOption.name} textColor={optionTextToken} />
++          <Tag
++            bgColor={optionBackgroundToken}
++            label={data.groupOption.name}
++            textColor={optionTextToken}
++            variant={data.groupFieldType === FieldType.SingleSelect ? 'status' : 'tag'}
++          />
+         </div>
+       ) : isCheckbox ? (
+         /* Desktop GroupHeader: an 18px RowSelectionCheckbox, HSpace(spacing.xs), then the field name. */
+diff --git a/src/components/database/components/grid/grid-group/__tests__/GridGroupHeader.test.tsx b/src/components/database/components/grid/grid-group/__tests__/GridGroupHeader.test.tsx
+index 0622b5f..5729380 100644
+--- a/src/components/database/components/grid/grid-group/__tests__/GridGroupHeader.test.tsx
++++ b/src/components/database/components/grid/grid-group/__tests__/GridGroupHeader.test.tsx
+@@ -234,9 +234,11 @@ describe('GridGroupHeader desktop color parity', () => {
+     const backgroundToken = SelectOptionColorMap[SelectOptionColor.OptionColor4];
+     const textToken = SelectOptionFgColorMap[SelectOptionColor.OptionColor4];
+ 
+-    expect(getTagRoot('To do')).toBeTruthy();
+-    expect(markup).toContain(`background-color:var(${backgroundToken})`);
+-    expect(markup).toContain(`color:var(${textToken})`);
++    // Walkup: a Status group shows a square mark in the option's tone, not a filled tag.
++    expect(getTagRoot('To do').className).toContain('wk-status');
++    expect(markup).toContain('wk-tone-rust');
++    expect(markup).toContain(`data-background-color-token="${backgroundToken}"`);
++    expect(markup).toContain(`data-text-color-token="${textToken}"`);
+     expect(readCssVariable(lightThemeCss, backgroundToken)).toBeDefined();
+     expect(readCssVariable(lightThemeCss, textToken)).toBeDefined();
+   });
+diff --git a/src/components/database/components/property/select/OptionMenu.tsx b/src/components/database/components/property/select/OptionMenu.tsx
+index ff630ad..52ec512 100644
+--- a/src/components/database/components/property/select/OptionMenu.tsx
++++ b/src/components/database/components/property/select/OptionMenu.tsx
+@@ -1,23 +1,21 @@
+-import { useEffect, useMemo, useRef, useState } from 'react';
++import { useEffect, useRef, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+-import { SelectOption, SelectOptionColor, useDatabaseContext } from '@/application/database-yjs';
++import { SelectOption, WALKUP_TONES, walkupTone } from '@/application/database-yjs';
+ import { useDeleteSelectOption, useUpdateSelectOption } from '@/application/database-yjs/dispatch';
+ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
+-import { ColorTile } from '@/components/_shared/color-picker';
+-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
+-import { SelectOptionColorMap } from '@/components/database/components/cell/cell.const';
+ import {
+   DropdownMenu,
+   DropdownMenuContent,
+   DropdownMenuGroup,
+   DropdownMenuItem,
++  DropdownMenuItemTick,
+   DropdownMenuLabel,
+   DropdownMenuSeparator,
+   DropdownMenuTrigger,
+ } from '@/components/ui/dropdown-menu';
+ import { Input } from '@/components/ui/input';
+-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
++import { cn } from '@/lib/utils';
+ 
+ function OptionMenu({
+   open,
+@@ -30,125 +28,20 @@ function OptionMenu({
+   option: SelectOption;
+   fieldId: string;
+ }) {
+-  const { getSubscriptions } = useDatabaseContext();
+   const { t } = useTranslation();
+ 
+   const onDelete = useDeleteSelectOption(fieldId);
+   const onUpdate = useUpdateSelectOption(fieldId);
+ 
+-  const { isPro } = useSubscriptionPlan(getSubscriptions);
+-
+-  const colors = useMemo(() => {
+-    const baseColors = [
+-      {
+-        label: t('colors.mauve'),
+-        value: SelectOptionColor.OptionColor1,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor1],
+-      },
+-      {
+-        label: t('colors.lilac'),
+-        value: SelectOptionColor.OptionColor2,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor2],
+-      },
+-      {
+-        label: t('colors.camellia'),
+-        value: SelectOptionColor.OptionColor3,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor3],
+-      },
+-      {
+-        label: t('colors.papaya'),
+-        value: SelectOptionColor.OptionColor4,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor4],
+-      },
+-      {
+-        label: t('colors.mango'),
+-        value: SelectOptionColor.OptionColor5,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor5],
+-      },
+-      {
+-        label: t('colors.olive'),
+-        value: SelectOptionColor.OptionColor6,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor6],
+-      },
+-      {
+-        label: t('colors.grass'),
+-        value: SelectOptionColor.OptionColor7,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor7],
+-      },
+-      {
+-        label: t('colors.jade'),
+-        value: SelectOptionColor.OptionColor8,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor8],
+-      },
+-      {
+-        label: t('colors.azure'),
+-        value: SelectOptionColor.OptionColor9,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor9],
+-      },
+-      {
+-        label: t('colors.iron'),
+-        value: SelectOptionColor.OptionColor10,
+-        color: SelectOptionColorMap[SelectOptionColor.OptionColor10],
+-      },
+-    ];
+-
+-    if (isPro) {
+-      baseColors.push(
+-        {
+-          label: t('colors.mauveEmphasized'),
+-          value: SelectOptionColor.OptionColor11,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor11],
+-        },
+-        {
+-          label: t('colors.lavenderEmphasized'),
+-          value: SelectOptionColor.OptionColor12,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor12],
+-        },
+-        {
+-          label: t('colors.camelliaEmphasized'),
+-          value: SelectOptionColor.OptionColor13,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor13],
+-        },
+-        {
+-          label: t('colors.papayaEmphasized'),
+-          value: SelectOptionColor.OptionColor14,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor14],
+-        },
+-        {
+-          label: t('colors.mangoEmphasized'),
+-          value: SelectOptionColor.OptionColor15,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor15],
+-        },
+-        {
+-          label: t('colors.oliveEmphasized'),
+-          value: SelectOptionColor.OptionColor16,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor16],
+-        },
+-        {
+-          label: t('colors.grassEmphasized'),
+-          value: SelectOptionColor.OptionColor17,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor17],
+-        },
+-        {
+-          label: t('colors.jadeEmphasized'),
+-          value: SelectOptionColor.OptionColor18,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor18],
+-        },
+-        {
+-          label: t('colors.azureEmphasized'),
+-          value: SelectOptionColor.OptionColor19,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor19],
+-        },
+-        {
+-          label: t('colors.ironEmphasized'),
+-          value: SelectOptionColor.OptionColor20,
+-          color: SelectOptionColorMap[SelectOptionColor.OptionColor20],
+-        }
+-      );
+-    }
+-
+-    return baseColors;
+-  }, [isPro, t]);
++  // Walkup: the five tones of the studio apps, in place of AppFlowy's colours.
++  const activeTone = walkupTone(option.color);
++  const toneLabels = {
++    plain: t('walkupDatabase.tonePlain'),
++    grey: t('walkupDatabase.toneGrey'),
++    green: t('walkupDatabase.toneGreen'),
++    rust: t('walkupDatabase.toneRust'),
++    black: t('walkupDatabase.toneBlack'),
++  };
+ 
+   const [value, setValue] = useState<string>(option.name);
+   const [editing, setEditing] = useState(false);
+@@ -221,30 +114,28 @@ function OptionMenu({
+ 
+         <DropdownMenuGroup>
+           <DropdownMenuLabel className='mx-1.5'>{t('grid.selectOption.colorPanelTitle')}</DropdownMenuLabel>
+-          <div className='mx-3.5 grid grid-cols-5 gap-2 pb-1.5'>
+-            {colors.map((color) => (
+-              <Tooltip key={color.value}>
+-                <TooltipContent>{color.label}</TooltipContent>
+-                <TooltipTrigger asChild>
+-                  <ColorTile
+-                    value={`var(${SelectOptionColorMap[color.value]})`}
+-                    active={color.value === option.color}
+-                    onClick={(e) => {
+-                      if (color.value === option.color) {
+-                        e.preventDefault();
+-                        return;
+-                      }
+-
+-                      onUpdate(option.id, {
+-                        ...option,
+-                        color: color.value,
+-                      });
+-                    }}
+-                  />
+-                </TooltipTrigger>
+-              </Tooltip>
+-            ))}
+-          </div>
++          {WALKUP_TONES.map(({ tone, color }) => (
++            <DropdownMenuItem
++              key={tone}
++              data-testid={`select-option-tone-${tone}`}
++              role='menuitemradio'
++              aria-checked={tone === activeTone}
++              className='mx-1.5'
++              onSelect={(e) => {
++                e.preventDefault();
++                if (tone === activeTone) return;
++
++                onUpdate(option.id, {
++                  ...option,
++                  color,
++                });
++              }}
++            >
++              <span aria-hidden='true' className={cn('wk-tone-swatch', `wk-tone-${tone}`)} />
++              {toneLabels[tone]}
++              {tone === activeTone && <DropdownMenuItemTick />}
++            </DropdownMenuItem>
++          ))}
+         </DropdownMenuGroup>
+ 
+         <DropdownMenuSeparator className='my-2' />
+diff --git a/src/components/database/components/settings/GridSettingGroup.tsx b/src/components/database/components/settings/GridSettingGroup.tsx
+index ea77757..b9e2299 100644
+--- a/src/components/database/components/settings/GridSettingGroup.tsx
++++ b/src/components/database/components/settings/GridSettingGroup.tsx
+@@ -145,9 +145,11 @@ function keepSubmenuOpenOnPointerLeave(contentRef: RefObject<HTMLDivElement | nu
+ }
+ 
+ function GridGroupVisibilityLabel({
++  fieldType,
+   group,
+   testIdPrefix,
+ }: {
++  fieldType?: FieldType;
+   group: DatabaseSettingGroupVisibilityGroup;
+   testIdPrefix: string;
+ }) {
+@@ -163,16 +165,24 @@ function GridGroupVisibilityLabel({
+       data-testid={`${testIdPrefix}-group-visibility-option-tag-${group.id}`}
+       data-text-color-token={textToken}
+     >
+-      <Tag bgColor={backgroundToken} label={group.option.name} textColor={textToken} />
++      <Tag
++        bgColor={backgroundToken}
++        label={group.option.name}
++        textColor={textToken}
++        variant={fieldType === FieldType.SingleSelect ? 'status' : 'tag'}
++      />
+     </div>
+   );
+ }
+ 
+ export function GridGroupVisibilityList({
++  fieldType,
+   groups,
+   setVisibility,
+   testIdPrefix = 'grid',
+ }: {
++  /** Walkup: a Status (single-select) field shows its groups as status marks. */
++  fieldType?: FieldType;
+   groups: DatabaseSettingGroupVisibilityGroup[];
+   setVisibility: (groupId: string, visible: boolean) => void;
+   testIdPrefix?: string;
+@@ -253,7 +263,7 @@ export function GridGroupVisibilityList({
+           }}
+           role='menuitemcheckbox'
+         >
+-          <GridGroupVisibilityLabel group={group} testIdPrefix={testIdPrefix} />
++          <GridGroupVisibilityLabel fieldType={fieldType} group={group} testIdPrefix={testIdPrefix} />
+           {/* Desktop _GroupVisibilityRow: show_s in icon-secondary while visible, hide_m in icon-tertiary while hidden. */}
+           {group.visible ? (
+             <ShowIcon
+@@ -500,6 +510,7 @@ export function DatabaseSettingGroup({
+ 
+               <DropdownMenuLabel>{t('board.groups', 'Groups')}</DropdownMenuLabel>
+               <GridGroupVisibilityList
++                fieldType={grouping.fieldType}
+                 groups={grouping.groups}
+                 key={grouping.fieldId}
+                 setVisibility={setVisibility}
+diff --git a/src/components/database/components/settings/__tests__/GridSettingGroup.test.tsx b/src/components/database/components/settings/__tests__/GridSettingGroup.test.tsx
+index 26ce1d0..2fba8ea 100644
+--- a/src/components/database/components/settings/__tests__/GridSettingGroup.test.tsx
++++ b/src/components/database/components/settings/__tests__/GridSettingGroup.test.tsx
+@@ -662,7 +662,8 @@ describe('GridGroupVisibilityList', () => {
+     expect(item.getAttribute('aria-checked')).toBe('true');
+     expect(tag.getAttribute('data-background-color-token')).toBe(SelectOptionColorMap[SelectOptionColor.OptionColor4]);
+     expect(tag.getAttribute('data-text-color-token')).toBe(SelectOptionFgColorMap[SelectOptionColor.OptionColor4]);
+-    expect(screen.getByText('To do').parentElement?.className).toContain('rounded-[6px]');
++    // Walkup: option tags are square, outlined tags in the option's tone.
++    expect(screen.getByText('To do').parentElement?.className).toContain('wk-tone-rust');
+   });
+ 
+   it('refreshes a mounted select-option tag when its Yjs color changes', async () => {
+diff --git a/src/components/database/list/ListGroup.tsx b/src/components/database/list/ListGroup.tsx
+index 6777aa0..1e39774 100644
+--- a/src/components/database/list/ListGroup.tsx
++++ b/src/components/database/list/ListGroup.tsx
+@@ -132,19 +132,13 @@ export function ListGroupHeader({
+           data-testid='list-group-option-tag'
+           data-text-color-token={optionTextToken}
+         >
+-          {isGallery ? (
+-            <span
+-              className='block max-w-[360px] truncate rounded-[6px] px-2 py-px text-sm font-medium leading-5'
+-              style={{
+-                backgroundColor: optionBackgroundToken ? `var(${optionBackgroundToken})` : undefined,
+-                color: `var(${optionTextToken || '--text-primary'})`,
+-              }}
+-            >
+-              {group.option.name}
+-            </span>
+-          ) : (
+-            <Tag bgColor={optionBackgroundToken} label={group.option.name} textColor={optionTextToken} />
+-          )}
++          {/* Walkup: gallery and list group headers use the same status mark or tag as the cells. */}
++          <Tag
++            bgColor={optionBackgroundToken}
++            label={group.option.name}
++            textColor={optionTextToken}
++            variant={fieldType === FieldType.SingleSelect ? 'status' : 'tag'}
++          />
+         </div>
+       ) : isCheckbox ? (
+         <div className='flex min-w-0 items-center gap-1'>
+diff --git a/src/styles/walkup/database.css b/src/styles/walkup/database.css
+new file mode 100644
+index 0000000..f84c029
+--- /dev/null
++++ b/src/styles/walkup/database.css
+@@ -0,0 +1,251 @@
++/*
++ * Walkup Studio theme for AppFlowy Web: databases.
++ *
++ * Select options use five tones (plain, grey, green, rust, black). Status
++ * (single-select) values are a small square and a plain label; everything
++ * else is a mono capital tag.
++ */
++
++:root,
++html[data-dark-mode='false']:root {
++  --wk-tone-grey-fill: #ebebeb;
++  --wk-tone-grey-edge: #d6d6d6;
++  --wk-tone-grey-text: var(--wk-ink);
++  --wk-tone-green-fill: #dfeae3;
++  --wk-tone-green-edge: #b8cfc2;
++  --wk-tone-green-text: #315c49;
++  --wk-tone-rust-fill: #f5e3da;
++  --wk-tone-rust-edge: #e3c3b3;
++  --wk-tone-rust-text: #a8431f;
++}
++
++html[data-dark-mode='true']:root {
++  --wk-tone-grey-fill: #2d2d31;
++  --wk-tone-grey-edge: #3a3a3e;
++  --wk-tone-grey-text: var(--wk-ink);
++  --wk-tone-green-fill: #22362c;
++  --wk-tone-green-edge: #2f4a3c;
++  --wk-tone-green-text: #8cc5a6;
++  --wk-tone-rust-fill: #40291f;
++  --wk-tone-rust-edge: #5a3a2b;
++  --wk-tone-rust-text: #e8825f;
++}
++
++/* ---------------------------------------------------------------- tags */
++
++#body .wk-tag {
++  display: inline-flex;
++  align-items: center;
++  gap: 2px;
++  min-width: 22px;
++  max-width: 100%;
++  width: fit-content;
++  height: 20px;
++  padding: 0 6px;
++  border: 1px solid var(--wk-line2);
++  border-radius: 0;
++  background: transparent;
++  color: var(--wk-ink2);
++  font: 500 10px/1 var(--wk-mono);
++  letter-spacing: 0.06em;
++  text-transform: uppercase;
++  white-space: nowrap;
++}
++
++#body .wk-tag.wk-tone-grey {
++  background: var(--wk-tone-grey-fill);
++  border-color: var(--wk-tone-grey-fill);
++  color: var(--wk-tone-grey-text);
++}
++
++#body .wk-tag.wk-tone-green {
++  background: var(--wk-tone-green-fill);
++  border-color: var(--wk-tone-green-fill);
++  color: var(--wk-tone-green-text);
++}
++
++#body .wk-tag.wk-tone-rust {
++  background: var(--wk-tone-rust-fill);
++  border-color: var(--wk-tone-rust-fill);
++  color: var(--wk-tone-rust-text);
++}
++
++#body .wk-tag.wk-tone-black {
++  background: var(--wk-ink);
++  border-color: var(--wk-ink);
++  color: var(--wk-paper);
++}
++
++/* ---------------------------------------------------------------- status */
++
++#body .wk-status {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  min-width: 0;
++  max-width: 100%;
++  color: var(--wk-ink);
++  white-space: nowrap;
++}
++
++#body .wk-status-label {
++  min-width: 0;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++
++#body .wk-status-mark {
++  width: 8px;
++  height: 8px;
++  flex: none;
++  box-shadow: inset 0 0 0 1px var(--wk-muted);
++}
++
++#body .wk-tone-grey > .wk-status-mark {
++  background: var(--wk-muted);
++  box-shadow: none;
++}
++
++#body .wk-tone-green > .wk-status-mark {
++  background: var(--wk-ok);
++  box-shadow: none;
++}
++
++#body .wk-tone-rust > .wk-status-mark {
++  background: var(--wk-sig);
++  box-shadow: none;
++}
++
++#body .wk-tone-black > .wk-status-mark {
++  background: var(--wk-ink);
++  box-shadow: none;
++}
++
++/* ---------------------------------------------------------------- colour picker */
++
++#body .wk-tone-swatch {
++  width: 14px;
++  height: 14px;
++  flex: none;
++  border: 1px solid var(--wk-line2);
++  background: var(--wk-paper);
++}
++
++#body .wk-tone-swatch.wk-tone-grey {
++  background: var(--wk-tone-grey-fill);
++  border-color: var(--wk-tone-grey-edge);
++}
++
++#body .wk-tone-swatch.wk-tone-green {
++  background: var(--wk-tone-green-fill);
++  border-color: var(--wk-tone-green-edge);
++}
++
++#body .wk-tone-swatch.wk-tone-rust {
++  background: var(--wk-tone-rust-fill);
++  border-color: var(--wk-tone-rust-edge);
++}
++
++#body .wk-tone-swatch.wk-tone-black {
++  background: var(--wk-ink);
++  border-color: var(--wk-ink);
++}
++
++/* ---------------------------------------------------------------- cells */
++
++#body .wk-cell-number {
++  font: 12px/20px var(--wk-mono);
++  text-align: right;
++}
++
++#body .wk-cell-date {
++  align-items: center;
++  font: 12px/20px var(--wk-mono);
++  color: var(--wk-ink2);
++}
++
++#body [data-testid^='grid-row-'] .primary-cell {
++  font-weight: 500;
++}
++
++/* ---------------------------------------------------------------- board */
++
++/* An option column's header sits on a 2px rule in its tone. */
++#body .column-header[data-wk-tone] {
++  --wk-column-rule: var(--wk-line2);
++  height: 34px;
++  box-shadow: inset 0 -2px 0 var(--wk-column-rule);
++}
++
++#body .column-header[data-wk-tone='grey'] {
++  --wk-column-rule: var(--wk-muted);
++}
++
++#body .column-header[data-wk-tone='green'] {
++  --wk-column-rule: var(--wk-ok);
++}
++
++#body .column-header[data-wk-tone='rust'] {
++  --wk-column-rule: var(--wk-sig);
++}
++
++#body .column-header[data-wk-tone='black'] {
++  --wk-column-rule: var(--wk-ink);
++}
++
++/* Board: a column's cards sit on a light lane, flush under the toned rule. */
++#body .wk-board-lane {
++  width: calc(100% - 16px) !important;
++  margin: 0 8px;
++  background: linear-gradient(var(--wk-side), var(--wk-side)) top / 100% calc(100% - var(--wk-lane-end, 0px)) no-repeat;
++}
++
++#body .board-card {
++  border: 1px solid var(--wk-line);
++  background: var(--wk-paper);
++  box-shadow: none;
++}
++
++#body .board-card:hover {
++  border-color: var(--wk-ink);
++  background: var(--wk-paper);
++}
++
++/* Card properties run in one wrapped row under the title, small and muted. */
++#body .wk-card-body {
++  flex-direction: row;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px 10px;
++  padding: 12px;
++}
++
++#body .wk-card-body > * {
++  flex: 0 1 auto;
++  width: auto;
++  min-width: 0;
++  max-width: 100%;
++  color: var(--wk-muted);
++  font-size: 12px;
++}
++
++#body .wk-card-body > .primary-cell {
++  flex: 1 1 100%;
++  color: var(--wk-ink);
++  font-size: 14px;
++  font-weight: 500;
++}
++
++#body .wk-card-body > .primary-cell .text-cell {
++  font-size: inherit;
++}
++
++#body .wk-card-body > .wk-cell-date {
++  color: var(--wk-ink2);
++}
++
++/* Column counts and sums are small mono figures. */
++#body [data-testid='board-column-aggregate'] {
++  font: 400 11px/1 var(--wk-mono);
++  color: var(--wk-faint);
++}
+diff --git a/src/styles/walkup/index.css b/src/styles/walkup/index.css
+index 4408e0d..f03cb34 100644
+--- a/src/styles/walkup/index.css
++++ b/src/styles/walkup/index.css
+@@ -4,3 +4,4 @@
+ @import "./editor.css";
+ @import "./page-header.css";
+ @import "./sidebar.css";
++@import "./database.css";
+-- 
+2.43.0
+
