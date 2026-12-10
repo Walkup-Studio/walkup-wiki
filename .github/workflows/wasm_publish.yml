@@ -41,7 +41,7 @@ jobs:
             AppFlowy-Cloud
 
       - name: Install wasm-pack
-        run: cargo install wasm-pack
+        run: cargo install wasm-pack --locked --version 0.13.1
 
       - name: Build with wasm-pack
         run: wasm-pack build --release

@@ -1,0 +1,144 @@
+<aside class="peek" aria-labelledby="peek-name">
+  <div class="pkh">
+    <button class="ib" type="button" data-close-peek aria-label="Close">
+      <svg class="i" aria-hidden="true"><use href="#i-x" /></svg>
+    </button>
+  </div>
+
+  <div class="pkb">
+    <span class="av a56 {{ person.tone }}" aria-hidden="true">{{ person.initials }}</span>
+    <h2 class="pkn" id="peek-name" tabindex="-1">{{ person.name }}</h2>
+    <div class="em" style="margin-top: 6px">{{ person.email }}</div>
+
+    <dl class="pkl">
+      <div class="pkr">
+        <dt>Role</dt>
+        <dd class="pkd">
+          <span>{% if person.is_admin %}Admin{% else %}Member{% endif %}</span>
+          {% if !is_me %}
+          <form
+            hx-put="{{ path_prefix }}/web-api/admin/user/{{ person.id }}/role"
+            hx-swap="none"
+            {% if person.is_admin %}
+            hx-confirm="Take admin away from {{ person.name }}? They keep their wiki account. It takes effect the next time they sign in."
+            data-done="{{ person.name }} is no longer an admin."
+            {% else %}
+            hx-confirm="Make {{ person.name }} an admin? Admins can add and remove people for the whole wiki. It takes effect the next time they sign in."
+            data-done="{{ person.name }} is now an admin."
+            {% endif %}
+            data-reload
+          >
+            <input type="hidden" name="admin" value="{{ !person.is_admin }}" />
+            <button class="lnk" type="submit">
+              {% if person.is_admin %}Remove admin…{% else %}Make admin…{% endif %}
+            </button>
+          </form>
+          {% endif %}
+        </dd>
+      </div>
+      <div class="pkr">
+        <dt>Signs in with</dt>
+        <dd>{{ person.method }}</dd>
+      </div>
+      <div class="pkr">
+        <dt>Email</dt>
+        <dd>
+          {% if person.email_confirmed %}
+          <span class="st"><span class="sq on" aria-hidden="true"></span>Confirmed</span>
+          {% else %}
+          <span class="st"><span class="sq" aria-hidden="true"></span>Not confirmed</span>
+          {% endif %}
+        </dd>
+      </div>
+      <div class="pkr">
+        <dt>Joined</dt>
+        <dd class="mono">{{ person.joined }}</dd>
+      </div>
+      <div class="pkr">
+        <dt>Last active</dt>
+        <dd class="mono">{{ person.last_active_at }}</dd>
+      </div>
+    </dl>
+
+    {% if sign_in.email %}
+    <div class="pks">
+      <div class="eb">Password</div>
+      <form
+        class="form"
+        hx-put="{{ path_prefix }}/web-api/admin/user/{{ person.id }}"
+        hx-swap="none"
+        data-done="Password set."
+        data-reset
+      >
+        <div class="fl">
+          <label class="vh" for="peek-password">New password for {{ person.name }}</label>
+          <input
+            class="input"
+            type="password"
+            id="peek-password"
+            name="password"
+            placeholder="New password"
+            autocomplete="new-password"
+            required
+          />
+        </div>
+        <button class="btn q h36" type="submit">Set password</button>
+      </form>
+    </div>
+
+    <div class="pks">
+      <div class="eb">Sign-in link</div>
+      <p class="note" style="margin-top: 6px">
+        A one-time link that signs them in without a password.
+      </p>
+      <textarea
+        class="input"
+        id="peek-link"
+        style="margin-top: 12px"
+        readonly
+        aria-label="Sign-in link for {{ person.name }}"
+      ></textarea>
+      <div style="display: flex; gap: 8px; margin-top: 12px">
+        <button
+          class="btn q"
+          type="button"
+          hx-post="{{ path_prefix }}/web-api/admin/user/{{ person.email|urlencode }}/generate-link"
+          hx-target="#peek-link"
+        >
+          Make a link
+        </button>
+        <button class="btn q" type="button" data-copy="#peek-link">
+          <svg class="i s14" aria-hidden="true"><use href="#i-copy" /></svg>Copy
+        </button>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if !is_me %}
+    <p class="note">
+      Removing {{ person.name }} deletes their wiki account and takes them out of every workspace.
+      {% if sign_in.google && sign_in.signup_open %}
+      Signing in with Google again would give them a new, empty account. To stop that, remove them
+      from the Google directory too.
+      {% endif %}
+    </p>
+    {% endif %}
+  </div>
+
+  {% if !is_me %}
+  <div class="pkf">
+    <button
+      class="btn dg"
+      type="button"
+      hx-delete="{{ path_prefix }}/web-api/admin/user/{{ person.id }}"
+      hx-confirm="Remove {{ person.name }} from the wiki? This deletes their account and can't be undone."
+      hx-swap="none"
+      data-remove="#u-{{ person.id }}"
+      data-done="Removed {{ person.name }}."
+      data-close-peek-after
+    >
+      Remove from wiki…
+    </button>
+  </div>
+  {% endif %}
+</aside>

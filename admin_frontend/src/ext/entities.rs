@@ -8,12 +8,6 @@ pub struct JsonResponse<T> {
   pub data: T,
 }
 
-#[derive(Deserialize)]
-pub struct UserUsageLimit {
-  pub workspace_count: i64,
-}
-
-#[derive(Serialize)]
 pub struct WorkspaceUsageLimits {
   pub name: String,
   pub member_count: usize,
@@ -22,7 +16,6 @@ pub struct WorkspaceUsageLimits {
 }
 
 #[derive(Deserialize)]
-#[allow(dead_code)]
 pub struct WorkspaceMember {
   pub name: String,
   pub email: String,

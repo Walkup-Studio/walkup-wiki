@@ -1,0 +1,29 @@
+<section class="pks" aria-labelledby="sso-detail-title">
+  <div class="sech">
+    <h2 id="sso-detail-title">{{ entity_id }}</h2>
+    <button class="lnk" type="button" onclick="this.closest('section').remove()">Close</button>
+  </div>
+  <dl>
+    <div class="pkr"><dt>ID</dt><dd class="mono">{{ id }}</dd></div>
+    <div class="pkr">
+      <dt>Domains</dt>
+      <dd>{% if domains.is_empty() %}None{% else %}{{ domains }}{% endif %}</dd>
+    </div>
+    <div class="pkr"><dt>Added</dt><dd class="mono">{{ added }}</dd></div>
+    <div class="pkr"><dt>Updated</dt><dd class="mono">{{ updated }}</dd></div>
+    <div class="pkr">
+      <dt>Metadata URL</dt>
+      <dd class="kv">{% if metadata_url.is_empty() %}None{% else %}{{ metadata_url }}{% endif %}</dd>
+    </div>
+  </dl>
+  <div class="fl" style="margin-top: 16px">
+    <label class="flab" for="sso-mapping">Attribute mapping</label>
+    <textarea class="input" id="sso-mapping" rows="6" readonly>{{ mapping_json }}</textarea>
+  </div>
+  {% if !metadata_xml.is_empty() %}
+  <div class="fl" style="margin-top: 16px">
+    <label class="flab" for="sso-metadata">Metadata XML</label>
+    <textarea class="input" id="sso-metadata" rows="8" readonly>{{ metadata_xml }}</textarea>
+  </div>
+  {% endif %}
+</section>

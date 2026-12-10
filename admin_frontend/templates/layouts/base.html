@@ -1,60 +1,116 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Use the theme chosen in Account settings before the first paint.
+      try {
+        var theme = localStorage.getItem("wiki-theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.setAttribute("data-theme", theme);
+        }
+      } catch (e) {}
+    </script>
+    <link rel="icon" type="image/png" sizes="512x512" href="{{ path_prefix }}/assets/favicon.png" />
+    <link rel="apple-touch-icon" href="{{ path_prefix }}/assets/favicon.png" />
     <link href="{{ path_prefix }}/assets/base.css" rel="stylesheet" />
-    <link href="{{ path_prefix }}/assets/message.css" rel="stylesheet" />
-    <title>{% block title %}{{ title|escape }}{% endblock %}</title>
+    <title>{% block title %}Wiki{% endblock %} · Walkup Studio</title>
+    {% block head %}{% endblock %}
     <script
       src="https://unpkg.com/htmx.org@1.9.6"
       integrity="sha384-FhXw7b6AlE/jyjlZH5iHa/tTe9EpJ1Y55RjcgPbjeWMskSxZt1v9qkxLJWNJaGni"
       crossorigin="anonymous"
     ></script>
-    {% block head %}{% endblock %}
   </head>
   <body>
     <!-- prettier-ignore -->
+    {% include "components/icons.html" %}
+
+    {% block body %}{% endblock %}
+
+    <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+    <!-- Target for requests that only report back, hx-target="#none" -->
+    <div id="none" hidden></div>
+
+    <!-- prettier-ignore -->
     {% include "components/message.html" %}
 
-    <div id="content">{% block content %}{% endblock %}</div>
+    <script>
+      (function () {
+        // The button that sent a request, so it can be disabled while it runs.
+        function sender(elt) {
+          if (!elt) return null;
+          if (elt.tagName === "FORM") return elt.querySelector('button[type="submit"]');
+          return elt.closest("button");
+        }
 
-    <!-- place for htmx result that are not updating document -->
-    <!-- hx-target="#none" -->
-    <div id="none" style="display: none"></div>
+        document.body.addEventListener("htmx:beforeRequest", function (event) {
+          var button = sender(event.detail.elt);
+          if (button) {
+            button.disabled = true;
+            button.setAttribute("aria-busy", "true");
+          }
+        });
+
+        // A session that ran out sends every request to the sign-in page.
+        // Go there, coming back here afterwards, instead of drawing the
+        // sign-in page inside the settings.
+        document.body.addEventListener("htmx:beforeSwap", function (event) {
+          var url = event.detail.xhr.responseURL || "";
+          if (/\/web\/login(-v2)?(\?|$)/.test(url)) {
+            event.detail.shouldSwap = false;
+            var here = location.pathname + location.search + location.hash;
+            window.location.assign(url.split("?")[0] + "?redirect_to=" + encodeURIComponent(here));
+          }
+        });
+
+        document.body.addEventListener("htmx:afterRequest", function (event) {
+          var detail = event.detail;
+          var elt = detail.elt;
+          var button = sender(elt);
+          if (button) {
+            button.disabled = false;
+            button.removeAttribute("aria-busy");
+          }
+
+          if (detail.failed) {
+            var xhr = detail.xhr;
+            displayHttpFail(xhr.status, xhr.statusText, xhr.responseText);
+            return;
+          }
+          if (!detail.successful) return;
+
+          var done = elt.getAttribute("data-done");
+          if (done) {
+            displaySuccess(done);
+          } else if (detail.target && detail.target.id === "none") {
+            try {
+              displaySuccess(JSON.parse(detail.xhr.responseText).message);
+            } catch (e) {}
+          }
+          if (elt.tagName === "FORM" && elt.hasAttribute("data-reset")) {
+            elt.reset();
+          }
+          // Take away what the request removed, such as a row. Done here,
+          // not with hx-swap="delete", so a button inside the row still
+          // reports back.
+          var gone = elt.getAttribute("data-remove");
+          if (gone) {
+            var row = document.querySelector(gone);
+            if (row) row.remove();
+          }
+          document.body.dispatchEvent(
+            new CustomEvent("wiki:done", { detail: { elt: elt } }),
+          );
+        });
+
+        document.body.addEventListener("htmx:sendError", function () {
+          displayFail("The wiki didn't answer. Check your connection and try again.");
+        });
+      })();
+    </script>
+    {% block scripts %}{% endblock %}
   </body>
 </html>
-
-<script>
-  function findButton(event) {
-    let button = event.target.querySelector(".button");
-    if (button) {
-      return button;
-    } else {
-      return event.target.closest(".button");
-    }
-  }
-
-  document.body.addEventListener("htmx:beforeRequest", function (event) {
-    const closeButton = findButton(event);
-    if (closeButton) {
-      closeButton.classList.add("loading-button");
-      closeButton.disabled = true;
-    }
-  });
-
-  document.body.addEventListener("htmx:afterRequest", function (event) {
-    const closeButton = findButton(event);
-    if (closeButton) {
-      closeButton.classList.remove("loading-button");
-      closeButton.disabled = false;
-    }
-
-    const detail = event.detail;
-    if (detail.failed) {
-      const xhr = detail.xhr;
-      displayHttpFail(xhr.status, xhr.statusText, xhr.responseText);
-    } else if (detail.target.id === "none") {
-      displaySuccess(JSON.parse(detail.xhr.responseText).message);
-    }
-  });
-</script>

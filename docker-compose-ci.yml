@@ -19,7 +19,7 @@ services:
   # You can try to access http://localhost/minio/browser/appflowy in your browser
   minio:
     restart: on-failure
-    image: minio/minio
+    image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
     ports:
       - 9000:9000
       - 9001:9001
@@ -36,6 +36,8 @@ services:
   postgres:
     restart: on-failure
     image: pgvector/pgvector:pg15
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:${POSTGRES_PORT:-5432}"
     healthcheck:
       test: [ "CMD", "pg_isready", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}", "-p", "${POSTGRES_PORT:-5432}" ]
       interval: 5s

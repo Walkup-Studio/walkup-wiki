@@ -1,0 +1,85 @@
+<div class="pg">
+  <div class="eb">Settings</div>
+  <h1 class="ttl" tabindex="-1">Workspaces</h1>
+  <p class="pd">Workspaces you belong to and how much each one you own holds.</p>
+
+  <section class="sec" aria-labelledby="workspaces-list">
+    <div class="sech">
+      <h2 id="workspaces-list">Your workspaces</h2>
+      <span class="nt">{{ workspaces.len() }}</span>
+    </div>
+    {% if workspaces.is_empty() %}
+    <p class="empty">You're not in any workspaces yet.</p>
+    {% else %}
+    <div class="tw">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th scope="col">Workspace</th>
+            <th scope="col">Your role</th>
+            <th scope="col" class="r sm-hide">People</th>
+            <th scope="col" class="sm-hide">Owner</th>
+            <th scope="col"><span class="vh">Leave</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for workspace in workspaces %}
+          <tr id="w-{{ workspace.id }}">
+            <td>
+              <span class="cell">
+                <span class="wtile {{ workspace.tone }}" aria-hidden="true">{{ workspace.initial }}</span>
+                <span class="n">{{ workspace.name }}</span>
+              </span>
+            </td>
+            <td>{{ workspace.role }}</td>
+            <td class="r mono sm-hide">{{ workspace.members }}</td>
+            <td class="sm-hide">{{ workspace.owner }}</td>
+            <td class="r">
+              {% if !workspace.owned %}
+              <button
+                class="lnk"
+                type="button"
+                hx-post="{{ path_prefix }}/web-api/workspace/{{ workspace.id }}/leave"
+                hx-confirm="Leave {{ workspace.name }}? You'll need a new invitation to come back."
+                hx-swap="none"
+                data-remove="#w-{{ workspace.id }}"
+                data-done="You left {{ workspace.name }}."
+              >
+                Leave…
+              </button>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
+  {% for usage in usages %}
+  <section class="sec" aria-label="Usage of {{ usage.name }}">
+    <div class="sech">
+      <h2>Usage</h2>
+      <span class="nt">{{ usage.name }}</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi">
+        <div class="eb">Pages</div>
+        <div class="n">{{ usage.documents }}<small> {{ usage.documents_unit }}</small></div>
+        <div class="ds">The text of every page and database</div>
+      </div>
+      <div class="kpi">
+        <div class="eb">Files</div>
+        <div class="n">{{ usage.files }}<small> {{ usage.files_unit }}</small></div>
+        <div class="ds">Images and uploads, kept in MinIO</div>
+      </div>
+      <div class="kpi">
+        <div class="eb">People</div>
+        <div class="n">{{ usage.people }}</div>
+        <div class="ds">Members of this workspace</div>
+      </div>
+    </div>
+  </section>
+  {% endfor %}
+</div>

@@ -1,150 +1,133 @@
 use askama::Template;
-use database_entity::dto::{AFWorkspace, AFWorkspaceInvitation};
-use gotrue_entity::{dto::User, sso::SSOProvider};
 
-use crate::{askama_entities::WorkspaceWithMembers, ext::entities::WorkspaceUsageLimits};
+use crate::view::{Invitation, OwnedWorkspace, Person, SamlProvider, SignIn, Usage, Workspace};
 
 #[derive(Template)]
 #[template(path = "pages/redirect.html")]
-pub struct Redirect {
+pub struct Redirect<'a> {
+  pub path_prefix: &'a str,
   pub redirect_url: String,
 }
 
 #[derive(Template)]
 #[template(path = "pages/open_appflowy_or_download.html")]
-pub struct OpenAppFlowyOrDownload {}
+pub struct OpenAppFlowyOrDownload<'a> {
+  pub path_prefix: &'a str,
+}
 
 #[derive(Template)]
 #[template(path = "pages/login_callback.html")]
-pub struct LoginCallback {}
+pub struct LoginCallback<'a> {
+  pub path_prefix: &'a str,
+}
 
 #[derive(Template)]
 #[template(path = "pages/payment_success_redirect.html")]
 pub struct PaymentSuccessRedirect {}
 
-#[derive(Template)]
-#[template(path = "components/user_usage.html")]
-pub struct UserUsage {
-  pub workspace_count: usize,
-  pub workspace_limit: String,
+/// What the sign-in page offers.
+pub enum SignInState {
+  /// Sign in with Google.
+  Ready,
+  /// The last attempt came back with this error: choose another account.
+  Failed(String),
+  /// Google sign-in is turned off in GoTrue, so there's no way in.
+  GoogleOff,
+  /// GoTrue didn't answer.
+  Unavailable,
 }
 
-// ./../templates/components/workspace_usage.html
-#[derive(Template)]
-#[template(path = "components/workspace_usage.html")]
-pub struct WorkspaceUsageList {
-  pub workspace_usages: Vec<WorkspaceUsageLimits>,
+impl SignInState {
+  /// Whether to show "Switch Account" under the sign-in link.
+  pub fn offers_switch(&self) -> bool {
+    matches!(self, SignInState::Ready)
+  }
 }
 
-#[derive(Template)]
-#[template(path = "components/admin_sso_detail.html")]
-pub struct SsoDetail {
-  pub sso_provider: SSOProvider,
-  pub mapping_json: String,
-}
-
-#[derive(Template)]
-#[template(path = "components/admin_sso_create.html")]
-pub struct SsoCreate;
-
-#[derive(Template)]
-#[template(path = "components/admin_sso_list.html")]
-pub struct SsoList {
-  pub sso_providers: Vec<SSOProvider>,
-}
-
-#[derive(Template)]
-#[template(path = "components/change_password.html")]
-pub struct ChangePassword;
-
+/// The sign-in page: Google is the only way in.
 #[derive(Template)]
 #[template(path = "pages/login.html")]
 pub struct Login<'a> {
   pub path_prefix: &'a str,
-  pub oauth_providers: &'a [&'a str],
-  pub redirect_to: Option<&'a str>,
-  pub oauth_redirect_to: &'a str,
+  pub state: SignInState,
+  /// GoTrue's Google sign-in, coming back to the console.
+  pub sign_in_url: String,
+  /// The same, asking Google to show its account chooser first.
+  pub switch_url: String,
 }
 
+/// The settings shell: sidebar, top bar and the section it opens with.
 #[derive(Template)]
-#[template(path = "pages/login_v2.html")]
-pub struct LoginV2<'a> {
-  pub oauth_providers: &'a [&'a str],
-  pub redirect_to: Option<&'a str>,
-  pub oauth_redirect_to: &'a str,
+#[template(path = "pages/console.html")]
+pub struct Console<'a> {
   pub path_prefix: &'a str,
+  pub me: Person,
+  pub section: &'static str,
 }
 
 #[derive(Template)]
-#[template(path = "pages/home.html")]
-pub struct Home<'a> {
-  pub user: &'a User,
-  pub is_admin: bool,
+#[template(path = "components/account.html")]
+pub struct Account<'a> {
   pub path_prefix: &'a str,
+  pub me: Person,
+  pub can_change_password: bool,
 }
 
 #[derive(Template)]
-#[template(path = "components/create_user.html")]
-pub struct CreateUser;
+#[template(path = "components/workspaces.html")]
+pub struct Workspaces<'a> {
+  pub path_prefix: &'a str,
+  pub workspaces: Vec<Workspace>,
+  pub usages: Vec<Usage>,
+}
 
 #[derive(Template)]
 #[template(path = "components/invite.html")]
-pub struct Invite {
-  pub shared_workspaces: Vec<AFWorkspace>,
-  pub owned_workspaces: Vec<WorkspaceWithMembers>,
-  pub pending_workspace_invitations: Vec<AFWorkspaceInvitation>,
-}
-
-#[derive(Template)]
-#[template(path = "components/shared_workspaces.html")]
-pub struct SharedWorkspaces {
-  pub shared_workspaces: Vec<AFWorkspace>,
-}
-
-#[derive(Template)]
-#[template(path = "components/admin_navigate.html")]
-pub struct AdminNavigate;
-
-#[derive(Template)]
-#[template(path = "components/navigate.html")]
-pub struct Navigate;
-
-#[derive(Template)]
-#[template(path = "pages/admin_home.html")]
-pub struct AdminHome<'a> {
+pub struct Invite<'a> {
   pub path_prefix: &'a str,
-  pub user: &'a User,
+  pub owned: Vec<OwnedWorkspace>,
+  pub invitations: Vec<Invitation>,
 }
 
 #[derive(Template)]
-#[template(path = "components/admin_users.html")]
-pub struct AdminUsers<'a> {
-  pub users: &'a [gotrue_entity::dto::User],
+#[template(path = "components/people.html")]
+pub struct People<'a> {
+  pub path_prefix: &'a str,
+  pub people: Vec<Person>,
+  pub sign_in: SignIn,
 }
 
 #[derive(Template)]
-#[template(path = "components/user_details.html")]
-pub struct UserDetails<'a> {
-  pub user: &'a gotrue_entity::dto::User,
+#[template(path = "components/person.html")]
+pub struct PersonDetails<'a> {
+  pub path_prefix: &'a str,
+  pub person: Person,
+  pub sign_in: SignIn,
+  /// The person is the admin looking at them, who can't remove themselves.
+  pub is_me: bool,
 }
 
 #[derive(Template)]
-#[template(path = "components/admin_user_details.html")]
-pub struct AdminUserDetails<'a> {
-  pub user: &'a gotrue_entity::dto::User,
+#[template(path = "components/sign_in.html")]
+pub struct SignInMethods<'a> {
+  pub path_prefix: &'a str,
+  pub sign_in: SignIn,
+  pub saml_providers: Vec<SamlProvider>,
 }
 
-// Any filter defined in the module `filters` is accessible in your template.
-mod filters {
-  pub fn default<T: std::fmt::Display>(
-    input: &Option<T>,
-    default_val: &str,
-  ) -> ::askama::Result<String> {
-    Ok(
-      input
-        .as_ref()
-        .map(|i| i.to_string())
-        .unwrap_or_else(|| default_val.to_string()),
-    )
-  }
+#[derive(Template)]
+#[template(path = "components/sso_detail.html")]
+pub struct SsoDetail {
+  pub id: String,
+  pub entity_id: String,
+  pub domains: String,
+  pub added: String,
+  pub updated: String,
+  pub metadata_url: String,
+  pub metadata_xml: String,
+  pub mapping_json: String,
 }
+
+#[derive(Template)]
+#[template(path = "components/services.html")]
+pub struct Services;

@@ -32,6 +32,7 @@ concurrency:
 jobs:
   test:
     if: ${{ github.event_name != 'pull_request' || ! github.event.pull_request.draft }}
+    # Pinned: ubuntu-latest image 26.04 (20261207) has no Ubuntu apt sources, so apt cannot find protobuf-compiler.
     runs-on: ubuntu-24.04
 
     steps:
@@ -56,7 +57,7 @@ jobs:
       - name: Build ClientAPI
         working-directory: ./libs/client-api
         env:
-          # RocksDB 8 requires an explicit include for newer C++ compilers.
+          # RocksDB 8 uses fixed-width integer types without including <cstdint>; newer GCC rejects that.
           CXXFLAGS: "-include cstdint"
         run: cargo build --features "enable_brotli"
 
