@@ -14,7 +14,7 @@ async function eventually(read, message) {
   assert.fail(message);
 }
 
-export async function verifyStudioTemplatesInBrowser({ parentId, read, ...browser }) {
+export async function verifyStudioTemplatesInBrowser({ parentId, read, resolveViewPath, ...browser }) {
   const catalog = JSON.parse(await readFile(new URL('./studio-templates.json', import.meta.url), 'utf8'));
   assert.equal(catalog.length, 30);
   assert.equal(new Set(catalog.map((template) => template.id)).size, 30);
@@ -36,7 +36,6 @@ export async function verifyStudioTemplatesInBrowser({ parentId, read, ...browse
     const evaluate = (script, ...args) => session('POST', '/execute/sync', { script, args });
     const editor = (id) => `#editor-${id}[contenteditable="true"]`;
     const navigate = (url) => session('POST', '/url', { url: String(url) });
-    const viewUrl = (id) => new URL(`/app/${browser.workspaceId}/${id}`, browser.origin);
     const expectText = (selector, text) => eventually(
       () => evaluate('return document.querySelector(arguments[0])?.innerText.includes(arguments[1]);', selector, text),
       `Expected text inside ${selector}: ${text}`,
@@ -69,6 +68,7 @@ export async function verifyStudioTemplatesInBrowser({ parentId, read, ...browse
         assert.equal(view.parent_view_id, parentId);
         assert.equal(view.layout, template.layout === 'document' ? 0 : 1);
         results.add(view.view_id);
+        const canonicalUrl = new URL(await resolveViewPath(view.view_id), browser.origin);
 
         if (template.layout === 'document') {
           const selector = editor(view.view_id);
@@ -83,13 +83,12 @@ export async function verifyStudioTemplatesInBrowser({ parentId, read, ...browse
             const collab = `/api/workspace/v1/${browser.workspaceId}/collab/${view.view_id}/json?collab_type=0`;
             await eventually(async () => JSON.stringify((await read(collab)).collab).includes(note),
               'The document edit did not reach storage');
-            await navigate(viewUrl(view.view_id));
+            await navigate(canonicalUrl);
             await expectText(selector, note);
             edited.add('document');
           }
         } else {
-          const expectedPath = viewUrl(view.view_id).pathname;
-          await eventually(async () => new URL(await session('GET', '/url')).pathname === expectedPath,
+          await eventually(async () => new URL(await session('GET', '/url')).pathname === canonicalUrl.pathname,
             'The picker did not navigate to the created grid');
           const database = (await read(`${root}/database`))
             .find((db) => db.views.some((entry) => entry.view_id === view.view_id));
@@ -133,7 +132,7 @@ export async function verifyStudioTemplatesInBrowser({ parentId, read, ...browse
             await session('POST', `${title}/value`, { text: sample + '\uE004' });
             await eventually(async () => (await read(`${rowPath}/detail?ids=${row.id}`))[0]?.cells[primary.name] === sample,
               'The edited row did not reach storage');
-            await navigate(viewUrl(view.view_id));
+            await navigate(canonicalUrl);
             await expectText(rowSelector, sample);
             edited.add('grid');
           }

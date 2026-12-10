@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -24,7 +26,7 @@ function browserDriverPort(driver) {
   });
 }
 
-export async function withSignedInBrowser({ origin, workspaceId, viewId, credentials, beforeSignIn }, run) {
+export async function withSignedInBrowser({ origin, workspaceId, viewId, canonicalPath, credentials, beforeSignIn }, run) {
   assert.equal(origin.protocol, 'http:');
   assert.ok(['localhost', '127.0.0.1'].includes(origin.hostname));
   const driverPath = process.env.CHROMEWEBDRIVER
@@ -37,7 +39,7 @@ export async function withSignedInBrowser({ origin, workspaceId, viewId, credent
   let closeSession;
   try {
     const driverUrl = `http://127.0.0.1:${await browserDriverPort(driver)}`;
-    async function command(method, path, body) {
+    async function command(method, path, body, label) {
       const response = await fetch(new URL(path, driverUrl), {
         method,
         ...(body !== undefined && {
@@ -47,7 +49,9 @@ export async function withSignedInBrowser({ origin, workspaceId, viewId, credent
       });
       const { value } = await response.json();
       // Driver messages may include input or URLs from the browser session.
-      assert.ok(response.ok, `Browser command ${method} ${path.replace(/\/session\/[^/]+/, '/session/id')} failed (${response.status})`);
+      const operation = label || `command ${method} ${path.replace(/\/session\/[^/]+/, '/session/id')}`;
+      const reason = value?.error === 'no such element' ? ', no such element' : '';
+      assert.ok(response.ok, `Browser ${operation} failed (${response.status}${reason})`);
       return value;
     }
 
@@ -62,27 +66,28 @@ export async function withSignedInBrowser({ origin, workspaceId, viewId, credent
       },
     });
     assert.ok(sessionId, 'ChromeDriver did not return a session');
-    const session = (method, path, body) => command(method, `/session/${sessionId}${path}`, body);
+    const session = (method, path, body, label) => command(method, `/session/${sessionId}${path}`, body, label);
     closeSession = () => session('DELETE', '');
     await session('POST', '/timeouts', { implicit: 25_000, pageLoad: 25_000 });
 
-    async function find(selector) {
-      const element = await session('POST', '/element', { using: 'css selector', value: selector });
+    async function find(selector, using = 'css selector') {
+      const element = await session('POST', '/element', { using, value: selector }, `locating ${selector}`);
       assert.ok(element?.[elementKey], `The browser fixture is missing ${selector}`);
       return `/element/${element[elementKey]}`;
     }
 
-    const documentUrl = new URL(`/app/${workspaceId}/${viewId}`, origin);
+    const legacyDocumentUrl = new URL(`/app/${workspaceId}/${viewId}`, origin);
+    const documentUrl = new URL(canonicalPath, origin);
     await beforeSignIn?.({ session, find, origin });
     const login = new URL('/login', origin);
     login.search = new URLSearchParams({
-      action: 'enterPassword', email: credentials.email, redirectTo: documentUrl.href,
+      action: 'enterPassword', email: credentials.email, redirectTo: legacyDocumentUrl.href,
     });
     await session('POST', '/url', { url: login.href });
     const passwordInput = await find('input[type="password"]');
     await session('POST', `${passwordInput}/value`, { text: `${credentials.password}\uE007` });
 
-    await run({ session, find, documentUrl });
+    await run({ session, find, documentUrl, legacyDocumentUrl });
   } finally {
     try {
       await closeSession?.();
@@ -90,6 +95,14 @@ export async function withSignedInBrowser({ origin, workspaceId, viewId, credent
       driver.kill();
     }
   }
+}
+
+async function expectBrowserUrl(session, expectedUrl, message) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    if (await session('GET', '/url') === expectedUrl.href) return;
+    await wait(200);
+  }
+  assert.fail(message);
 }
 
 async function verifySignInBranding({ session, find, origin }) {
@@ -111,9 +124,12 @@ async function verifySignInBranding({ session, find, origin }) {
   }), false, 'Vendor branding remains on the sign-in screen or in its metadata');
 }
 
-export async function verifyWikiInBrowser({ documentName, ...browser }) {
-  await withSignedInBrowser({ ...browser, beforeSignIn: verifySignInBranding }, async ({ session, find, documentUrl }) => {
+export async function verifyWikiInBrowser({ documentName, parent, ...browser }) {
+  await withSignedInBrowser({ ...browser, beforeSignIn: verifySignInBranding }, async ({
+    session, find, documentUrl, legacyDocumentUrl,
+  }) => {
     const editorSelector = `#editor-${browser.viewId}[contenteditable="true"]`;
+    await expectBrowserUrl(session, documentUrl, 'The UUID bookmark did not become the readable document URL');
     await find(editorSelector);
     let title = await session('GET', '/title');
     for (let attempt = 0; attempt < 20 && !title.includes(documentName); attempt += 1) {
@@ -124,12 +140,38 @@ export async function verifyWikiInBrowser({ documentName, ...browser }) {
     assert.match(title, /Walkup Wiki/);
     assert.doesNotMatch(title, /appflowy/i);
 
+    const bookmarked = new URL(documentUrl);
+    bookmarked.searchParams.set('wiki-smoke', 'bookmark');
+    bookmarked.hash = 'wiki-smoke';
+    await session('POST', '/url', { url: bookmarked.href });
+    await expectBrowserUrl(session, bookmarked, 'Opening a readable bookmark changed its query or fragment');
+    await find(editorSelector);
+    await session('POST', '/refresh', {});
+    await expectBrowserUrl(session, bookmarked, 'Refreshing a readable bookmark changed its destination');
+    await find(editorSelector);
+
+    const parentCrumb = await findVisibleText(session, '.wiki-top-bar span', parent.name.trim(),
+      'The document’s parent breadcrumb was unavailable');
+    await session('POST', `${parentCrumb}/click`, {});
+    const parentUrl = new URL(parent.path, browser.origin);
+    const parentEditor = `#editor-${parent.viewId}[contenteditable="true"]`;
+    await expectBrowserUrl(session, parentUrl, 'The parent breadcrumb did not open its readable URL');
+    await find(parentEditor);
+    await session('POST', '/back', {});
+    await expectBrowserUrl(session, bookmarked, 'Back did not restore the readable bookmark');
+    await find(editorSelector);
+    await session('POST', '/forward', {});
+    await expectBrowserUrl(session, parentUrl, 'Forward did not restore the readable parent page');
+    await find(parentEditor);
+
     for (const action of ['change_plan', 'upgrade_ai_max']) {
-      const oldLink = new URL(documentUrl);
+      const oldLink = new URL(legacyDocumentUrl);
       oldLink.searchParams.set('action', action);
+      const expected = new URL(documentUrl);
+      expected.search = oldLink.search;
       await session('POST', '/url', { url: oldLink.href });
+      await expectBrowserUrl(session, expected, 'A legacy plan link did not resolve to its readable document URL');
       await find(editorSelector);
-      assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
 
       const workspaceMenu = await find('[data-testid="workspace-menu"]');
       await session('POST', `${workspaceMenu}/click`, {});
@@ -166,7 +208,9 @@ async function browserCanReadAttachment(session, asset) {
   });
 }
 
-async function verifyCallbackReturn({ session, find, documentUrl, browser, asset, savedText, previousGrant = null }) {
+async function verifyCallbackReturn({
+  session, find, documentUrl, destinationUrl, browser, asset, savedText, previousGrant = null,
+}) {
   if (!previousGrant) {
     assert.equal(await browserCanReadAttachment(session, asset), false, 'A prior attachment session survived sign-out');
   }
@@ -179,8 +223,14 @@ async function verifyCallbackReturn({ session, find, documentUrl, browser, asset
   assert.ok(grant.access_token && grant.refresh_token && grant.user?.id, 'Incomplete callback fixture');
 
   // A real OAuth click saves the local destination before leaving for the provider.
+  const destination = new URL(destinationUrl);
+  destination.searchParams.set('wiki-smoke', 'callback');
+  destination.hash = 'wiki-smoke';
+  const expected = new URL(documentUrl);
+  expected.search = destination.search;
+  expected.hash = destination.hash;
   await session('POST', '/execute/sync', {
-    script: 'localStorage.setItem("redirectTo", arguments[0]);', args: [documentUrl.href],
+    script: 'localStorage.setItem("redirectTo", arguments[0]);', args: [destination.href],
   });
   const callback = new URL('/auth/callback', browser.origin);
   callback.hash = new URLSearchParams({
@@ -188,6 +238,7 @@ async function verifyCallbackReturn({ session, find, documentUrl, browser, asset
     token_type: 'bearer', expires_in: String(grant.expires_in),
   }).toString();
   await session('POST', '/url', { url: callback.href });
+  await expectBrowserUrl(session, expected, 'The callback did not open the readable destination with its query and fragment');
   const editor = await find(`#editor-${browser.viewId}[contenteditable="true"]`);
   // Assertions never print the current URL or a token-bearing response.
   assert.ok(await session('POST', '/execute/sync', {
@@ -197,7 +248,7 @@ async function verifyCallbackReturn({ session, find, documentUrl, browser, asset
         token?.user?.id === userId && Boolean(token.access_token && token.refresh_token) &&
         token.refresh_token !== oldGrant && token.expires_at > Date.now() / 1000 &&
         performance.getEntriesByType('navigation')[0]?.type === 'navigate';`,
-    args: [documentUrl.href, grant.user.id, previousGrant],
+    args: [expected.href, grant.user.id, previousGrant],
   }), 'The callback did not return to the saved document with a refreshed session');
   let body = await session('GET', `${editor}/text`);
   for (let attempt = 0; attempt < 32 && !body.includes(savedText); attempt += 1) {
@@ -209,10 +260,10 @@ async function verifyCallbackReturn({ session, find, documentUrl, browser, asset
 }
 
 export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...browser }) {
-  await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
+  await withSignedInBrowser(browser, async ({ session, find, documentUrl, legacyDocumentUrl }) => {
     const { viewId } = browser;
+    await expectBrowserUrl(session, documentUrl, 'The named member’s UUID bookmark did not become a readable URL');
     const editor = await find(`#editor-${viewId}[contenteditable="true"]`);
-    assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
     let text = await session('GET', `${editor}/text`);
     for (let attempt = 0; attempt < 32 && !text.includes(savedText); attempt += 1) {
       await wait(250);
@@ -249,7 +300,9 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...
     });
     assert.equal(expired.status, 400, 'The signed-out browser could still refresh');
     assert.equal((await expired.json()).error, 'invalid_grant');
-    await verifyCallbackReturn({ session, find, documentUrl, browser, asset, savedText: browserText });
+    await verifyCallbackReturn({
+      session, find, documentUrl, destinationUrl: legacyDocumentUrl, browser, asset, savedText: browserText,
+    });
 
     const forcedLogin = new URL('/login', browser.origin);
     forcedLogin.search = new URLSearchParams({ force: 'true', redirectTo: documentUrl.href });
@@ -262,8 +315,183 @@ export async function verifyEditorInBrowser({ savedText, verifySaved, asset, ...
       args: [forcedLogin.href],
     });
     assert.ok(previousGrant, 'Forced sign-in did not keep the prior grant active on the login screen');
-    await verifyCallbackReturn({ session, find, documentUrl, browser, asset, savedText: browserText, previousGrant });
+    await verifyCallbackReturn({
+      session, find, documentUrl, destinationUrl: documentUrl, browser, asset, savedText: browserText, previousGrant,
+    });
   });
+}
+
+async function hover(session, element, { fromViewportCorner = false } = {}) {
+  const actions = [];
+  if (fromViewportCorner) {
+    actions.push({ type: 'pointerMove', origin: 'viewport', duration: 0, x: 1, y: 1 });
+  }
+  actions.push({
+    type: 'pointerMove', duration: 150, x: 0, y: 0, origin: { [elementKey]: element.split('/').pop() },
+  });
+  await session('POST', '/actions', {
+    actions: [{
+      type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
+      actions,
+    }],
+  });
+}
+
+async function followBrowserLink(session, element, expected, message) {
+  const initial = new Set(await session('GET', '/window/handles'));
+  await session('POST', `${element}/click`, {});
+  let switched = false;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (!switched) {
+      const handles = await session('GET', '/window/handles');
+      const opened = handles.find(handle => !initial.has(handle));
+      if (opened) {
+        await session('POST', '/window', { handle: opened });
+        switched = true;
+      }
+    }
+    if (await session('GET', '/url') === expected.href) return;
+    await wait(250);
+  }
+  assert.fail(message);
+}
+
+async function findVisibleText(session, selector, expected, message) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const element = await session('POST', '/execute/sync', {
+      script: `const [selector, expected] = arguments;
+        return [...document.querySelectorAll(selector)].find(element =>
+          element.getClientRects().length > 0 && element.innerText.trim() === expected
+        ) ?? null;`,
+      args: [selector, expected],
+    });
+    if (element?.[elementKey]) return `/element/${element[elementKey]}`;
+    await wait(250);
+  }
+  assert.fail(message);
+}
+
+async function verifyOpenedRow({ session, find, record }) {
+  const selector = `#editor-${record.documentId}[contenteditable="true"]`;
+  const editor = await find(selector);
+  let body;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    body = await session('GET', `${editor}/text`);
+    if (body.includes(record.body)) break;
+    await wait(250);
+  }
+  assert.ok(body.includes(record.body), 'The opened row did not render its source Markdown');
+  assert.ok(!body.includes(record.otherBody), 'The opened row mixed two duplicate-title pages');
+  return selector;
+}
+
+async function verifyOpenedRowAndDownload({ session, find, downloads, record }) {
+  const selector = await verifyOpenedRow({ session, find, record });
+  const file = `${selector} [data-block-type="file"]`;
+  const element = await find(file);
+  assert.ok((await session('GET', `${element}/text`)).includes(record.filename),
+    'The opened row did not render its own PDF');
+  const fileSurface = await find(`${file} .embed-block`);
+  await session('POST', '/execute/sync', {
+    script: 'arguments[0].scrollIntoView({ block: "center", inline: "nearest" });',
+    args: [{ [elementKey]: fileSurface.split('/').pop() }],
+  }, 'scrolling the imported PDF into view');
+  await hover(session, fileSurface, { fromViewportCorner: true });
+  const download = await find(`${file} button[aria-label="Download"]`);
+  await session('POST', `${download}/click`, {});
+  let downloaded;
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try {
+      downloaded = await readFile(join(downloads, record.filename));
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    await wait(250);
+  }
+  assert.ok(downloaded, 'The signed-in browser did not download the row PDF from its file toolbar');
+  assert.deepEqual(downloaded, record.bytes, 'The file downloaded from the row has unexpected bytes');
+  return selector;
+}
+
+export async function verifyImportedRowInBrowser({
+  canonicalDatabasePath, first, second, nestedDatabase, ...browser
+}) {
+  const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
+  try {
+    await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
+      await expectBrowserUrl(session, documentUrl, 'The imported Index UUID bookmark did not become its readable URL');
+      const firstUrl = new URL(canonicalDatabasePath, browser.origin);
+      firstUrl.searchParams.set('r', first.rowId);
+      // This browser has never opened the table. The row must hydrate without a prior grid visit.
+      await session('POST', '/url', { url: firstUrl.href });
+      await verifyOpenedRow({ session, find, record: first });
+      await expectBrowserUrl(session, firstUrl, 'The cold bookmark lost its readable page or row ID');
+      await session('POST', '/url', { url: documentUrl.href });
+      const sections = '.folder-views button[aria-expanded]';
+      const sourceSection = await findVisibleText(session, sections, 'Source records',
+        'The imported sidebar did not show the configured source section');
+      const sourceContentId = await session('GET', `${sourceSection}/attribute/aria-controls`);
+      assert.ok(sourceContentId, 'The imported source section does not identify its contents');
+      const nestedSection = await findVisibleText(session,
+        `[id=${JSON.stringify(sourceContentId)}] button[aria-expanded]`, 'Review databases',
+        'The imported sidebar did not show the nested virtual section');
+      const nestedContentId = await session('GET', `${nestedSection}/attribute/aria-controls`);
+      assert.ok(nestedContentId, 'The nested virtual section does not identify its contents');
+      assert.equal(await session('GET', `${nestedSection}/attribute/aria-expanded`), 'false',
+        'The optional collapsed section opened on first load');
+      await session('POST', `${nestedSection}/click`, {});
+      assert.equal(await session('GET', `${nestedSection}/attribute/aria-expanded`), 'true',
+        'The collapsed section did not open');
+      assert.equal(await session('POST', '/execute/sync', {
+        script: `return [...document.querySelectorAll('.folder-views .truncate')].some(element =>
+          element.getClientRects().length > 0 && element.innerText.trim() === 'Imported Space'
+        );`, args: [],
+      }), false, 'The synthetic imported root was visible in the sidebar');
+      const reviewsItem = await findVisibleText(session, `[id=${JSON.stringify(nestedContentId)}] .truncate`, 'Reviews',
+        'The Reviews page was missing from the nested sidebar section');
+      await findVisibleText(session, `[id=${JSON.stringify(nestedContentId)}] span`, '📚',
+        'The source icon did not appear on the imported Reviews page in the sidebar');
+      await session('POST', `${reviewsItem}/click`, {});
+      await expectBrowserUrl(session, new URL(canonicalDatabasePath, browser.origin),
+        'Opening Reviews from the projected sidebar did not resolve to its readable URL');
+      await session('POST', '/back', {});
+      await expectBrowserUrl(session, documentUrl, 'Back from the projected sidebar did not restore the original Index URL');
+
+      await session('POST', '/goog/cdp/execute', {
+        cmd: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: downloads },
+      });
+      const firstLink = await find(
+        `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="First record"]`, 'xpath',
+      );
+      await followBrowserLink(session, firstLink, firstUrl, 'The first source link opened a different row');
+      await session('POST', '/refresh', {});
+      await verifyOpenedRowAndDownload({ session, find, downloads, record: first });
+      await session('POST', '/url', { url: documentUrl.href });
+      const link = await find(
+        `//*[@id="editor-${browser.viewId}"]//*[@data-slate-string and normalize-space(.)="Second record"]`, 'xpath',
+      );
+      const target = new URL(canonicalDatabasePath, browser.origin);
+      target.searchParams.set('r', second.rowId);
+      await followBrowserLink(session, link, target,
+        'Clicking the Index link did not open the readable Reviews URL for the Second record');
+
+      // Each saved row URL starts a new document load, including a fresh readable-path lookup.
+      await session('POST', '/refresh', {});
+      const selector = await verifyOpenedRowAndDownload({ session, find, downloads, record: second });
+
+      if (nestedDatabase) {
+        const nestedLink = await findVisibleText(session, `${selector} [data-slate-string]`, nestedDatabase.linkTitle,
+          'The outer row editor did not show its nested database link');
+        await followBrowserLink(session, nestedLink, new URL(nestedDatabase.path, browser.origin),
+          'Clicking the outer row link did not open its nested database at the readable URL');
+        await findVisibleText(session, '[data-row-id][data-index] .text-cell', nestedDatabase.rowTitle,
+          'The opened nested Grid did not show the imported child row');
+      }
+    });
+  } finally {
+    await rm(downloads, { recursive: true, force: true });
+  }
 }
 
 export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, documentIdForRow, ...browser }) {
@@ -272,22 +500,13 @@ export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, do
       await session('POST', `${await find(selector)}/click`, {});
     }
 
-    async function hover(element) {
-      await session('POST', '/actions', {
-        actions: [{
-          type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' },
-          actions: [{ type: 'pointerMove', duration: 150, x: 0, y: 0,
-            origin: { [elementKey]: element.split('/').pop() } }],
-        }],
-      });
-    }
-
     const newRowButton = '[data-testid="database-new-row"]';
+    await expectBrowserUrl(session, documentUrl, 'The database UUID bookmark did not become a readable URL');
     await click(newRowButton);
-    assert.equal(new URL(await session('GET', '/url')).pathname, documentUrl.pathname);
+    await expectBrowserUrl(session, documentUrl, 'Adding a database row changed the readable view URL');
     const rowId = await waitForNewRow();
     const row = `[data-row-id="${rowId}"]`;
-    await hover(await find(row));
+    await hover(session, await find(row));
     await click(`${row} [data-testid="database-open-row"]`);
 
     const title = await find('[role="dialog"] textarea[placeholder="Untitled"]:not([readonly])');
@@ -314,7 +533,7 @@ export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, do
     // Keep a later row to prove Duplicate inserts after its source instead of appending.
     await click(newRowButton);
     assert.notEqual(await waitForNewRow(), rowId);
-    await hover(await find(row));
+    await hover(session, await find(row));
     await click(`${row} [data-testid="database-row-menu"]`);
     await click('[data-testid="database-duplicate-row"]');
     const duplicateId = await waitForNewRow(rowId);

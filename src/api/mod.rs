@@ -11,5 +11,6 @@ pub mod server_info;
 pub mod template;
 pub mod user;
 pub mod util;
+pub mod wiki_path;
 pub mod workspace;
 pub mod ws;

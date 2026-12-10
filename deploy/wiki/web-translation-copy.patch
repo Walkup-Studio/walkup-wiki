@@ -1,0 +1,1478 @@
+diff --git a/src/@types/translations/am-ET.json b/src/@types/translations/am-ET.json
+index 5d21925bc7c11a385c8207f5f947847691a37d1e..3b9a17a86977cd6c114db8166a073f4ff3589f6c 100644
+--- a/src/@types/translations/am-ET.json
++++ b/src/@types/translations/am-ET.json
+@@ -334,10 +334,10 @@
+       "defineWhereYourDataIsStored": "ውሂብዎ የት እንደተከማቸ ይግለጹ",
+       "open": "ክፈት",
+       "openFolder": "አሁን ያለውን አቃፊ ይክፈቱ",
+-      "openFolderDesc": "አሁን ባለው የ Appflowy አቃፊዎ ውስጥ ያንብቡ እና ይፃፉ",
++      "openFolderDesc": "አሁን ባለው የ Walkup Wiki አቃፊዎ ውስጥ ያንብቡ እና ይፃፉ",
+       "folderHintText": "አቃፊ ስም",
+       "location": "አዲስ አቃፊ መፍጠር",
+-      "locationDesc": "ለ Appflowy ውሂብ አቃፊዎ ስም ይምረጡ",
++      "locationDesc": "ለ Walkup Wiki ውሂብ አቃፊዎ ስም ይምረጡ",
+       "browser": "ያስሱ",
+       "create": "ፍጠር",
+       "set": "አዘጋጅ",
+@@ -348,7 +348,7 @@
+       "change": "ለውጥ",
+       "openLocationTooltips": "ሌላ የውሂብ ማውጫ ይክፈቱ",
+       "openCurrentDataFolder": "የአሁኑን የውሂብ ማውጫ ይክፈቱ",
+-      "recoverLocationTooltips": "ወደ Appflowy ነባሪ የውሂብ ማውጫ ዳግም ያስጀምሩ",
++      "recoverLocationTooltips": "ወደ Walkup Wiki ነባሪ የውሂብ ማውጫ ዳግም ያስጀምሩ",
+       "exportFileSuccess": "ወደ ውጭ የመላክ ፋይል በተሳካ ሁኔታ!",
+       "exportFileFail": "ወደ ውጭ የመላክ ፋይል አልተሳካም!",
+       "export": "ወደ ውጭ ይላኩ"
+@@ -744,7 +744,7 @@
+     "referencedCalendarPrefix": "View of"
+   },
+   "errorDialog": {
+-    "title": "Appflowy ስህተት",
++    "title": "Walkup Wiki ስህተት",
+     "howToFixFallback": "ለተፈጠረው ችግር ይቅርታ እንጠይቃለን!ስህተትዎን በሚገልፅ የእኛ የ Gitubub ገጽ ላይ አንድ ጉዳይ ያስገቡ.",
+     "github": "በ Github ላይ ይመልከቱ"
+   },
+diff --git a/src/@types/translations/ar-SA.json b/src/@types/translations/ar-SA.json
+index 730178a032c3a6b4d7e5a151791e6f223298c58f..d52fa9b3fdb1a5df4f959235dc82944a3184b2bd 100644
+--- a/src/@types/translations/ar-SA.json
++++ b/src/@types/translations/ar-SA.json
+@@ -120,14 +120,14 @@
+     "csv": "CSV",
+     "copyLink": "نسخ الرابط",
+     "publishToTheWeb": "نشر على الويب",
+-    "publishToTheWebHint": "إنشاء موقع ويب مع AppFlowy",
++    "publishToTheWebHint": "نشر على الويب",
+     "publish": "نشر",
+     "unPublish": "التراجع عن النشر",
+     "visitSite": "زيارة الموقع",
+     "exportAsTab": "تصدير كـ",
+     "publishTab": "نشر",
+     "shareTab": "مشاركة",
+-    "publishOnAppFlowy": "نشر على AppFlowy",
++    "publishOnAppFlowy": "نشر على الويب",
+     "shareTabTitle": "دعوة للتعاون",
+     "shareTabDescription": "من أجل التعاون السهل مع أي شخص",
+     "copyLinkSuccess": "تم نسخ الرابط إلى الحافظة",
+@@ -790,7 +790,7 @@
+       "menuLabel": "إعدادات الذكاء الاصطناعي",
+       "keys": {
+         "enableAISearchTitle": "بحث الذكاء الاصطناعي",
+-        "aiSettingsDescription": "اختر النموذج المفضل لديك لتشغيل AppFlowy AI. يتضمن الآن GPT 4-o وClaude 3,5 وLlama 3.1 وMistral 7B",
++        "aiSettingsDescription": "اختر النموذج المفضل لديك لميزات الذكاء الاصطناعي.",
+         "loginToEnableAIFeature": "لا يتم تمكين ميزات الذكاء الاصطناعي إلا بعد تسجيل الدخول باستخدام @:appName Cloud. إذا لم يكن لديك حساب @:appName ، فانتقل إلى \"حسابي\" للتسجيل",
+         "llmModel": "نموذج اللغة",
+         "llmModelType": "نوع نموذج اللغة",
+@@ -812,7 +812,7 @@
+         "offlineAIInstruction1": "اتبع",
+         "offlineAIInstruction2": "تعليمات",
+         "offlineAIInstruction3": "لتفعيل الذكاء الاصطناعي دون اتصال بالإنترنت.",
+-        "offlineAIDownload1": "إذا لم تقم بتنزيل AppFlowy AI، فيرجى",
++        "offlineAIDownload1": "إذا لم تقم بتنزيل حزمة الذكاء الاصطناعي للعمل دون اتصال، فيرجى",
+         "offlineAIDownload2": "التنزيل",
+         "activeOfflineAI": "نشط",
+         "downloadOfflineAI": "التنزيل",
+diff --git a/src/@types/translations/de-DE.json b/src/@types/translations/de-DE.json
+index 17efb901787b1884eac3eea2f33adb8915913788..d184b506e8d019cad54d3cd57fb1e7a15901d5cc 100644
+--- a/src/@types/translations/de-DE.json
++++ b/src/@types/translations/de-DE.json
+@@ -116,14 +116,14 @@
+     "csv": "CSV",
+     "copyLink": "Link kopieren",
+     "publishToTheWeb": "Im Web veröffentlichen",
+-    "publishToTheWebHint": "Erstelle eine Website mit AppFlowy",
++    "publishToTheWebHint": "Im Web veröffentlichen",
+     "publish": "Veröffentlichen",
+     "unPublish": "Veröffentlichung aufheben",
+     "visitSite": "Seite aufrufen",
+     "exportAsTab": "Exportieren als",
+     "publishTab": "Veröffentlichen",
+     "shareTab": "Teilen",
+-    "publishOnAppFlowy": "Auf AppFlowy veröffentlichen",
++    "publishOnAppFlowy": "Im Web veröffentlichen",
+     "shareTabTitle": "Zum Mitmachen einladen",
+     "shareTabDescription": "Für eine einfache Zusammenarbeit mit allen",
+     "copyLinkSuccess": "Link in die Zwischenablage kopiert",
+@@ -811,7 +811,7 @@
+         "offlineAIInstruction1": "Folge der",
+         "offlineAIInstruction2": "Anweisung",
+         "offlineAIInstruction3": "um Offline-KI zu aktivieren.",
+-        "offlineAIDownload1": "Wenn du die AppFlowy KI noch nicht heruntergeladen hast,",
++        "offlineAIDownload1": "Wenn du das Offline-KI-Paket noch nicht heruntergeladen hast,",
+         "offlineAIDownload2": "lade",
+         "offlineAIDownload3": "sie zuerst herunter",
+         "activeOfflineAI": "Aktiv",
+@@ -1276,7 +1276,7 @@
+         "memberLimitExceeded": "Du hast die maximal zulässige Mitgliederzahl für dein Benutzerkonto erreicht. Benötigst du weitere Mitglieder, um deine Arbeit fortsetzen zu können, erstelle auf Github bitte eine entsprechende Anfrage.",
+         "memberLimitExceededUpgrade": "upgrade",
+         "memberLimitExceededPro": "Mitgliederlimit erreicht. Wenn du mehr Mitglieder benötigst, kontaktiere",
+-        "memberLimitExceededProContact": "support@appflowy.io",
++        "memberLimitExceededProContact": "deine Arbeitsbereichsverwaltung",
+         "failedToAddMember": "Mitglied konnte nicht hinzugefügt werden!",
+         "addMemberSuccess": "Mitglied erfolgreich hinzugefügt",
+         "removeMember": "Mitglied entfernen",
+@@ -2645,7 +2645,7 @@
+     "reportPage": "Berichtsseite",
+     "databaseHasNotBeenPublished": "Das Veröffentlichen einer Datenbank wird noch nicht unterstützt.",
+     "createdWith": "Erstellt mit",
+-    "downloadApp": "AppFlowy herunterladen",
++    "downloadApp": "Im Browser öffnen",
+     "copy": {
+       "codeBlock": "Der Inhalt des Codeblocks wurde in die Zwischenablage kopiert",
+       "imageBlock": "Der Bildlink wurde in die Zwischenablage kopiert",
+@@ -2657,7 +2657,7 @@
+     "publishFailed": "Veröffentlichung fehlgeschlagen",
+     "unpublishFailed": "Die Veröffentlichung konnte nicht rückgängig gemacht werden.",
+     "noAccessToVisit": "Kein Zugriff auf diese Seite...",
+-    "createWithAppFlowy": "Erstelle eine Website mit AppFlowy",
++    "createWithAppFlowy": "Im Web veröffentlichen",
+     "fastWithAI": "Schnell und einfach mit KI.",
+     "tryItNow": "Probiere es jetzt",
+     "onlyGridViewCanBePublished": "Nur die Datentabellenansicht kann veröffentlicht werden",
+@@ -2695,7 +2695,7 @@
+     "continueWithDiscord": "Weiter mit Discord",
+     "continueWithApple": "Weiter mit Apple ",
+     "moreOptions": "Weitere Optionen",
+-    "signInAgreement": "Wenn du oben auf \"Weiter\" klickst, bestätigst du, dass\ndu folgende Dokumente gelesen, verstanden und akzeptiert hast:\nAppFlowys",
++    "signInAgreement": "Weiter zu Walkup Wiki.",
+     "and": "und",
+     "termOfUse": "Bedingungen",
+     "privacyPolicy": "Datenschutzrichtlinie",
+@@ -2806,7 +2806,7 @@
+     "joinWorkspace": "Arbeitsbereich beitreten",
+     "success": "Sie sind dem Arbeitsbereich erfolgreich beigetreten",
+     "successMessage": "Sie können nun auf alle darin enthaltenen Seiten und Arbeitsbereiche zugreifen.",
+-    "openWorkspace": "Öffne AppFlowy",
++    "openWorkspace": "Öffne Walkup Wiki",
+     "errorModal": {
+       "description": "Ihr aktuelles Konto {email} hat möglicherweise keinen Zugriff auf diesen Arbeitsbereich. Bitte melden Sie sich mit dem richtigen Konto an oder wenden Sie sich an den Eigentümer des Arbeitsbereichs, um Hilfe zu erhalten."
+     }
+diff --git a/src/@types/translations/el-GR.json b/src/@types/translations/el-GR.json
+index 7425d13433eb15ac5c22777b2a95e0f20ce1dd99..cb9e97c2a554e853c7fb82c22de993cc2119f21e 100644
+--- a/src/@types/translations/el-GR.json
++++ b/src/@types/translations/el-GR.json
+@@ -58,7 +58,7 @@
+     "resetWorkspacePrompt": "Η επαναφορά του χώρου εργασίας θα διαγράψει όλες τις σελίδες και τα δεδομένα μέσα σε αυτό. Είστε βέβαιοι ότι θέλετε να επαναφέρετε το χώρο εργασίας? Εναλλακτικά, μπορείτε να επικοινωνήσετε με την ομάδα υποστήριξης για να επαναφέρετε το χώρο εργασίας",
+     "hint": "workspace",
+     "notFoundError": "Workspace not found",
+-    "failedToLoad": "Something went wrong! Failed to load the workspace. Try to close any open instance of AppFlowy and try again.",
++    "failedToLoad": "Something went wrong! Failed to load the workspace. Try to close any open instance of Walkup Wiki and try again.",
+     "errorActions": {
+       "reportIssue": "Report an issue",
+       "reportIssueOnGithub": "Report an issue on Github",
+@@ -305,8 +305,8 @@
+       "cloudServerType": "Cloud server",
+       "cloudServerTypeTip": "Please note that it might log out your current account after switching the cloud server",
+       "cloudLocal": "Local",
+-      "cloudAppFlowy": "AppFlowy Cloud",
+-      "cloudAppFlowySelfHost": "AppFlowy Cloud Self-hosted",
++      "cloudAppFlowy": "Walkup Wiki Cloud",
++      "cloudAppFlowySelfHost": "Walkup Wiki Cloud Self-hosted",
+       "appFlowyCloudUrlCanNotBeEmpty": "The cloud url can't be empty",
+       "clickToCopy": "Click to copy",
+       "selfHostStart": "If you don't have a server, please refer to the",
+@@ -327,12 +327,12 @@
+       "historicalUserList": "User login history",
+       "historicalUserListTooltip": "This list displays your anonymous accounts. You can click on an account to view its details. Anonymous accounts are created by clicking the 'Get Started' button",
+       "openHistoricalUser": "Click to open the anonymous account",
+-      "customPathPrompt": "Storing the AppFlowy data folder in a cloud-synced folder such as Google Drive can pose risks. If the database within this folder is accessed or modified from multiple locations at the same time, it may result in synchronization conflicts and potential data corruption",
+-      "importAppFlowyData": "Import Data from External AppFlowy Folder",
++      "customPathPrompt": "Storing the Walkup Wiki data folder in a cloud-synced folder such as Google Drive can pose risks. If the database within this folder is accessed or modified from multiple locations at the same time, it may result in synchronization conflicts and potential data corruption",
++      "importAppFlowyData": "Import Data from External Walkup Wiki Folder",
+       "importingAppFlowyDataTip": "Data import is in progress. Please do not close the app",
+-      "importAppFlowyDataDescription": "Copy data from an external AppFlowy data folder and import it into the current AppFlowy data folder",
+-      "importSuccess": "Successfully imported the AppFlowy data folder",
+-      "importFailed": "Importing the AppFlowy data folder failed",
++      "importAppFlowyDataDescription": "Copy data from an external Walkup Wiki data folder and import it into the current Walkup Wiki data folder",
++      "importSuccess": "Successfully imported the Walkup Wiki data folder",
++      "importFailed": "Importing the Walkup Wiki data folder failed",
+       "importGuide": "For further details, please check the referenced document"
+     },
+     "notifications": {
+@@ -383,7 +383,7 @@
+       "themeUpload": {
+         "button": "Μεταφόρτωση",
+         "uploadTheme": "Μεταφόρτωση θέματος",
+-        "description": "Ανεβάστε το δικό σας θέμα για το AppFlowy χρησιμοποιώντας το παρακάτω κουμπί.",
++        "description": "Ανεβάστε το δικό σας θέμα για το Walkup Wiki χρησιμοποιώντας το παρακάτω κουμπί.",
+         "loading": "Παρακαλώ περιμένετε ενώ επικυρώνουμε και ανεβάζουμε το θέμα σας...",
+         "uploadSuccess": "Το θέμα σας μεταφορτώθηκε με επιτυχία",
+         "deletionFailure": "Αποτυχία διαγραφής του θέματος. Προσπαθήστε να το διαγράψετε χειροκίνητα.",
+@@ -432,7 +432,7 @@
+       "defaultLocation": "Read files and data storage location",
+       "exportData": "Export your data",
+       "doubleTapToCopy": "Double tap to copy the path",
+-      "restoreLocation": "Restore to AppFlowy default path",
++      "restoreLocation": "Restore to Walkup Wiki default path",
+       "customizeLocation": "Open another folder",
+       "restartApp": "Please restart app for the changes to take effect.",
+       "exportDatabase": "Export database",
+@@ -444,10 +444,10 @@
+       "defineWhereYourDataIsStored": "Define where your data is stored",
+       "open": "Open",
+       "openFolder": "Open an existing folder",
+-      "openFolderDesc": "Read and write it to your existing AppFlowy folder",
++      "openFolderDesc": "Read and write it to your existing Walkup Wiki folder",
+       "folderHintText": "folder name",
+       "location": "Creating a new folder",
+-      "locationDesc": "Pick a name for your AppFlowy data folder",
++      "locationDesc": "Pick a name for your Walkup Wiki data folder",
+       "browser": "Browse",
+       "create": "Create",
+       "set": "Set",
+@@ -458,7 +458,7 @@
+       "change": "Αλλαγή",
+       "openLocationTooltips": "Open another data directory",
+       "openCurrentDataFolder": "Άνοιγμα του τρέχοντος φακέλου",
+-      "recoverLocationTooltips": "Reset to AppFlowy's default data directory",
++      "recoverLocationTooltips": "Reset to Walkup Wiki's default data directory",
+       "exportFileSuccess": "Επιτυχής εξαγωγή αρχείου!",
+       "exportFileFail": "Η εξαγωγή αρχείου απέτυχε!",
+       "export": "Εξαγωγή",
+@@ -1059,7 +1059,7 @@
+     "duplicateEvent": "Duplicate event"
+   },
+   "errorDialog": {
+-    "title": "AppFlowy Error",
++    "title": "Walkup Wiki Error",
+     "howToFixFallback": "We're sorry for the inconvenience! Submit an issue on our GitHub page that describes your error.",
+     "github": "View on GitHub"
+   },
+diff --git a/src/@types/translations/en.json b/src/@types/translations/en.json
+index 2f18c8c7653bda5049350378ed978aeaefbb3078..03e97c59181600327f921491acd0f61c538f9d04 100644
+--- a/src/@types/translations/en.json
++++ b/src/@types/translations/en.json
+@@ -155,14 +155,14 @@
+     "csv": "CSV",
+     "copyLink": "Copy link",
+     "publishToTheWeb": "Publish to Web",
+-    "publishToTheWebHint": "Create a website with AppFlowy",
++    "publishToTheWebHint": "Publish to Web",
+     "publish": "Publish",
+     "unPublish": "Unpublish",
+     "visitSite": "Visit site",
+     "exportAsTab": "Export as",
+     "publishTab": "Publish",
+     "shareTab": "Share",
+-    "publishOnAppFlowy": "Publish on AppFlowy",
++    "publishOnAppFlowy": "Publish to Web",
+     "shareTabTitle": "Invite to collaborate",
+     "shareTabDescription": "For easy collaboration with anyone",
+     "copyLinkSuccess": "Copied link to clipboard",
+@@ -868,7 +868,7 @@
+       "menuLabel": "AI Settings",
+       "keys": {
+         "enableAISearchTitle": "AI Search",
+-        "aiSettingsDescription": "Choose your preferred model to power AppFlowy AI. Now includes GPT 4-o, Claude 3,5, Llama 3.1, and Mistral 7B",
++        "aiSettingsDescription": "Choose a model for AI features.",
+         "loginToEnableAIFeature": "AI features are only enabled after logging in with @:appName Cloud. If you don't have an @:appName account, go to 'My Account' to sign up",
+         "llmModel": "Language Model",
+         "llmModelType": "Language Model Type",
+@@ -890,7 +890,7 @@
+         "offlineAIInstruction1": "Follow the",
+         "offlineAIInstruction2": "instruction",
+         "offlineAIInstruction3": "to enable offline AI.",
+-        "offlineAIDownload1": "If you have not downloaded the AppFlowy AI, please",
++        "offlineAIDownload1": "If you have not downloaded the offline AI package, please",
+         "offlineAIDownload2": "download",
+         "offlineAIDownload3": "it first",
+         "activeOfflineAI": "Active",
+@@ -1164,7 +1164,7 @@
+       "customPathPrompt": "Storing the @:appName data folder in a cloud-synced folder such as Google Drive can pose risks. If the database within this folder is accessed or modified from multiple locations at the same time, it may result in synchronization conflicts and potential data corruption",
+       "importAppFlowyData": "Import Data from External @:appName Folder",
+       "importingAppFlowyDataTip": "Data import is in progress. Please do not close the app",
+-      "importAppFlowyDataDescription": "Copy data from an external @:appName data folder and import it into the current AppFlowy data folder",
++      "importAppFlowyDataDescription": "Copy data from an external @:appName data folder and import it into the current Walkup Wiki data folder",
+       "importSuccess": "Successfully imported the @:appName data folder",
+       "importFailed": "Importing the @:appName data folder failed",
+       "importGuide": "For further details, please check the referenced document"
+@@ -1322,7 +1322,7 @@
+         "memberLimitExceeded": "Member limit reached, to invite more members, please ",
+         "memberLimitExceededUpgrade": "upgrade",
+         "memberLimitExceededPro": "Member limit reached, if you require more members contact ",
+-        "memberLimitExceededProContact": "support@appflowy.io",
++        "memberLimitExceededProContact": "your workspace administrator",
+         "failedToAddMember": "Failed to add member",
+         "addMemberSuccess": "Member added successfully",
+         "removeMember": "Remove Member",
+@@ -2743,7 +2743,7 @@
+     "reportPage": "Report page",
+     "databaseHasNotBeenPublished": "Publishing a database is not supported yet.",
+     "createdWith": "Created with",
+-    "downloadApp": "Download AppFlowy",
++    "downloadApp": "Open in browser",
+     "copy": {
+       "codeBlock": "The content of code block has been copied to the clipboard",
+       "imageBlock": "The image link has been copied to the clipboard",
+@@ -2756,7 +2756,7 @@
+     "publishFailed": "Failed to publish",
+     "unpublishFailed": "Failed to unpublish",
+     "noAccessToVisit": "No access to this page...",
+-    "createWithAppFlowy": "Create a website with AppFlowy",
++    "createWithAppFlowy": "Publish to Web",
+     "fastWithAI": "Fast and easy with AI.",
+     "tryItNow": "Try it now",
+     "onlyGridViewCanBePublished": "Only Grid view can be published",
+@@ -2774,7 +2774,7 @@
+     "selectWorkspace": "Select a workspace",
+     "addTo": "Add to",
+     "duplicateSuccessfully": "Added to your workspace",
+-    "duplicateSuccessfullyDescription": "Don't have AppFlowy installed? The download will start automatically after you click 'Download'.",
++    "duplicateSuccessfullyDescription": "The page is ready to open in your browser.",
+     "downloadIt": "Download",
+     "openApp": "Open in app",
+     "duplicateFailed": "Duplicated failed",
+@@ -2793,7 +2793,7 @@
+     "continueWithApple": "Continue with Apple ",
+     "moreOptions": "More options",
+     "collapse": "Collapse",
+-    "signInAgreement": "By clicking \"Continue\" above, you agreed to AppFlowy's",
++    "signInAgreement": "Continue to Walkup Wiki.",
+     "and": "and",
+     "termOfUse": "Terms",
+     "privacyPolicy": "Privacy Policy",
+@@ -2948,7 +2948,7 @@
+     "joinWorkspace": "Join workspace",
+     "success": "You've successfully joined the workspace",
+     "successMessage": "You can now access all the pages and workspaces within it.",
+-    "openWorkspace": "Open AppFlowy",
++    "openWorkspace": "Open Walkup Wiki",
+     "alreadyAccepted": "You've already accepted the invitation",
+     "errorModal": {
+       "title": "Something went wrong",
+@@ -2974,7 +2974,7 @@
+     "title": "Approve Workspace Join Request",
+     "requestSummary": "<user/> requests to join <workspace/> and access <page/>",
+     "upgrade": "upgrade",
+-    "downloadApp": "Download AppFlowy",
++    "downloadApp": "Open in browser",
+     "approveButton": "Approve",
+     "approveSuccess": "Approved successfully",
+     "approveError": "Failed to approve, ensure the workspace plan limit is not exceeded",
+@@ -2995,7 +2995,7 @@
+   "upgradePlanModal": {
+     "title": "Upgrade to Pro",
+     "message": "{{name}} has reached the free member limit. Upgrade to the Pro Plan to invite more members.",
+-    "upgradeSteps": "How to upgrade your plan on AppFlowy:",
++    "upgradeSteps": "Plan information",
+     "step1": "1. Go to Settings",
+     "step2": "2. Click on 'Plan'",
+     "step3": "3. Select 'Change Plan'",
+@@ -3147,11 +3147,11 @@
+     "cancelPlan": {
+       "title": "Sorry to see you go",
+       "success": "Your subscription has been canceled successfully",
+-      "description": "We're sorry to see you go. We'd love to hear your feedback to help us improve AppFlowy. Please take a moment to answer a few questions.",
++      "description": "Tell us how we can improve this wiki.",
+       "commonOther": "Other",
+       "otherHint": "Write your answer here",
+       "questionOne": {
+-        "question": "What prompted you to cancel your AppFlowy Pro subscription?",
++        "question": "What prompted you to change your plan?",
+         "answerOne": "Cost too high",
+         "answerTwo": "Features did not meet expectations",
+         "answerThree": "Found a better alternative",
+@@ -3159,7 +3159,7 @@
+         "answerFive": "Service issue or technical difficulties"
+       },
+       "questionTwo": {
+-        "question": "How likely are you to consider re-subscribing to AppFlowy Pro in the future?",
++        "question": "What would make this wiki more useful to you?",
+         "answerOne": "Very likely",
+         "answerTwo": "Somewhat likely",
+         "answerThree": "Not sure",
+@@ -3174,7 +3174,7 @@
+         "answerFour": "Access to local AI models"
+       },
+       "questionFour": {
+-        "question": "How would you describe your overall experience with AppFlowy?",
++        "question": "How would you describe your overall experience with this wiki?",
+         "answerOne": "Great",
+         "answerTwo": "Good",
+         "answerThree": "Average",
+@@ -3200,7 +3200,7 @@
+   "publishSelectedViews": "Publish {{count}} selected views",
+   "untitled": "Untitled",
+   "addToWorkspace": "Added to your workspace",
+-  "downloadTip": "Don't have AppFlowy Apps installed? Download <link/>.",
++  "downloadTip": "Open the wiki in your browser <link/>.",
+   "here": "here",
+   "openInBrowser": "Open in browser",
+   "openInApp": "Open in app",
+@@ -3256,7 +3256,7 @@
+       "description": "Congratulations! You just unlocked more workspace members and unlimited AI responses. 🎉"
+     },
+     "inviteMember": {
+-      "title": "Join <workspace /> on AppFlowy",
++      "title": "Join <workspace /> in Walkup Wiki",
+       "description": "You've been invited by <who />\nto join the workspace using this email:\n<email/>\nIf this isn't correct, please ask your collaborators to resend the invite.",
+       "joinWorkspace": "Join workspace",
+       "invalid": "The invitation link has expired",
+diff --git a/src/@types/translations/fr-FR.json b/src/@types/translations/fr-FR.json
+index 0588e31db63d401755c60cc9132117f4cc1d1a09..4bc1416196f50eaefb3ad3df8502988a5c185e87 100644
+--- a/src/@types/translations/fr-FR.json
++++ b/src/@types/translations/fr-FR.json
+@@ -121,14 +121,14 @@
+     "csv": "CSV",
+     "copyLink": "Copier le lien",
+     "publishToTheWeb": "Publier sur le Web",
+-    "publishToTheWebHint": "Créer un site Web avec AppFlowy",
++    "publishToTheWebHint": "Publier sur le Web",
+     "publish": "Publier",
+     "unPublish": "Annuler la publication",
+     "visitSite": "Visitez le site",
+     "exportAsTab": "Exporter en tant que",
+     "publishTab": "Publier",
+     "shareTab": "Partager",
+-    "publishOnAppFlowy": "Publier sur AppFlowy",
++    "publishOnAppFlowy": "Publier sur le Web",
+     "shareTabTitle": "Inviter à collaborer",
+     "shareTabDescription": "Pour faciliter la collaboration avec n'importe qui",
+     "copyLinkSuccess": "Lien copié",
+@@ -793,7 +793,7 @@
+       "menuLabel": "Paramètres IA",
+       "keys": {
+         "enableAISearchTitle": "Recherche IA",
+-        "aiSettingsDescription": "Choisissez votre modèle préféré pour alimenter AppFlowy AI. Inclut désormais GPT 4-o, Claude 3,5, Llama 3.1 et Mistral 7B",
++        "aiSettingsDescription": "Choisissez un modèle pour les fonctions d’intelligence artificielle.",
+         "loginToEnableAIFeature": "Les fonctionnalités d'IA sont accessibles uniquement après s'être connecté avec @:appName Cloud. Pour créer un compte @:appName, voir dans la rubrique 'Mon Compte'.",
+         "llmModel": "Modèle de langage",
+         "llmModelType": "Type de modèle de langue",
+@@ -815,7 +815,7 @@
+         "offlineAIInstruction1": "Suivre les",
+         "offlineAIInstruction2": "instructions",
+         "offlineAIInstruction3": "pour activer l'IA hors ligne.",
+-        "offlineAIDownload1": "Si vous n'avez pas téléchargé l'IA AppFlowy, veuillez",
++        "offlineAIDownload1": "Si vous n’avez pas téléchargé le module d’IA hors ligne, veuillez",
+         "offlineAIDownload2": "télécharger",
+         "offlineAIDownload3": "d'abord",
+         "activeOfflineAI": "Activer",
+@@ -1249,7 +1249,7 @@
+         "memberLimitExceeded": "Vous avez atteint la limite maximale de membres autorisée pour votre compte. Si vous souhaitez ajouter d'autres membres pour continuer votre travail, veuillez en faire la demande sur Github.",
+         "memberLimitExceededUpgrade": "mise à niveau",
+         "memberLimitExceededPro": "Limite de membres atteinte, si vous avez besoin de plus de membres, contactez ",
+-        "memberLimitExceededProContact": "support@appflowy.io",
++        "memberLimitExceededProContact": "la personne qui administre votre espace de travail",
+         "failedToAddMember": "Échec de l'ajout d'un membre",
+         "addMemberSuccess": "Membre ajouté avec succès",
+         "removeMember": "Supprimer un membre",
+@@ -2624,7 +2624,7 @@
+     "reportPage": "Page de rapport",
+     "databaseHasNotBeenPublished": "La publication d'une base de données n'est pas encore prise en charge.",
+     "createdWith": "Créé avec",
+-    "downloadApp": "Télécharger AppFlowy",
++    "downloadApp": "Ouvrir dans le navigateur",
+     "copy": {
+       "codeBlock": "Le contenu du bloc de code a été copié dans le presse-papiers",
+       "imageBlock": "Le lien de l'image a été copié dans le presse-papiers",
+@@ -2637,7 +2637,7 @@
+     "publishFailed": "Impossible de publier",
+     "unpublishFailed": "Impossible de dépublier",
+     "noAccessToVisit": "Pas d'accès à cette page...",
+-    "createWithAppFlowy": "Créer un site Web avec AppFlowy",
++    "createWithAppFlowy": "Publier sur le Web",
+     "fastWithAI": "Rapide et facile avec l'IA.",
+     "tryItNow": "Essayez maintenant",
+     "onlyGridViewCanBePublished": "Seule la vue Grille peut être publiée",
+@@ -2676,7 +2676,7 @@
+     "continueWithApple": "Continuer avec Apple ",
+     "moreOptions": "Plus d'options",
+     "collapse": "Réduire",
+-    "signInAgreement": "En cliquant sur « Continuer » ci-dessus, vous avez accepté les conditions d'utilisation d'AppFlowy.",
++    "signInAgreement": "Continuer vers Walkup Wiki.",
+     "and": "et",
+     "termOfUse": "Termes",
+     "privacyPolicy": "politique de confidentialité",
+@@ -2830,7 +2830,7 @@
+     "joinWorkspace": "Rejoindre l'espace de travail",
+     "success": "Vous avez rejoint avec succès l'espace de travail",
+     "successMessage": "Vous pouvez désormais accéder à toutes les pages et espaces de travail qu'il contient.",
+-    "openWorkspace": "Ouvrir AppFlowy",
++    "openWorkspace": "Ouvrir Walkup Wiki",
+     "alreadyAccepted": "Vous avez déjà accepté l'invitation",
+     "errorModal": {
+       "title": "Quelque chose s'est mal passé",
+@@ -2856,7 +2856,7 @@
+     "title": "Approuver la demande d'adhésion à l'espace de travail",
+     "requestSummary": "<user/>demandes d'adhésion<workspace/> et accès<page/>",
+     "upgrade": "mise à niveau",
+-    "downloadApp": "Télécharger AppFlowy",
++    "downloadApp": "Ouvrir dans le navigateur",
+     "approveButton": "Approuver",
+     "approveSuccess": "Approuvé avec succès",
+     "approveError": "Échec de l'approbation, assurez-vous que la limite du plan d'espace de travail n'est pas dépassée",
+@@ -2877,7 +2877,7 @@
+   "upgradePlanModal": {
+     "title": "Passer à Pro",
+     "message": "{name} a atteint la limite de membres gratuits. Passez au plan Pro pour inviter plus de membres.",
+-    "upgradeSteps": "Comment mettre à niveau votre plan sur AppFlowy :",
++    "upgradeSteps": "Informations sur le forfait",
+     "step1": "1. Accédez aux paramètres",
+     "step2": "2. Cliquez sur « Offre »",
+     "step3": "3. Sélectionnez « Changer d'offre »",
+diff --git a/src/@types/translations/he.json b/src/@types/translations/he.json
+index 24ed36a1b3b34783076f75eecfb9f8afc528a709..f216f28dd620c76474a0b5f9e58c5487a901c9e0 100644
+--- a/src/@types/translations/he.json
++++ b/src/@types/translations/he.json
+@@ -827,7 +827,7 @@
+       "customPathPrompt": "אחסון תיקיית הנתונים של @:appName בתיקייה שמסונכרנת עם הענן כגון Google Drive יכול להוות סיכון. אם למסד הנתונים בתיקייה הזאת ניגשים או עורכים ממגוון מקומות בו־זמנית, יכולות לקרות סתירות סנכרון והנתונים יכולים להינזק",
+       "importAppFlowyData": "ייבוא נתונים מתיקיית @:appName חיצונית",
+       "importingAppFlowyDataTip": "מתבצע ייבוא נתונים. נא לא לסגור את היישום",
+-      "importAppFlowyDataDescription": "העתקת נתונים מתיקיית נתונים חיצונית של @:appName ולייבא אותה לתיקיית הנתונים הנוכחית של AppFlowy",
++      "importAppFlowyDataDescription": "העתקת נתונים מתיקיית נתונים חיצונית של @:appName ולייבא אותה לתיקיית הנתונים הנוכחית של Walkup Wiki",
+       "importSuccess": "תיקיית הנתונים של @:appName יובאה בהצלחה",
+       "importFailed": "ייבוא תיקיית הנתונים של @:appName נכשל",
+       "importGuide": "לפרטים נוספים, נא לעיין במסמך המוזכר"
+@@ -2052,7 +2052,7 @@
+     "reportPage": "דיווח על עמוד",
+     "databaseHasNotBeenPublished": "עדיין אין תמיכה בפרסום למסדי נתונים.",
+     "createdWith": "נוצר עם",
+-    "downloadApp": "הורדת AppFlowy",
++    "downloadApp": "פתיחה בדפדפן",
+     "copy": {
+       "codeBlock": "תוכן מקטע הקוד הועתק ללוח הגזירים",
+       "imageBlock": "קישור התמונה הועתק ללוח הגזירים",
+@@ -2064,7 +2064,7 @@
+     "publishFailed": "הפרסום נכשל",
+     "unpublishFailed": "ההסתרה נכשלה",
+     "noAccessToVisit": "אין גישה לעמוד הזה…",
+-    "createWithAppFlowy": "יצירת אתר עם AppFlowy",
++    "createWithAppFlowy": "פרסום לאינטרנט",
+     "fastWithAI": "מהיר וקל עם בינה מלאכותית.",
+     "tryItNow": "לנסות כעת"
+   },
+@@ -2074,7 +2074,7 @@
+     "continueWithGoogle": "להמשיך עם Google",
+     "continueWithGithub": "להמשיך עם GitHub",
+     "continueWithDiscord": "להמשיך עם Discord",
+-    "signInAgreement": "לחיצה על „המשך” להלן, מהווה את אישורך\nלכך שקראת, הבנת והסכמת לתנאים של AppFlowy",
++    "signInAgreement": "המשך אל Walkup Wiki.",
+     "and": "וגם",
+     "termOfUse": "תנאים",
+     "privacyPolicy": "מדיניות פרטיות",
+diff --git a/src/@types/translations/hin.json b/src/@types/translations/hin.json
+index 2242c6914bceae82907103f579a84f6a7d99210a..6160e1818f7dd905b8c68c2a7c917d3a72035a9c 100644
+--- a/src/@types/translations/hin.json
++++ b/src/@types/translations/hin.json
+@@ -279,7 +279,7 @@
+       "themeUpload": {
+         "button": "अपलोड करें",
+         "uploadTheme": "थीम अपलोड करें",
+-        "description": "नीचे दिए गए बटन का उपयोग करके अपनी खुद की AppFlowy थीम अपलोड करें।",
++        "description": "नीचे दिए गए बटन का उपयोग करके अपनी खुद की Walkup Wiki थीम अपलोड करें।",
+         "failure": "जो थीम अपलोड किया गया था उसका प्रारूप अमान्य था।",
+         "loading": "कृपया तब तक प्रतीक्षा करें जब तक हम आपकी थीम को सत्यापित और अपलोड नहीं कर देते...",
+         "uploadSuccess": "आपका थीम सफलतापूर्वक अपलोड किया गया",
+@@ -297,7 +297,7 @@
+       "defaultLocation": "फ़ाइलें और डेटा संग्रहण स्थान पढ़ें",
+       "exportData": "अपना डेटा निर्यात करें",
+       "doubleTapToCopy": "पथ को कॉपी करने के लिए दो बार टैप करें",
+-      "restoreLocation": "AppFlowy डिफ़ॉल्ट पथ पर रीस्टार्ट करें",
++      "restoreLocation": "Walkup Wiki डिफ़ॉल्ट पथ पर रीस्टार्ट करें",
+       "customizeLocation": "कोई अन्य फ़ोल्डर खोलें",
+       "restartApp": "परिवर्तनों को प्रभावी बनाने के लिए कृपया ऐप को रीस्टार्ट करें।",
+       "exportDatabase": "डेटाबेस निर्यात करें",
+@@ -309,10 +309,10 @@
+       "defineWhereYourDataIsStored": "परिभाषित करें कि आपका डेटा कहाँ संग्रहीत है",
+       "open": "खोलें",
+       "openFolder": "मौजूदा फ़ोल्डर खोलें",
+-      "openFolderDesc": "इसे पढ़ें और इसे अपने मौजूदा AppFlowy फ़ोल्डर में लिखें",
++      "openFolderDesc": "इसे पढ़ें और इसे अपने मौजूदा Walkup Wiki फ़ोल्डर में लिखें",
+       "folderHintText": "फ़ोल्डर का नाम",
+       "location": "एक नया फ़ोल्डर बनाना",
+-      "locationDesc": "अपने AppFlowy डेटा फ़ोल्डर के लिए एक नाम चुनें",
++      "locationDesc": "अपने Walkup Wiki डेटा फ़ोल्डर के लिए एक नाम चुनें",
+       "browser": "ब्राउज़ करें",
+       "create": "बनाएँ",
+       "set": "सेट",
+@@ -323,7 +323,7 @@
+       "change": "परिवर्तन",
+       "openLocationTooltips": "अन्य डेटा निर्देशिका खोलें",
+       "openCurrentDataFolder": "वर्तमान डेटा निर्देशिका खोलें",
+-      "recoverLocationTooltips": "AppFlowy की डिफ़ॉल्ट डेटा निर्देशिका पर रीसेट करें",
++      "recoverLocationTooltips": "Walkup Wiki की डिफ़ॉल्ट डेटा निर्देशिका पर रीसेट करें",
+       "exportFileSuccess": "फ़ाइल सफलतापूर्वक निर्यात हुई",
+       "exportFileFail": "फ़ाइल निर्यात विफल रहा!",
+       "export": "निर्यात"
+@@ -683,7 +683,7 @@
+     "referencedCalendarPrefix": "का दृश्य"
+   },
+   "errorDialog": {
+-    "title": "AppFlowy error",
++    "title": "Walkup Wiki error",
+     "howToFixFallback": "असुविधा के लिए हमें खेद है! हमारे GitHub पेज पर एक मुद्दा सबमिट करें जो आपकी error का वर्णन करता है।",
+     "github": "GitHub पर देखें  "
+   },
+diff --git a/src/@types/translations/it-IT.json b/src/@types/translations/it-IT.json
+index a01dd741f9dd7ce09fec9582bf5be0b9674c445c..eae0a03d13f0aa2167f4022c71827f75053d29c3 100644
+--- a/src/@types/translations/it-IT.json
++++ b/src/@types/translations/it-IT.json
+@@ -111,7 +111,7 @@
+     "csv": "CSV",
+     "copyLink": "Copia Link",
+     "publishToTheWeb": "Pubblica sul Web",
+-    "publishToTheWebHint": "Crea un sito con AppFlowy",
++    "publishToTheWebHint": "Pubblica sul Web",
+     "publish": "Pubblica",
+     "unPublish": "Annulla la pubblicazione",
+     "visitSite": "Visita sito",
+diff --git a/src/@types/translations/ja-JP.json b/src/@types/translations/ja-JP.json
+index 443fd37df86b8c1fa0e41fa2ff0acfd914f973f4..b97b2500f96cf529ac2eed94c271c7ba6b3b40ee 100644
+--- a/src/@types/translations/ja-JP.json
++++ b/src/@types/translations/ja-JP.json
+@@ -112,7 +112,7 @@
+     "csv": "CSV",
+     "copyLink": "リンクをコピー",
+     "publishToTheWeb": "Webに公開",
+-    "publishToTheWebHint": "AppFlowyでウェブサイトを作成",
++    "publishToTheWebHint": "Webに公開",
+     "publish": "公開",
+     "unPublish": "非公開",
+     "visitSite": "サイトを訪問",
+@@ -674,7 +674,7 @@
+       "menuLabel": "AI設定",
+       "keys": {
+         "enableAISearchTitle": "AI検索",
+-        "aiSettingsDescription": "AppFlowy AIを駆動するモデルを選択します。GPT 4-o、Claude 3.5、Llama 3.1、Mistral 7Bが含まれます。",
++        "aiSettingsDescription": "AI 機能で使用するモデルを選択します。",
+         "loginToEnableAIFeature": "AI機能は@:appName Cloudにログインした後に有効になります。@:appNameアカウントがない場合は、「マイアカウント」でサインアップしてください。",
+         "llmModel": "言語モデル",
+         "llmModelType": "言語モデルのタイプ",
+@@ -696,7 +696,7 @@
+         "offlineAIInstruction1": "次の手順に従って",
+         "offlineAIInstruction2": "指示",
+         "offlineAIInstruction3": "でオフラインAIを有効にします。",
+-        "offlineAIDownload1": "AppFlowy AIをまだダウンロードしていない場合は、",
++        "offlineAIDownload1": "オフライン AI パッケージをまだダウンロードしていない場合は、",
+         "offlineAIDownload2": "ダウンロード",
+         "offlineAIDownload3": "してください",
+         "activeOfflineAI": "アクティブ",
+@@ -962,7 +962,7 @@
+       "customPathPrompt": "Google Driveなどのクラウド同期フォルダに@:appNameデータフォルダを保存することはリスクを伴います。このフォルダ内のデータベースが複数の場所から同時にアクセスまたは変更されると、同期の競合やデータ破損が発生する可能性があります。",
+       "importAppFlowyData": "外部@:appNameフォルダからデータをインポート",
+       "importingAppFlowyDataTip": "データインポート中です。アプリを閉じないでください。",
+-      "importAppFlowyDataDescription": "外部@:appNameデータフォルダからデータをコピーし、現在のAppFlowyデータフォルダにインポートします。",
++      "importAppFlowyDataDescription": "外部@:appNameデータフォルダからデータをコピーし、現在のWalkup Wikiデータフォルダにインポートします。",
+       "importSuccess": "@:appNameデータフォルダのインポートに成功しました",
+       "importFailed": "@:appNameデータフォルダのインポートに失敗しました",
+       "importGuide": "詳細については、参照されたドキュメントをご確認ください。"
+@@ -1119,7 +1119,7 @@
+         "memberLimitExceeded": "メンバー制限に達しました。さらにメンバーを招待するには ",
+         "memberLimitExceededUpgrade": "アップグレード",
+         "memberLimitExceededPro": "メンバー制限に達しました。さらにメンバーが必要な場合は ",
+-        "memberLimitExceededProContact": "support@appflowy.io にご連絡ください",
++        "memberLimitExceededProContact": "ワークスペースの管理者 にご連絡ください",
+         "failedToAddMember": "メンバーの追加に失敗しました",
+         "addMemberSuccess": "メンバーが正常に追加されました",
+         "removeMember": "メンバーを削除",
+@@ -2360,7 +2360,7 @@
+     "reportPage": "ページを報告",
+     "databaseHasNotBeenPublished": "データベースの公開はまだサポートされていません。",
+     "createdWith": "作成元",
+-    "downloadApp": "AppFlowy をダウンロード",
++    "downloadApp": "ブラウザーで開く",
+     "copy": {
+       "codeBlock": "コードブロックの内容がクリップボードにコピーされました",
+       "imageBlock": "画像リンクがクリップボードにコピーされました",
+@@ -2373,7 +2373,7 @@
+     "publishFailed": "公開に失敗しました",
+     "unpublishFailed": "非公開に失敗しました",
+     "noAccessToVisit": "このページへのアクセス権がありません...",
+-    "createWithAppFlowy": "AppFlowy でウェブサイトを作成",
++    "createWithAppFlowy": "Webに公開",
+     "fastWithAI": "AIを使って迅速かつ簡単に。",
+     "tryItNow": "今すぐ試してみる",
+     "onlyGridViewCanBePublished": "グリッドビューのみが公開可能です",
+@@ -2391,7 +2391,7 @@
+     "selectWorkspace": "ワークスペースを選択",
+     "addTo": "追加",
+     "duplicateSuccessfully": "ワークスペースに追加されました",
+-    "duplicateSuccessfullyDescription": "AppFlowy がインストールされていませんか？ 「ダウンロード」をクリックすると、自動的にダウンロードが開始されます。",
++    "duplicateSuccessfullyDescription": "ページをブラウザーで開けるようになりました。",
+     "downloadIt": "ダウンロード",
+     "openApp": "アプリで開く",
+     "duplicateFailed": "複製に失敗しました",
+@@ -2412,7 +2412,7 @@
+     "continueWithApple": "Appleで続ける",
+     "moreOptions": "他のオプション",
+     "collapse": "折りたたむ",
+-    "signInAgreement": "「続ける」をクリックすると、AppFlowyの",
++    "signInAgreement": "Walkup Wiki に進みます。",
+     "and": "および",
+     "termOfUse": "利用規約",
+     "privacyPolicy": "プライバシーポリシー",
+diff --git a/src/@types/translations/ko-KR.json b/src/@types/translations/ko-KR.json
+index 6350f3b900152c859289c23682bb9442fa4e74fb..8fcaff88dea2209d92bbf0656a38f9e94277bfd1 100644
+--- a/src/@types/translations/ko-KR.json
++++ b/src/@types/translations/ko-KR.json
+@@ -117,14 +117,14 @@
+     "csv": "CSV",
+     "copyLink": "링크 복사",
+     "publishToTheWeb": "웹에 게시",
+-    "publishToTheWebHint": "AppFlowy로 웹사이트 만들기",
++    "publishToTheWebHint": "웹에 게시",
+     "publish": "게시",
+     "unPublish": "게시 취소",
+     "visitSite": "사이트 방문",
+     "exportAsTab": "다음으로 내보내기",
+     "publishTab": "게시",
+     "shareTab": "공유",
+-    "publishOnAppFlowy": "AppFlowy에 게시",
++    "publishOnAppFlowy": "웹에 게시",
+     "shareTabTitle": "협업 초대",
+     "shareTabDescription": "누구와도 쉽게 협업할 수 있습니다",
+     "copyLinkSuccess": "링크가 클립보드에 복사되었습니다",
+@@ -802,7 +802,7 @@
+       "menuLabel": "AI 설정",
+       "keys": {
+         "enableAISearchTitle": "AI 검색",
+-        "aiSettingsDescription": "선호하는 모델을 선택하여 AppFlowy AI를 구동하세요. 이제 GPT 4-o, Claude 3,5, Llama 3.1 및 Mistral 7B를 포함합니다",
++        "aiSettingsDescription": "AI 기능에 사용할 모델을 선택하세요.",
+         "loginToEnableAIFeature": "AI 기능은 @:appName Cloud에 로그인한 후에만 활성화됩니다. @:appName 계정이 없는 경우 '내 계정'에서 가입하세요",
+         "llmModel": "언어 모델",
+         "llmModelType": "언어 모델 유형",
+@@ -824,7 +824,7 @@
+         "offlineAIInstruction1": "다음을 따르세요",
+         "offlineAIInstruction2": "지침",
+         "offlineAIInstruction3": "오프라인 AI를 활성화하려면",
+-        "offlineAIDownload1": "AppFlowy AI를 다운로드하지 않은 경우",
++        "offlineAIDownload1": "오프라인 AI 패키지를 다운로드하지 않은 경우",
+         "offlineAIDownload2": "다운로드",
+         "offlineAIDownload3": "먼저 다운로드하세요",
+         "activeOfflineAI": "활성화됨",
+@@ -1098,7 +1098,7 @@
+       "customPathPrompt": "Google Drive와 같은 클라우드 동기화 폴더에 @:appName 데이터 폴더를 저장하면 위험이 발생할 수 있습니다. 이 폴더 내의 데이터베이스에 여러 위치에서 동시에 액세스하거나 수정하면 동기화 충돌 및 데이터 손상이 발생할 수 있습니다",
+       "importAppFlowyData": "외부 @:appName 폴더에서 데이터 가져오기",
+       "importingAppFlowyDataTip": "데이터 가져오는 중입니다. 앱을 닫지 마세요",
+-      "importAppFlowyDataDescription": "외부 @:appName 데이터 폴더에서 데이터를 복사하여 현재 AppFlowy 데이터 폴더로 가져옵니다",
++      "importAppFlowyDataDescription": "외부 @:appName 데이터 폴더에서 데이터를 복사하여 현재 Walkup Wiki 데이터 폴더로 가져옵니다",
+       "importSuccess": "@:appName 데이터 폴더가 성공적으로 가져왔습니다",
+       "importFailed": "@:appName 데이터 폴더 가져오기 실패",
+       "importGuide": "자세한 내용은 참조 문서를 확인하세요"
+@@ -1256,7 +1256,7 @@
+         "memberLimitExceeded": "멤버 한도에 도달했습니다. 더 많은 멤버를 초대하려면 ",
+         "memberLimitExceededUpgrade": "업그레이드",
+         "memberLimitExceededPro": "멤버 한도에 도달했습니다. 더 많은 멤버가 필요하면 ",
+-        "memberLimitExceededProContact": "support@appflowy.io에 문의하세요",
++        "memberLimitExceededProContact": "워크스페이스 관리자에게 문의하세요",
+         "failedToAddMember": "멤버 추가 실패",
+         "addMemberSuccess": "멤버가 성공적으로 추가되었습니다",
+         "removeMember": "멤버 제거",
+@@ -2623,7 +2623,7 @@
+     "reportPage": "페이지 신고",
+     "databaseHasNotBeenPublished": "데이터베이스 게시를 아직 지원하지 않습니다.",
+     "createdWith": "제작",
+-    "downloadApp": "AppFlowy 다운로드",
++    "downloadApp": "브라우저에서 열기",
+     "copy": {
+       "codeBlock": "코드 블록의 내용이 클립보드에 복사되었습니다",
+       "imageBlock": "이미지 링크가 클립보드에 복사되었습니다",
+@@ -2636,7 +2636,7 @@
+     "publishFailed": "게시 실패",
+     "unpublishFailed": "게시 취소 실패",
+     "noAccessToVisit": "이 페이지에 접근할 수 없습니다...",
+-    "createWithAppFlowy": "AppFlowy로 웹사이트 만들기",
++    "createWithAppFlowy": "웹에 게시",
+     "fastWithAI": "AI로 빠르고 쉽게.",
+     "tryItNow": "지금 시도하세요",
+     "onlyGridViewCanBePublished": "그리드 보기만 게시할 수 있습니다",
+@@ -2654,7 +2654,7 @@
+     "selectWorkspace": "작업 공간 선택",
+     "addTo": "추가",
+     "duplicateSuccessfully": "작업 공간에 추가되었습니다",
+-    "duplicateSuccessfullyDescription": "AppFlowy가 설치되어 있지 않습니까? '다운로드'를 클릭하면 다운로드가 자동으로 시작됩니다.",
++    "duplicateSuccessfullyDescription": "브라우저에서 페이지를 열 수 있습니다.",
+     "downloadIt": "다운로드",
+     "openApp": "앱에서 열기",
+     "duplicateFailed": "복제 실패",
+@@ -2673,7 +2673,7 @@
+     "continueWithApple": "Apple로 계속",
+     "moreOptions": "더 많은 옵션",
+     "collapse": "접기",
+-    "signInAgreement": "\"계속\"을 클릭하면 AppFlowy의",
++    "signInAgreement": "Walkup Wiki로 계속합니다.",
+     "and": "및",
+     "termOfUse": "이용 약관",
+     "privacyPolicy": "개인정보 보호정책",
+@@ -2825,7 +2825,7 @@
+     "joinWorkspace": "작업 공간 참여",
+     "success": "작업 공간에 성공적으로 참여했습니다",
+     "successMessage": "이제 작업 공간 내의 모든 페이지와 작업 공간에 접근할 수 있습니다.",
+-    "openWorkspace": "AppFlowy 열기",
++    "openWorkspace": "Walkup Wiki 열기",
+     "alreadyAccepted": "이미 초대를 수락했습니다",
+     "errorModal": {
+       "title": "문제가 발생했습니다",
+@@ -2851,7 +2851,7 @@
+     "title": "작업 공간 참여 요청 승인",
+     "requestSummary": "<user/>이(가) <workspace/>에 참여하고 <page/>에 접근을 요청합니다",
+     "upgrade": "업그레이드",
+-    "downloadApp": "AppFlowy 다운로드",
++    "downloadApp": "브라우저에서 열기",
+     "approveButton": "승인",
+     "approveSuccess": "성공적으로 승인되었습니다",
+     "approveError": "승인 실패, 작업 공간 플랜 한도를 초과하지 않았는지 확인하세요",
+@@ -2872,7 +2872,7 @@
+   "upgradePlanModal": {
+     "title": "Pro로 업그레이드",
+     "message": "{{name}}이(가) 무료 멤버 한도에 도달했습니다. 더 많은 멤버를 초대하려면 Pro Plan으로 업그레이드하세요.",
+-    "upgradeSteps": "AppFlowy에서 플랜을 업그레이드하는 방법:",
++    "upgradeSteps": "요금제 정보",
+     "step1": "1. 설정으로 이동",
+     "step2": "2. '플랜' 클릭",
+     "step3": "3. '플랜 변경' 선택",
+@@ -3007,11 +3007,11 @@
+     "cancelPlan": {
+       "title": "떠나셔서 아쉽습니다",
+       "success": "구독이 성공적으로 취소되었습니다",
+-      "description": "떠나셔서 아쉽습니다. AppFlowy를 개선하는 데 도움이 되도록 피드백을 듣고 싶습니다. 몇 가지 질문에 답변해 주세요.",
++      "description": "이 위키를 개선할 수 있도록 의견을 알려 주세요.",
+       "commonOther": "기타",
+       "otherHint": "여기에 답변을 작성하세요",
+       "questionOne": {
+-        "question": "AppFlowy Pro 구독을 취소하게 된 이유는 무엇입니까?",
++        "question": "요금제를 변경한 이유는 무엇인가요?",
+         "answerOne": "비용이 너무 높음",
+         "answerTwo": "기능이 기대에 미치지 못함",
+         "answerThree": "더 나은 대안을 찾음",
+@@ -3019,7 +3019,7 @@
+         "answerFive": "서비스 문제 또는 기술적 어려움"
+       },
+       "questionTwo": {
+-        "question": "미래에 AppFlowy Pro를 다시 구독할 가능성은 얼마나 됩니까?",
++        "question": "이 위키가 더 유용해지려면 무엇이 필요할까요?",
+         "answerOne": "매우 가능성이 높음",
+         "answerTwo": "어느 정도 가능성이 있음",
+         "answerThree": "잘 모르겠음",
+@@ -3034,7 +3034,7 @@
+         "answerFour": "로컬 AI 모델 액세스"
+       },
+       "questionFour": {
+-        "question": "AppFlowy에 대한 전반적인 경험을 어떻게 설명하시겠습니까?",
++        "question": "이 위키를 사용한 전반적인 경험은 어땠나요?",
+         "answerOne": "훌륭함",
+         "answerTwo": "좋음",
+         "answerThree": "보통",
+@@ -3060,7 +3060,7 @@
+   "publishSelectedViews": "선택된 보기 {{count}}개 게시",
+   "untitled": "제목 없음",
+   "addToWorkspace": "작업 공간에 추가됨",
+-  "downloadTip": "AppFlowy 앱이 설치되어 있지 않습니까? <link/> 다운로드.",
++  "downloadTip": "브라우저에서 위키를 여세요. <link/>",
+   "here": "여기",
+   "openInBrowser": "브라우저에서 열기",
+   "openInApp": "앱에서 열기",
+diff --git a/src/@types/translations/pt-BR.json b/src/@types/translations/pt-BR.json
+index 63d643879c960cee6cbba1b014196fb2b830c36f..060cfbfebc05f25c195201fb85446fdfc6db4d86 100644
+--- a/src/@types/translations/pt-BR.json
++++ b/src/@types/translations/pt-BR.json
+@@ -115,7 +115,7 @@
+     "csv": "CSV",
+     "copyLink": "Copiar link",
+     "publishToTheWeb": "Publicar na Web",
+-    "publishToTheWebHint": "Crie um site com AppFlowy",
++    "publishToTheWebHint": "Publicar na Web",
+     "publish": "Publicar",
+     "unPublish": "Remover publicação",
+     "visitSite": "Visitar site",
+diff --git a/src/@types/translations/ru-RU.json b/src/@types/translations/ru-RU.json
+index 952e311cf4fbf64e4a4d0f5ba8ebc798c619d735..15eab4a274c5a680a512119ee0a60fbba7900639 100644
+--- a/src/@types/translations/ru-RU.json
++++ b/src/@types/translations/ru-RU.json
+@@ -116,7 +116,7 @@
+     "csv": "CSV",
+     "copyLink": "Скопировать ссылку",
+     "publishToTheWeb": "Опубликовать в интернете",
+-    "publishToTheWebHint": "Создать веб-сайт с AppFlowy",
++    "publishToTheWebHint": "Опубликовать в интернете",
+     "publish": "Опубликовать",
+     "unPublish": "Отменить",
+     "visitSite": "Посетить сайт",
+@@ -2155,7 +2155,7 @@
+     "reportPage": "Донести на страницу",
+     "databaseHasNotBeenPublished": "Публикация базы данных пока не поддерживается.",
+     "createdWith": "Создано с",
+-    "downloadApp": "Скачать AppFlowy",
++    "downloadApp": "Открыть в браузере",
+     "copy": {
+       "codeBlock": "Содержимое блока кода скопировано в буфер обмена.",
+       "imageBlock": "Ссылка на изображение скопирована в буфер обмена.",
+@@ -2167,7 +2167,7 @@
+     "publishFailed": "Не удалось опубликовать.",
+     "unpublishFailed": "Не удалось отменить публикацию.",
+     "noAccessToVisit": "Нет доступа к этой странице...",
+-    "createWithAppFlowy": "Создать веб-сайт с AppFlowy",
++    "createWithAppFlowy": "Опубликовать в интернете",
+     "fastWithAI": "Быстро и легко с ИИ.",
+     "tryItNow": "Попробуй сейчас"
+   },
+@@ -2177,7 +2177,7 @@
+     "continueWithGoogle": "Продолжить с Google",
+     "continueWithGithub": "Продолжить с GitHub",
+     "continueWithDiscord": "Продолжить с Discord",
+-    "signInAgreement": "Нажимая «Продолжить» выше, вы подтверждаете, что\nвы прочитали, поняли и согласились с\nAppFlowy",
++    "signInAgreement": "Продолжить в Walkup Wiki.",
+     "and": "и",
+     "termOfUse": "Условия",
+     "privacyPolicy": "Политика конфиденциальности",
+diff --git a/src/@types/translations/th-TH.json b/src/@types/translations/th-TH.json
+index ccf6d59c6a7db30da21219cd59051f80b0e0c7df..536f299684c293ce143e2eef9c5f09bb42e5ce68 100644
+--- a/src/@types/translations/th-TH.json
++++ b/src/@types/translations/th-TH.json
+@@ -119,14 +119,14 @@
+     "csv": "CSV",
+     "copyLink": "คัดลอกลิงค์",
+     "publishToTheWeb": "เผยแพร่สู่เว็บ",
+-    "publishToTheWebHint": "สร้างเว็บไซต์ด้วย AppFlowy",
++    "publishToTheWebHint": "เผยแพร่สู่เว็บ",
+     "publish": "เผยแพร่",
+     "unPublish": "ยกเลิกการเผยแพร่",
+     "visitSite": "เยี่ยมชมเว็บไซต์",
+     "exportAsTab": "ส่งออกเป็น",
+     "publishTab": "เผยแพร่",
+     "shareTab": "แชร์",
+-    "publishOnAppFlowy": "เผยแพร่บน AppFlowy",
++    "publishOnAppFlowy": "เผยแพร่สู่เว็บ",
+     "shareTabTitle": "เชิญเพื่อการทำงานร่วมกัน",
+     "shareTabDescription": "เพื่อการทำงานร่วมกันอย่างง่ายดายกับใครก็ได้",
+     "copyLinkSuccess": "คัดลอกลิงก์ไปยังคลิปบอร์ดแล้ว",
+@@ -778,7 +778,7 @@
+       "menuLabel": "การตั้งค่า AI",
+       "keys": {
+         "enableAISearchTitle": "การค้นหาด้วย AI",
+-        "aiSettingsDescription": "เลือกโมเดลที่คุณต้องการใช้เพื่อขับเคลื่อน AppFlowy AI ขณะนี้มี GPT-4, Claude 3.5, Llama 3.1, และ Mistral 7B",
++        "aiSettingsDescription": "เลือกโมเดลที่จะใช้กับฟีเจอร์ AI",
+         "loginToEnableAIFeature": "ฟีเจอร์ AI จะเปิดใช้งานได้หลังจากเข้าสู่ระบบด้วย @:appName Cloud เท่านั้น หากคุณไม่มีบัญชี @:appName ให้ไปที่ 'บัญชีของฉัน' เพื่อลงทะเบียน",
+         "llmModel": "โมเดลภาษา",
+         "llmModelType": "ประเภทของโมเดลภาษา",
+@@ -800,7 +800,7 @@
+         "offlineAIInstruction1": "ติดตาม",
+         "offlineAIInstruction2": "คำแนะนำ",
+         "offlineAIInstruction3": "เพื่อเปิดใช้งาน AI แบบออฟไลน์",
+-        "offlineAIDownload1": "หากคุณยังไม่ได้ดาวน์โหลด AppFlowy AI, กรุณา",
++        "offlineAIDownload1": "หากคุณยังไม่ได้ดาวน์โหลดแพ็กเกจ AI แบบออฟไลน์ โปรด",
+         "offlineAIDownload2": "ดาวน์โหลด",
+         "offlineAIDownload3": "เป็นอันดับแรก",
+         "activeOfflineAI": "ใช้งานอยู่",
+@@ -1045,7 +1045,7 @@
+       "cloudServerType": "เซิร์ฟเวอร์คลาวด์",
+       "cloudServerTypeTip": "โปรดทราบว่าอาจมีการออกจากระบบบัญชีปัจจุบันของคุณหลังจากเปลี่ยนเซิร์ฟเวอร์คลาวด์",
+       "cloudLocal": "ในเครื่อง",
+-      "cloudAppFlowy": "คลาวด์ของ AppFlowy",
++      "cloudAppFlowy": "คลาวด์ของ Walkup Wiki",
+       "cloudAppFlowySelfHost": "@:appName คลาวด์ที่โฮสต์เอง",
+       "appFlowyCloudUrlCanNotBeEmpty": "URL ของคลาวด์ไม่สามารถเว้นว่างได้",
+       "clickToCopy": "คลิกเพื่อคัดลอก",
+@@ -1069,10 +1069,10 @@
+       "historicalUserList": "ประวัติการเข้าสู่ระบบของผู้ใช้",
+       "historicalUserListTooltip": "รายการนี้จะแสดงบัญชีที่ไม่ระบุตัวตนของคุณ คุณสามารถคลิกที่บัญชีเพื่อดูรายละเอียดได้ บัญชีที่ไม่เปิดเผยตัวตนถูกสร้างขึ้นโดยการคลิกปุ่ม 'เริ่มต้น'",
+       "openHistoricalUser": "คลิกเพื่อเปิดบัญชีที่ไม่ระบุตัวตน",
+-      "customPathPrompt": "การจัดเก็บโฟลเดอร์ข้อมูลของ AppFlowy ไว้ในโฟลเดอร์ที่ซิงค์บนคลาวด์ เช่น Google Drive อาจทำให้เกิดความเสี่ยงได้ หากมีการเข้าถึงหรือแก้ไขฐานข้อมูลภายในโฟลเดอร์นี้จากหลายตำแหน่งพร้อมกัน อาจส่งผลให้เกิดความขัดแย้งในการซิงโครไนซ์และข้อมูลอาจเสียหายได้",
++      "customPathPrompt": "การจัดเก็บโฟลเดอร์ข้อมูลของ Walkup Wiki ไว้ในโฟลเดอร์ที่ซิงค์บนคลาวด์ เช่น Google Drive อาจทำให้เกิดความเสี่ยงได้ หากมีการเข้าถึงหรือแก้ไขฐานข้อมูลภายในโฟลเดอร์นี้จากหลายตำแหน่งพร้อมกัน อาจส่งผลให้เกิดความขัดแย้งในการซิงโครไนซ์และข้อมูลอาจเสียหายได้",
+       "importAppFlowyData": "นำเข้าข้อมูลจากโฟลเดอร์ @:appName ภายนอก",
+       "importingAppFlowyDataTip": "กำลังดำเนินการนำเข้าข้อมูล โปรดอย่าปิดแอป",
+-      "importAppFlowyDataDescription": "คัดลอกข้อมูลจากโฟลเดอร์ข้อมูลภายนอกของ @:appName และนำเข้าไปยังโฟลเดอร์ข้อมูล AppFlowy ปัจจุบัน",
++      "importAppFlowyDataDescription": "คัดลอกข้อมูลจากโฟลเดอร์ข้อมูลภายนอกของ @:appName และนำเข้าไปยังโฟลเดอร์ข้อมูล Walkup Wiki ปัจจุบัน",
+       "importSuccess": "นำเข้าโฟลเดอร์ข้อมูล @:appName สำเร็จแล้ว",
+       "importFailed": "การนำเข้าโฟลเดอร์ข้อมูล @:appName ล้มเหลว",
+       "importGuide": "สำหรับรายละเอียดเพิ่มเติม โปรดตรวจสอบเอกสารอ้างอิง"
+@@ -1175,7 +1175,7 @@
+       "themeUpload": {
+         "button": "อัปโหลด",
+         "uploadTheme": "อัปโหลดธีม",
+-        "description": "อัปโหลดธีม AppFlowy ของคุณเองโดยใช้ปุ่มด้านล่าง",
++        "description": "อัปโหลดธีม Walkup Wiki ของคุณเองโดยใช้ปุ่มด้านล่าง",
+         "loading": "โปรดรอสักครู่ในขณะที่เราตรวจสอบและอัปโหลดธีมของคุณ...",
+         "uploadSuccess": "อัปโหลดธีมของคุณสำเร็จแล้ว",
+         "deletionFailure": "ไม่สามารถลบธีมได้ ลองลบมันด้วยตนเอง",
+@@ -1232,7 +1232,7 @@
+         "memberLimitExceeded": "จำนวนสมาชิกถึงขีดจำกัดแล้ว เพื่อเชิญสมาชิกเพิ่มเติม กรุณา...",
+         "memberLimitExceededUpgrade": "อัพเกรด",
+         "memberLimitExceededPro": "จำนวนสมาชิกถึงขีดจำกัดแล้ว หากต้องการสมาชิกเพิ่มเติม กรุณาติดต่อ ",
+-        "memberLimitExceededProContact": "support@appflowy.io",
++        "memberLimitExceededProContact": "ผู้ดูแลพื้นที่ทำงานของคุณ",
+         "failedToAddMember": "เพิ่มสมาชิกไม่สำเร็จ",
+         "addMemberSuccess": "เพิ่มสมาชิกสำเร็จ",
+         "removeMember": "ลบสมาชิก",
+@@ -1248,7 +1248,7 @@
+       "defaultLocation": "อ่านไฟล์และสถานที่เก็บข้อมูล",
+       "exportData": "ส่งออกข้อมูลของคุณ",
+       "doubleTapToCopy": "แตะสองครั้งเพื่อคัดลอกเส้นทาง",
+-      "restoreLocation": "กู้คืนเป็นเส้นทางเริ่มต้นของ AppFlowy",
++      "restoreLocation": "กู้คืนเป็นเส้นทางเริ่มต้นของ Walkup Wiki",
+       "customizeLocation": "เปิดโฟลเดอร์อื่น",
+       "restartApp": "โปรดรีสตาร์ทแอปเพื่อให้การเปลี่ยนแปลงมีผล",
+       "exportDatabase": "ส่งออกฐานข้อมูล",
+@@ -1260,10 +1260,10 @@
+       "defineWhereYourDataIsStored": "ระบุตำแหน่งที่เก็บข้อมูลของคุณ",
+       "open": "เปิด",
+       "openFolder": "เปิดโฟลเดอร์ที่มีอยู่",
+-      "openFolderDesc": "อ่านและเขียนลงในโฟลเดอร์ AppFlowy ที่มีอยู่ของคุณ",
++      "openFolderDesc": "อ่านและเขียนลงในโฟลเดอร์ Walkup Wiki ที่มีอยู่ของคุณ",
+       "folderHintText": "ชื่อโฟลเดอร์",
+       "location": "สร้างโฟลเดอร์ใหม่",
+-      "locationDesc": "เลือกชื่อสำหรับโฟลเดอร์ข้อมูล AppFlowy ของคุณ",
++      "locationDesc": "เลือกชื่อสำหรับโฟลเดอร์ข้อมูล Walkup Wiki ของคุณ",
+       "browser": "เรียกดู",
+       "create": "สร้าง",
+       "set": "ตั้งค่า",
+@@ -1274,7 +1274,7 @@
+       "change": "เปลี่ยน",
+       "openLocationTooltips": "เปิดไดเร็กทอรีข้อมูลอื่น",
+       "openCurrentDataFolder": "เปิดไดเร็กทอรีข้อมูลปัจจุบัน",
+-      "recoverLocationTooltips": "รีเซ็ตเป็นไดเร็กทอรีข้อมูลเริ่มต้นของ AppFlowy",
++      "recoverLocationTooltips": "รีเซ็ตเป็นไดเร็กทอรีข้อมูลเริ่มต้นของ Walkup Wiki",
+       "exportFileSuccess": "ส่งออกไฟล์สำเร็จ!",
+       "exportFileFail": "ส่งออกไฟล์ล้มเหลว!",
+       "export": "ส่งออก",
+@@ -2126,7 +2126,7 @@
+     "duplicateEvent": "ทำสำเนาเหตุการณ์"
+   },
+   "errorDialog": {
+-    "title": "ข้อผิดพลาด AppFlowy",
++    "title": "ข้อผิดพลาด Walkup Wiki",
+     "howToFixFallback": "ขออภัยในความไม่สะดวก! ส่งปัญหาบนหน้า GitHub ของเราอธิบายถึงข้อผิดพลาดของคุณ",
+     "howToFixFallbackHint1": "ขออภัยในความไม่สะดวก! ส่งปัญหาของคุณมาที่ ",
+     "howToFixFallbackHint2": " หน้าที่อธิบายข้อผิดพลาดของคุณ",
+@@ -2594,7 +2594,7 @@
+     "reportPage": "รายงานหน้า",
+     "databaseHasNotBeenPublished": "ยังไม่รองรับการเผยแพร่ฐานข้อมูล",
+     "createdWith": "สร้างด้วย",
+-    "downloadApp": "ดาวน์โหลด AppFlowy",
++    "downloadApp": "เปิดในเบราว์เซอร์",
+     "copy": {
+       "codeBlock": "คัดลอกเนื้อหาของโค้ดบล็อคไปยังคลิปบอร์ดแล้ว",
+       "imageBlock": "คัดลอกลิงก์รูปภาพไปยังคลิปบอร์ดแล้ว",
+@@ -2607,7 +2607,7 @@
+     "publishFailed": "เผยแพร่ไม่สำเร็จ",
+     "unpublishFailed": "ยกเลิกการเผยแพร่ไม่สำเร็จ",
+     "noAccessToVisit": "ไม่มีการเข้าถึงหน้านี้...",
+-    "createWithAppFlowy": "สร้างเว็บไซต์ด้วย AppFlowy",
++    "createWithAppFlowy": "เผยแพร่สู่เว็บ",
+     "fastWithAI": "รวดเร็วและง่ายดายด้วย AI",
+     "tryItNow": "ลองเลยตอนนี้",
+     "onlyGridViewCanBePublished": "สามารถเผยแพร่ได้เฉพาะมุมมองแบบกริดเท่านั้น",
+@@ -2625,7 +2625,7 @@
+     "selectWorkspace": "เลือกพื้นที่ทำงาน",
+     "addTo": "เพิ่มไปยัง",
+     "duplicateSuccessfully": "เพิ่มไปที่พื้นที่ทำงานของคุณแล้ว",
+-    "duplicateSuccessfullyDescription": "ยังไม่ได้ติดตั้ง AppFlowy ใช่ไหม? การดาวน์โหลดจะเริ่มต้นโดยอัตโนมัติหลังจากที่คุณคลิก 'ดาวน์โหลด'",
++    "duplicateSuccessfullyDescription": "คุณสามารถเปิดหน้านี้ในเบราว์เซอร์ได้แล้ว",
+     "downloadIt": "ดาวน์โหลด",
+     "openApp": "เปิดในแอป",
+     "duplicateFailed": "ทำสำเนาไม่สำเร็จ",
+@@ -2646,7 +2646,7 @@
+     "continueWithApple": "ดำเนินการต่อด้วย Apple ",
+     "moreOptions": "ตัวเลือกเพิ่มเติม",
+     "collapse": "ยุบ",
+-    "signInAgreement": "โดยการคลิก \"ดำเนินการต่อ\" ด้านบน, คุณตกลงตามข้อกำหนดของ AppFlowy",
++    "signInAgreement": "ไปยัง Walkup Wiki",
+     "and": "และ",
+     "termOfUse": "เงื่อนไข",
+     "privacyPolicy": "นโยบายความเป็นส่วนตัว",
+@@ -2802,7 +2802,7 @@
+     "joinWorkspace": "เข้าร่วมพื้นที่ทำงาน",
+     "success": "คุณได้เข้าร่วมพื้นที่ทำงานเรียบร้อยแล้ว",
+     "successMessage": "ตอนนี้คุณสามารถเข้าถึงหน้า และพื้นที่ทำงานทั้งหมดภายในนั้นได้แล้ว",
+-    "openWorkspace": "เปิด AppFlowy",
++    "openWorkspace": "เปิด Walkup Wiki",
+     "alreadyAccepted": "คุณได้ยอมรับคำเชิญแล้ว",
+     "errorModal": {
+       "title": "มีบางอย่างผิดพลาด",
+@@ -2828,7 +2828,7 @@
+     "title": "อนุมัติคำขอเข้าร่วมพื้นที่ทำงาน",
+     "requestSummary": "<user/> ขอเข้าร่วม <workspace/> และเข้าถึง <page/>",
+     "upgrade": "อัพเกรด",
+-    "downloadApp": "ดาวน์โหลด AppFlowy",
++    "downloadApp": "เปิดในเบราว์เซอร์",
+     "approveButton": "อนุมัติ",
+     "approveSuccess": "ได้รับการอนุมัติเรียบร้อยแล้ว",
+     "approveError": "ไม่สามารถอนุมัติได้ โปรดตรวจสอบให้แน่ใจว่าไม่เกินขีดจำกัดของแผนพื้นที่ทำงาน",
+@@ -2849,7 +2849,7 @@
+   "upgradePlanModal": {
+     "title": "อัพเกรดเป็น Pro",
+     "message": "{name} ได้ถึงขีดจำกัดของสมาชิกฟรีแล้ว อัปเกรดเป็นแผน Pro เพื่อเชิญสมาชิกเพิ่ม",
+-    "upgradeSteps": "วิธีอัพเกรดแผนของคุณบน AppFlowy:",
++    "upgradeSteps": "ข้อมูลแผน",
+     "step1": "1. ไปที่การตั้งค่า",
+     "step2": "2. คลิกที่ 'แผน'",
+     "step3": "3. เลือก 'เปลี่ยนแผน'",
+diff --git a/src/@types/translations/tr-TR.json b/src/@types/translations/tr-TR.json
+index a0479e08072902daa173fd23e04c6987b235d270..17e8feab04bcf916e6d189ce745ca8d4d4322d0a 100644
+--- a/src/@types/translations/tr-TR.json
++++ b/src/@types/translations/tr-TR.json
+@@ -115,14 +115,14 @@
+     "csv": "CSV",
+     "copyLink": "Bağlantıyı Kopyala",
+     "publishToTheWeb": "Web'de Yayınla",
+-    "publishToTheWebHint": "AppFlowy ile bir web sitesi oluşturun",
++    "publishToTheWebHint": "Web'de Yayınla",
+     "publish": "Yayınla",
+     "unPublish": "Yayından kaldır",
+     "visitSite": "Siteyi ziyaret et",
+     "exportAsTab": "Şu şekilde dışa aktar",
+     "publishTab": "Yayınla",
+     "shareTab": "Paylaş",
+-    "publishOnAppFlowy": "AppFlowy'de yayınla",
++    "publishOnAppFlowy": "Web'de Yayınla",
+     "copyLinkSuccess": "Bağlantı panoya kopyalandı",
+     "copyLinkFailed": "Bağlantı panoya kopyalanamadı"
+   },
+@@ -167,8 +167,8 @@
+   "newBoardText": "Yeni pano",
+   "chat": {
+     "newChat": "Yapay Zeka Sohbeti",
+-    "inputMessageHint": "AppFlowy Yapay Zekasına mesaj gönder",
+-    "unsupportedCloudPrompt": "Bu özellik yalnızca AppFlowy Cloud kullanıldığında kullanılabilir",
++    "inputMessageHint": "Yapay zekâya mesaj gönder",
++    "unsupportedCloudPrompt": "Bu özellik bu çalışma alanında kullanılamıyor",
+     "relatedQuestion": "İlgili",
+     "serverUnavailable": "Hizmet geçici olarak kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
+     "aiServerUnavailable": "🌈 Üzgünüz! 🌈. Bir tek boynuzlu at yanıtımızı yedi. Lütfen tekrar deneyin!",
+@@ -877,7 +877,7 @@
+       "commonOther": "Diğer",
+       "otherHint": "Cevabınızı buraya yazın",
+       "questionOne": {
+-        "question": "AppFlowy Pro aboneliğinizi iptal etmenize ne sebep oldu?",
++        "question": "Planınızı değiştirme nedeniniz neydi?",
+         "answerOne": "Maliyet çok yüksek",
+         "answerTwo": "Özellikler beklentileri karşılamadı",
+         "answerThree": "Daha iyi bir alternatif buldum",
+@@ -885,7 +885,7 @@
+         "answerFive": "Hizmet sorunu veya teknik zorluklar"
+       },
+       "questionTwo": {
+-        "question": "Gelecekte AppFlowy Pro'ya yeniden abone olmayı ne kadar olası görüyorsunuz?",
++        "question": "Bu wikiyi sizin için daha kullanışlı kılacak değişiklikler nelerdir?",
+         "answerOne": "Çok olası",
+         "answerTwo": "Biraz olası",
+         "answerThree": "Emin değilim",
+@@ -900,7 +900,7 @@
+         "answerFour": "Yerel Yapay Zeka modellerine erişim"
+       },
+       "questionFour": {
+-        "question": "AppFlowy ile genel deneyiminizi nasıl tanımlarsınız?",
++        "question": "Bu wikiyle ilgili genel deneyiminizi nasıl tanımlarsınız?",
+         "answerOne": "Harika",
+         "answerTwo": "İyi",
+         "answerThree": "Ortalama",
+@@ -957,7 +957,7 @@
+       "customPathPrompt": "@:appName veri klasörünü Google Drive gibi bulutla senkronize edilmiş bir klasörde saklamak risk oluşturabilir. Bu klasördeki veritabanına aynı anda birden fazla konumdan erişilir veya değiştirilirse, senkronizasyon çakışmaları ve olası veri bozulmasıyla sonuçlanabilir",
+       "importAppFlowyData": "Harici @:appName Klasöründen Veri Al",
+       "importingAppFlowyDataTip": "Veri aktarımı devam ediyor. Lütfen uygulamayı kapatmayın",
+-      "importAppFlowyDataDescription": "Harici bir @:appName veri klasöründen veri kopyalayın ve geçerli AppFlowy veri klasörüne aktarın",
++      "importAppFlowyDataDescription": "Harici bir @:appName veri klasöründen veri kopyalayın ve geçerli Walkup Wiki veri klasörüne aktarın",
+       "importSuccess": "@:appName veri klasörü başarıyla alındı",
+       "importFailed": "@:appName veri klasörü alınamadı",
+       "importGuide": "Daha fazla bilgi için lütfen referans belgeyi kontrol edin"
+@@ -1096,7 +1096,7 @@
+         "memberLimitExceeded": "Üye sınırı aşıldı, daha fazla üye davet etmek için lütfen ",
+         "memberLimitExceededUpgrade": "yükseltin",
+         "memberLimitExceededPro": "Üye sınırı aşıldı, daha fazla üyeye ihtiyacınız varsa lütfen ",
+-        "memberLimitExceededProContact": "support@appflowy.io ile iletişime geçin",
++        "memberLimitExceededProContact": "çalışma alanı yöneticiniz ile iletişime geçin",
+         "failedToAddMember": "Üye eklenemedi",
+         "addMemberSuccess": "Üye başarıyla eklendi",
+         "removeMember": "Üyeyi Kaldır",
+@@ -2256,7 +2256,7 @@
+     "reportPage": "Sayfayı bildir",
+     "databaseHasNotBeenPublished": "Veritabanı yayınlama henüz desteklenmemektedir.",
+     "createdWith": "Şununla oluşturuldu",
+-    "downloadApp": "AppFlowy'i İndir",
++    "downloadApp": "Tarayıcıda aç",
+     "copy": {
+       "codeBlock": "Kod bloğunun içeriği panoya kopyalandı",
+       "imageBlock": "Resim bağlantısı panoya kopyalandı",
+@@ -2268,7 +2268,7 @@
+     "publishFailed": "Yayınlama başarısız oldu",
+     "unpublishFailed": "Yayından kaldırma başarısız oldu",
+     "noAccessToVisit": "Bu sayfaya erişim yok...",
+-    "createWithAppFlowy": "AppFlowy ile bir web sitesi oluşturun",
++    "createWithAppFlowy": "Web'de Yayınla",
+     "fastWithAI": "Yapay Zeka ile hızlı ve kolay.",
+     "tryItNow": "Şimdi deneyin",
+     "onlyGridViewCanBePublished": "Yalnızca Kılavuz görünümü yayınlanabilir",
+@@ -2288,7 +2288,7 @@
+     "continueWithGoogle": "Google ile Devam Et",
+     "continueWithGithub": "GitHub ile Devam Et",
+     "continueWithDiscord": "Discord ile Devam Et",
+-    "signInAgreement": "Yukarıdaki \"Devam Et\" düğmesine tıklayarak,\nAppFlowy'nin",
++    "signInAgreement": "Walkup Wiki’ye devam edin.",
+     "and": "ve",
+     "termOfUse": "Kullanım Koşulları",
+     "privacyPolicy": "Gizlilik Politikası",
+diff --git a/src/@types/translations/uk-UA.json b/src/@types/translations/uk-UA.json
+index 07853b1512ec49389ddceaa26ca30f02fe10525e..deb8a37340f2c5c94c2cc14598641c18109fb0dd 100644
+--- a/src/@types/translations/uk-UA.json
++++ b/src/@types/translations/uk-UA.json
+@@ -81,7 +81,7 @@
+     "resetWorkspacePrompt": "Скидання робочого простору призведе до видалення всіх сторінок та даних у ньому. Ви впевнені, що хочете скинути робочий простір? Також ви можете звернутися до служби підтримки для відновлення робочого простору",
+     "hint": "робочий простір",
+     "notFoundError": "Робочий простір не знайдено",
+-    "failedToLoad": "Щось пішло не так! Не вдалося завантажити робочий простір. Спробуйте закрити будь-який відкритий екземпляр AppFlowy та спробуйте ще раз.",
++    "failedToLoad": "Щось пішло не так! Не вдалося завантажити робочий простір. Спробуйте закрити будь-який відкритий екземпляр Walkup Wiki та спробуйте ще раз.",
+     "errorActions": {
+       "reportIssue": "Повідомити про проблему",
+       "reportIssueOnGithub": "Повідомити про проблему на Github",
+@@ -115,7 +115,7 @@
+     "csv": "CSV",
+     "copyLink": "Скопіювати посилання",
+     "publishToTheWeb": "Опублікувати в Інтернеті",
+-    "publishToTheWebHint": "Створіть веб-сайт за допомогою AppFlowy",
++    "publishToTheWebHint": "Опублікувати в Інтернеті",
+     "publish": "Опублікувати",
+     "unPublish": "Скасувати публікацію",
+     "visitSite": "Відвідайте сайт",
+@@ -697,7 +697,7 @@
+         "offlineAIInstruction1": "Дотримуйтесь",
+         "offlineAIInstruction2": "інструкція",
+         "offlineAIInstruction3": "увімкнути автономний AI.",
+-        "offlineAIDownload1": "Якщо ви не завантажили AppFlowy AI, будь ласка",
++        "offlineAIDownload1": "Якщо ви не завантажили пакет ШІ для роботи офлайн, будь ласка",
+         "offlineAIDownload2": "завантажити",
+         "offlineAIDownload3": "це перше",
+         "activeOfflineAI": "Активний",
+@@ -888,7 +888,7 @@
+       "commonOther": "Інший",
+       "otherHint": "Напишіть свою відповідь тут",
+       "questionOne": {
+-        "question": "Що спонукало вас скасувати підписку на AppFlowy Pro?",
++        "question": "Чому ви змінили свій тарифний план?",
+         "answerOne": "Зависока вартість",
+         "answerTwo": "Характеристики не виправдали очікувань",
+         "answerThree": "Знайшов кращу альтернативу",
+@@ -896,7 +896,7 @@
+         "answerFive": "Проблема з обслуговуванням або технічні проблеми"
+       },
+       "questionTwo": {
+-        "question": "Наскільки ймовірно, що ви подумаєте про повторну підписку на AppFlowy Pro у майбутньому?",
++        "question": "Що зробило б цю вікі кориснішою для вас?",
+         "answerOne": "Ймовірно",
+         "answerTwo": "Певною мірою ймовірно",
+         "answerThree": "Не впевнений",
+@@ -911,7 +911,7 @@
+         "answerFour": "Доступ до локальних моделей ШІ"
+       },
+       "questionFour": {
+-        "question": "Як би ви описали свій загальний досвід роботи з AppFlowy?",
++        "question": "Як би ви описали свій загальний досвід роботи з цією вікі?",
+         "answerOne": "Чудово",
+         "answerTwo": "Добре",
+         "answerThree": "Середній",
+@@ -966,7 +966,7 @@
+       "customPathPrompt": "Зберігання папки даних @:appName у папці, що синхронізується з хмарою, як-от Google Drive, може становити ризик. Якщо база даних у цій папці доступна або змінена з кількох місць одночасно, це може призвести до конфліктів синхронізації та можливого пошкодження даних",
+       "importAppFlowyData": "Імпорт даних із зовнішньої @:appName",
+       "importingAppFlowyDataTip": "Виконується імпорт даних. Будь ласка, не закривайте додаток",
+-      "importAppFlowyDataDescription": "Скопіюйте дані із зовнішньої папки @:appName та імпортуйте їх у поточну папку даних AppFlowy",
++      "importAppFlowyDataDescription": "Скопіюйте дані із зовнішньої папки @:appName та імпортуйте їх у поточну папку даних Walkup Wiki",
+       "importSuccess": "Папку даних @:appName успішно імпортовано",
+       "importFailed": "Не вдалося імпортувати папку даних @:appName",
+       "importGuide": "Щоб отримати додаткові відомості, перегляньте документ, на який посилається"
+@@ -1124,7 +1124,7 @@
+         "memberLimitExceeded": "Досягнуто обмеження кількості учасників, будь ласка, запросіть більше учасників ",
+         "memberLimitExceededUpgrade": "оновлення",
+         "memberLimitExceededPro": "Досягнуто ліміту учасників, якщо вам потрібно більше учасників, зв’яжіться ",
+-        "memberLimitExceededProContact": "support@appflowy.io",
++        "memberLimitExceededProContact": "адміністратор вашого робочого простору",
+         "failedToAddMember": "Не вдалося додати учасника",
+         "addMemberSuccess": "Учасника успішно додано",
+         "removeMember": "Видалити учасника",
+@@ -2415,7 +2415,7 @@
+     "reportPage": "Сторінка звіту",
+     "databaseHasNotBeenPublished": "Публікація бази даних ще не підтримується.",
+     "createdWith": "Створено за допомогою",
+-    "downloadApp": "Завантажити AppFlowy",
++    "downloadApp": "Відкрити в браузері",
+     "copy": {
+       "codeBlock": "Вміст блоку коду скопійовано в буфер обміну",
+       "imageBlock": "Посилання на зображення скопійовано в буфер обміну",
+@@ -2428,7 +2428,7 @@
+     "publishFailed": "Не вдалося опублікувати",
+     "unpublishFailed": "Не вдалося скасувати публікацію",
+     "noAccessToVisit": "Немає доступу до цієї сторінки...",
+-    "createWithAppFlowy": "Створіть веб-сайт за допомогою AppFlowy",
++    "createWithAppFlowy": "Опублікувати в Інтернеті",
+     "fastWithAI": "Швидко та легко з AI.",
+     "tryItNow": "Спробуй зараз",
+     "onlyGridViewCanBePublished": "Можна опублікувати лише режим сітки",
+@@ -2463,7 +2463,7 @@
+     "continueWithGoogle": "Продовжуйте з Google",
+     "continueWithGithub": "Продовжити з GitHub",
+     "continueWithDiscord": "Продовжуйте з Discord",
+-    "signInAgreement": "Натиснувши «Продовжити» вище, ви підтверджуєте це\nви прочитали, зрозуміли та погодилися\nAppFlowy",
++    "signInAgreement": "Перейти до Walkup Wiki.",
+     "and": "і",
+     "termOfUse": "Умови",
+     "privacyPolicy": "Політика конфіденційності",
+diff --git a/src/@types/translations/ur.json b/src/@types/translations/ur.json
+index eab6c4b8eeb9aa4fcd31b1531834c35182b23979..aebbace5093a0ef254b3b9f868dee81faddb3383 100644
+--- a/src/@types/translations/ur.json
++++ b/src/@types/translations/ur.json
+@@ -278,7 +278,7 @@
+             },
+             "themeUpload": {
+                 "button": "اپ لوڈ کریں",
+-                "description": "نیچے دیے گئے بٹن کا استعمال کرتے ہوئے اپنا اپنا AppFlowy تھیم اپ لوڈ کریں۔",
++                "description": "نیچے دیے گئے بٹن کا استعمال کرتے ہوئے اپنا اپنا Walkup Wiki تھیم اپ لوڈ کریں۔",
+                 "failure": "اپ لوڈ کیا گیا تھیم ایک غیر معتبر فارمیٹ میں تھا۔",
+                 "loading": "براہ کرم انتظار کریں جب ہم آپ کے تھیم کو تصدیق اور اپ لوڈ کرتے ہیں۔...",
+                 "uploadSuccess": "آپ کا تھیم کامیابی کے ساتھ اپ لوڈ کر دیا گیا",
+@@ -296,7 +296,7 @@
+             "defaultLocation": "فائلیں اور ڈیٹا اسٹوریج کی جگہ پڑھیں",
+             "exportData": "اپنے ڈیٹا کو برآمد کریں",
+             "doubleTapToCopy": "راستہ کاپی کرنے کے لیے دو بار ٹیپ کریں",
+-            "restoreLocation": "AppFlowy ڈیفالٹ راستے پر بحال کریں",
++            "restoreLocation": "Walkup Wiki ڈیفالٹ راستے پر بحال کریں",
+             "customizeLocation": "دوسرا فولڈر کھولیں",
+             "restartApp": "تبدیلیوں کو لاگو کرنے کے لیے براہ کرم ایپ کو دوبارہ شروع کریں۔",
+             "exportDatabase": "ڈیٹابیس برآمد کریں",
+@@ -308,10 +308,10 @@
+             "defineWhereYourDataIsStored": "تعریف کریں کہ آپ کا ڈیٹا کہاں ذخیرہ کیا گیا ہے",
+             "open": "کھولیں",
+             "openFolder": "موجودہ فولڈر کھولیں",
+-            "openFolderDesc": "اسے پڑھیں اور اپنے موجودہ AppFlowy فولڈر میں لکھیں",
++            "openFolderDesc": "اسے پڑھیں اور اپنے موجودہ Walkup Wiki فولڈر میں لکھیں",
+             "folderHintText": "فولڈر کا نام",
+             "location": "نیا فولڈر بنانا",
+-            "locationDesc": "اپنے AppFlowy ڈیٹا فولڈر کے لیے نام منتخب کریں",
++            "locationDesc": "اپنے Walkup Wiki ڈیٹا فولڈر کے لیے نام منتخب کریں",
+             "browser": "براؤز کریں",
+             "create": "بنائیں",
+             "set": "سیٹ کریں",
+@@ -322,7 +322,7 @@
+             "change": "تبدیل کریں",
+             "openLocationTooltips": "دوسرا ڈیٹا ڈائرکٹری کھولیں",
+             "openCurrentDataFolder": "موجودہ ڈیٹا ڈائرکٹری کھولیں",
+-            "recoverLocationTooltips": "AppFlowy کی ڈیفالٹ ڈیٹا ڈائرکٹری پر ری سیٹ کریں",
++            "recoverLocationTooltips": "Walkup Wiki کی ڈیفالٹ ڈیٹا ڈائرکٹری پر ری سیٹ کریں",
+             "exportFileSuccess": "فائل کو کامیابی کے ساتھ برآمد کیا!",
+             "exportFileFail": "فائل برآمد کرنے میں ناکام ہو گیا!",
+             "export": "برآمد کریں"
+@@ -675,7 +675,7 @@
+         "referencedCalendarPrefix": "کے نظارہ"
+     },
+     "errorDialog": {
+-        "title": "AppFlowy کی غلطی",
++        "title": "Walkup Wiki کی غلطی",
+         "howToFixFallback": "اس پریشانی کے لیے معذرت چاہتے ہیں! اپنی غلطی کی وضاحت کرنے والا ایک ایشو ہماری گٹ ہب پیج پر جمع کریں۔",
+         "github": "گٹ ہب پر دیکھیں"
+     },
+diff --git a/src/@types/translations/vi-VN.json b/src/@types/translations/vi-VN.json
+index 9ae87f38ae4779ed0b6014156c43ec3a9b13da9f..bb13e5c65586af7f5e91baac5185bde8794238bc 100644
+--- a/src/@types/translations/vi-VN.json
++++ b/src/@types/translations/vi-VN.json
+@@ -116,7 +116,7 @@
+     "csv": "CSV",
+     "copyLink": "Sao chép đường dẫn",
+     "publishToTheWeb": "Xuất bản lên Web",
+-    "publishToTheWebHint": "Tạo trang web với AppFlowy",
++    "publishToTheWebHint": "Xuất bản lên Web",
+     "publish": "Xuất bản",
+     "unPublish": "Hủy xuất bản",
+     "visitSite": "Truy cập trang web",
+@@ -681,7 +681,7 @@
+       "menuLabel": "Cài đặt AI",
+       "keys": {
+         "enableAISearchTitle": "Tìm kiếm AI",
+-        "aiSettingsDescription": "Chọn mô hình ưa thích của bạn để hỗ trợ AppFlowy AI. Bây giờ bao gồm GPT 4-o, Claude 3,5, Llama 3.1 và Mistral 7B",
++        "aiSettingsDescription": "Chọn mô hình dùng cho các tính năng AI.",
+         "loginToEnableAIFeature": "Các tính năng AI chỉ được bật sau khi đăng nhập bằng @:appName Cloud. Nếu bạn không có tài khoản @:appName , hãy vào 'Tài khoản của tôi' để đăng ký",
+         "llmModel": "Mô hình ngôn ngữ",
+         "llmModelType": "Kiểu mô hình ngôn ngữ",
+@@ -703,7 +703,7 @@
+         "offlineAIInstruction1": "Theo dõi",
+         "offlineAIInstruction2": "chỉ dẫn",
+         "offlineAIInstruction3": "để kích hoạt AI ngoại tuyến.",
+-        "offlineAIDownload1": "Nếu bạn chưa tải xuống AppFlowy AI, vui lòng",
++        "offlineAIDownload1": "Nếu bạn chưa tải gói AI ngoại tuyến, vui lòng",
+         "offlineAIDownload2": "tải về",
+         "offlineAIDownload3": "nó đầu tiên",
+         "activeOfflineAI": "Tích cực",
+@@ -1126,7 +1126,7 @@
+         "memberLimitExceeded": "Đã đạt đến giới hạn thành viên, vui lòng mời thêm thành viên ",
+         "memberLimitExceededUpgrade": "nâng cấp",
+         "memberLimitExceededPro": "Đã đạt đến giới hạn thành viên, nếu bạn cần thêm thành viên hãy liên hệ ",
+-        "memberLimitExceededProContact": "support@appflowy.io",
++        "memberLimitExceededProContact": "quản trị viên không gian làm việc của bạn",
+         "failedToAddMember": "Không thêm được thành viên",
+         "addMemberSuccess": "Thành viên đã được thêm thành công",
+         "removeMember": "Xóa thành viên",
+@@ -2380,7 +2380,7 @@
+     "reportPage": "Báo cáo trang",
+     "databaseHasNotBeenPublished": "Việc xuất bản cơ sở dữ liệu hiện chưa được hỗ trợ.",
+     "createdWith": "Được tạo ra với",
+-    "downloadApp": "Tải AppFlowy",
++    "downloadApp": "Mở trong trình duyệt",
+     "copy": {
+       "codeBlock": "Nội dung của khối mã đã được sao chép vào bảng tạm",
+       "imageBlock": "Liên kết hình ảnh đã được sao chép vào clipboard",
+@@ -2393,7 +2393,7 @@
+     "publishFailed": "Không thể xuất bản",
+     "unpublishFailed": "Không thể hủy xuất bản",
+     "noAccessToVisit": "Không thể truy cập vào trang này...",
+-    "createWithAppFlowy": "Tạo trang web với AppFlowy",
++    "createWithAppFlowy": "Xuất bản lên Web",
+     "fastWithAI": "Nhanh chóng và dễ dàng với AI.",
+     "tryItNow": "Thử ngay bây giờ",
+     "onlyGridViewCanBePublished": "Chỉ có thể xuất bản chế độ xem Lưới",
+@@ -2432,7 +2432,7 @@
+     "continueWithApple": "Tiếp tục với Apple ",
+     "moreOptions": "Thêm tùy chọn",
+     "collapse": "Thu gọn",
+-    "signInAgreement": "Bằng cách nhấp vào \"Tiếp tục\" ở trên, bạn đã đồng ý với AppFlowy",
++    "signInAgreement": "Tiếp tục đến Walkup Wiki.",
+     "and": "và",
+     "termOfUse": "Điều khoản",
+     "privacyPolicy": "Chính sách bảo mật",
+diff --git a/src/@types/translations/zh-CN.json b/src/@types/translations/zh-CN.json
+index f86df482dd3a98d35e6b2ea4aaca3a2e12a80ecc..ae2c14154cc68cf53f5deddc37f4859959100c71 100644
+--- a/src/@types/translations/zh-CN.json
++++ b/src/@types/translations/zh-CN.json
+@@ -121,14 +121,14 @@
+     "csv": "CSV",
+     "copyLink": "复制链接",
+     "publishToTheWeb": "发布至网络",
+-    "publishToTheWebHint": "利用AppFlowy创建一个网站",
++    "publishToTheWebHint": "发布至网络",
+     "publish": "发布",
+     "unPublish": "取消发布",
+     "visitSite": "访问网站",
+     "exportAsTab": "导出为",
+     "publishTab": "发布",
+     "shareTab": "分享",
+-    "publishOnAppFlowy": "在 AppFlowy 发布",
++    "publishOnAppFlowy": "发布至网络",
+     "shareTabTitle": "邀请他人来协作",
+     "shareTabDescription": "与任何人轻松协作",
+     "copyLinkSuccess": "链接已复制到剪贴板",
+@@ -627,7 +627,7 @@
+       "menuLabel": "AI 设置",
+       "keys": {
+         "enableAISearchTitle": "AI 搜索",
+-        "aiSettingsDescription": "选择你偏好的模型来赋能 AppFlowy AI。目前可以使用 GPT 4-o、Claude 3,5、Llama 3.1 与 Mistral 7B",
++        "aiSettingsDescription": "选择 AI 功能使用的模型。",
+         "llmModel": "语言模型",
+         "llmModelType": "语言模型类别"
+       }
+@@ -839,7 +839,7 @@
+         "member": "成员",
+         "emailSent": "邮件已发送，请检查您的邮箱",
+         "memberLimitExceededUpgrade": "升级",
+-        "memberLimitExceededProContact": "support@appflowy.io",
++        "memberLimitExceededProContact": "你的工作区管理员",
+         "failedToAddMember": "添加成员失败",
+         "addMemberSuccess": "添加成员成功",
+         "removeMember": "移除成员",
+diff --git a/src/@types/translations/zh-TW.json b/src/@types/translations/zh-TW.json
+index 45a910ba1d082d9bc0529178137e82a5b32f98ed..f9b855351014aadd65459c4853b6803bfe97073a 100644
+--- a/src/@types/translations/zh-TW.json
++++ b/src/@types/translations/zh-TW.json
+@@ -116,7 +116,7 @@
+     "csv": "CSV",
+     "copyLink": "複製連結",
+     "publishToTheWeb": "發佈到公開網路",
+-    "publishToTheWebHint": "使用 AppFlowy 建立網站",
++    "publishToTheWebHint": "發佈到公開網路",
+     "publish": "發佈",
+     "unPublish": "取消發佈",
+     "exportAsTab": "導出為",

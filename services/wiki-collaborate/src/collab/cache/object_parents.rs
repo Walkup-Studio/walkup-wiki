@@ -7,7 +7,7 @@ use collab::preclude::Collab;
 use collab_database::database::{get_inline_view_id, DatabaseBody};
 use collab_database::database_trait::NoPersistenceDatabaseCollabService;
 use collab_database::rows::{DatabaseRowBody, RowDetail};
-use collab_database::workspace_database::WorkspaceDatabase;
+use collab_database::workspace_database::{DatabaseMeta, WorkspaceDatabase};
 use collab_entity::CollabType;
 use collab_folder::{Folder, View, ViewLayout};
 use database::collab::select_workspace_database_oid;
@@ -15,6 +15,10 @@ use database_entity::dto::{AFRole, QueryCollab};
 use sqlx::types::Uuid;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+#[derive(Debug, thiserror::Error)]
+#[error("Invalid database body")]
+struct InvalidDatabaseBody;
 
 enum FolderParent {
   Visible,
@@ -83,6 +87,23 @@ impl<'a> ObjectParents<'a> {
     let allowed = self.allows_uuid(parent, true).await?;
     self.allowed.insert(parent, allowed);
     Ok(allowed)
+  }
+
+  /// Use a single request's folder and catalog snapshot for all entries in their original order.
+  pub async fn visible_database_metas(&mut self) -> Result<Vec<DatabaseMeta>, AppError> {
+    let mut metas = self.catalog().await?.get_all_database_meta();
+    metas.retain(|meta| {
+      meta
+        .linked_views
+        .iter()
+        .any(|id| !self.restrictions.contains(id) && self.folder.get_view(id, self.uid).is_some())
+    });
+    filter_database_directory(metas, async |database| {
+      self
+        .allows_collab(database, Some(CollabType::Database), false)
+        .await
+    })
+    .await
   }
 
   pub(super) async fn allows_collab(
@@ -375,7 +396,7 @@ impl<'a> ObjectParents<'a> {
       Arc::new(NoPersistenceDatabaseCollabService::new(default_client_id())),
       None,
     )
-    .ok_or_else(|| AppError::Internal(anyhow::anyhow!("Invalid database body")))?;
+    .ok_or_else(|| AppError::Internal(InvalidDatabaseBody.into()))?;
     let Some(inline_id) = get_inline_view_id(&collab) else {
       return Ok(None);
     };
@@ -427,5 +448,99 @@ impl<'a> ObjectParents<'a> {
         .filter_map(|row| Uuid::parse_str(&row.id).ok())
         .collect(),
     ))
+  }
+}
+
+async fn filter_database_directory(
+  metas: Vec<DatabaseMeta>,
+  mut check: impl AsyncFnMut(Uuid) -> Result<bool, AppError>,
+) -> Result<Vec<DatabaseMeta>, AppError> {
+  let mut visible = Vec::with_capacity(metas.len());
+  for meta in metas {
+    let Ok(database) = Uuid::parse_str(&meta.database_id) else {
+      continue;
+    };
+    match check(database).await {
+      Ok(true) => visible.push(meta),
+      Ok(false)
+      | Err(
+        AppError::NotEnoughPermissions | AppError::RecordNotFound(_) | AppError::RecordDeleted(_),
+      ) => {},
+      // Older catalog entries may reference a live collab without a database schema.
+      Err(AppError::Internal(err)) if err.is::<InvalidDatabaseBody>() => {},
+      Err(err) => return Err(err),
+    }
+  }
+  Ok(visible)
+}
+
+#[cfg(test)]
+mod directory_tests {
+  use super::*;
+
+  fn directory() -> Vec<DatabaseMeta> {
+    (1..=151)
+      .map(|n| DatabaseMeta {
+        database_id: Uuid::from_u128(n).to_string(),
+        created_at: 0,
+        linked_views: vec![Uuid::from_u128(1000 + n).to_string()],
+      })
+      .collect()
+  }
+
+  #[tokio::test]
+  async fn directory_keeps_visible_entries_in_order_and_omits_hidden_and_gone_entries() {
+    let mut entries = directory();
+    entries[5].database_id = "invalid".into();
+    let mut checked = Vec::new();
+    let visible = filter_database_directory(entries, async |id| {
+      let n = id.as_u128();
+      checked.push(n);
+      match n {
+        2 => Ok(false),
+        3 => Err(AppError::NotEnoughPermissions),
+        4 => Err(AppError::RecordNotFound("gone".into())),
+        5 => Err(AppError::RecordDeleted("deleted".into())),
+        7 => Err(AppError::Internal(InvalidDatabaseBody.into())),
+        _ => Ok(true),
+      }
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(checked, (1..=151).filter(|n| *n != 6).collect::<Vec<_>>());
+    assert_eq!(
+      visible
+        .into_iter()
+        .map(|m| m.database_id)
+        .collect::<Vec<_>>(),
+      (1..=151)
+        .filter(|n| !(2..=7).contains(n))
+        .map(|n| Uuid::from_u128(n).to_string())
+        .collect::<Vec<_>>()
+    );
+  }
+
+  #[tokio::test]
+  async fn directory_propagates_timeout_instead_of_returning_partial_success() {
+    let mut checked = 0;
+    let result = filter_database_directory(directory(), async |_| {
+      checked += 1;
+      if checked == 78 {
+        Err(AppError::ActionTimeout("pool unavailable".into()))
+      } else {
+        Ok(true)
+      }
+    })
+    .await;
+    assert!(matches!(result, Err(AppError::ActionTimeout(_))));
+    assert_eq!(checked, 78);
+    let failed = filter_database_directory(directory(), async |_| {
+      Err(AppError::Internal(anyhow::anyhow!(
+        "unrelated storage failure"
+      )))
+    })
+    .await;
+    assert!(matches!(failed, Err(AppError::Internal(_))));
   }
 }
