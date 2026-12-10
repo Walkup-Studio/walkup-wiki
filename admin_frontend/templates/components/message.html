@@ -1,44 +1,46 @@
-<div id="message"></div>
-
 <script>
-  function displayMessage(message, afColor) {
-    var top_message_box = document.createElement("div");
-    top_message_box.className = "message";
-    top_message_box.innerHTML = message;
-    top_message_box.style.display = "block";
-    top_message_box.style.backgroundColor = afColor;
-    document.body.appendChild(top_message_box);
-    top_message_box.classList.add("slideIn");
+  // Short messages at the foot of the page. Text only: server replies are
+  // shown as text, never as markup.
+  function displayMessage(message, kind) {
+    var toasts = document.getElementById("toasts");
+    if (!toasts || !message) return;
+    var toast = document.createElement("div");
+    toast.className = "toast" + (kind === "fail" ? " fail" : "");
+    if (kind === "fail") toast.setAttribute("role", "alert");
+    if (typeof message === "string") {
+      toast.textContent = message;
+    } else {
+      var title = document.createElement("b");
+      title.textContent = message.title;
+      toast.appendChild(title);
+      toast.appendChild(document.createTextNode(message.body || ""));
+    }
+    toasts.appendChild(toast);
     setTimeout(function () {
-      top_message_box.remove();
-    }, 2500);
-  }
-
-  // e.g. color_name: "--af-red"
-  function getAfColor(color_name) {
-    const rootStyle = getComputedStyle(document.documentElement);
-    return rootStyle.getPropertyValue(color_name).trim();
+      toast.remove();
+    }, kind === "fail" ? 6000 : 3000);
   }
 
   function displayHttpStatusAndPayload(response) {
-    response.text().then((text) => {
-      displayFail(`
-      <b>${response.status}: ${response.statusText}</b>
-      <br>${text}`);
+    response.text().then(function (text) {
+      displayHttpFail(response.status, response.statusText, text);
     });
   }
 
   function displayHttpFail(statusCode, statusText, responseText) {
-    displayFail(`
-      <b>${statusCode}: ${statusText}</b>
-      <br>${responseText}`);
+    var body = (responseText || "").trim();
+    if (body.charAt(0) === "<") body = "";
+    displayMessage(
+      { title: statusCode ? statusCode + " " + statusText : "Something went wrong", body: body.slice(0, 400) },
+      "fail",
+    );
   }
 
   function displaySuccess(message) {
-    displayMessage(message, getAfColor("--af-dark-cyan"));
+    displayMessage(message, "success");
   }
 
   function displayFail(message) {
-    displayMessage(message, getAfColor("--af-dark-red"));
+    displayMessage(message, "fail");
   }
 </script>

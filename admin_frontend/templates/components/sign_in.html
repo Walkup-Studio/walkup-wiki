@@ -1,0 +1,199 @@
+<div class="pg">
+  <div class="eb">Admin</div>
+  <h1 class="ttl" tabindex="-1">Sign-in</h1>
+  <p class="pd">
+    {% if sign_in.google && !sign_in.email && !sign_in.saml && sign_in.others.is_empty() %}
+    The wiki has one way in: a Google account in the Walkup Studio directory.
+    {% else %}
+    How people get into the wiki.
+    {% endif %}
+  </p>
+
+  <section class="sec" aria-labelledby="sign-in-methods">
+    <div class="sech"><h2 id="sign-in-methods">Methods</h2></div>
+
+    <div class="srow">
+      <span class="gt" aria-hidden="true">
+        <svg width="16" height="16"><use href="#i-google" /></svg>
+      </span>
+      <div class="tx">
+        <div class="tt">Google</div>
+        <div class="ds">
+          Walkup Studio Google accounts. With the Google sign-in app set to Internal, Google turns
+          other accounts away before they reach the wiki.<br />
+          <span class="kv">GOTRUE_EXTERNAL_GOOGLE_ENABLED={{ sign_in.google }}</span>
+        </div>
+      </div>
+      <div class="ctl">
+        {% if sign_in.google %}<span class="tag on">On</span>{% else %}<span class="tag off">Off</span>{% endif %}
+      </div>
+    </div>
+
+    <div class="srow">
+      <span class="gt" aria-hidden="true"><svg class="i"><use href="#i-mail" /></svg></span>
+      <div class="tx">
+        <div class="tt">Email and password</div>
+        <div class="ds">
+          {% if sign_in.email %}
+          People can also sign in with a wiki password or a link sent by email.
+          {% else %}
+          Off, so nobody has a wiki password to forget or reset.
+          {% endif %}
+          <br />
+          <span class="kv">GOTRUE_EXTERNAL_EMAIL_ENABLED={{ sign_in.email }}</span>
+        </div>
+      </div>
+      <div class="ctl">
+        {% if sign_in.email %}<span class="tag on">On</span>{% else %}<span class="tag off">Off</span>{% endif %}
+      </div>
+    </div>
+
+    <div class="srow">
+      <span class="gt" aria-hidden="true"><svg class="i"><use href="#i-shield" /></svg></span>
+      <div class="tx">
+        <div class="tt">SAML single sign-on</div>
+        <div class="ds">
+          {% if sign_in.saml %}
+          Through the identity providers listed below.
+          {% else %}
+          Not needed while Google is the directory.
+          {% endif %}
+          <br />
+          <span class="kv">GOTRUE_SAML_ENABLED={{ sign_in.saml }}</span>
+        </div>
+      </div>
+      <div class="ctl">
+        {% if sign_in.saml %}<span class="tag on">On</span>{% else %}<span class="tag off">Off</span>{% endif %}
+      </div>
+    </div>
+
+    <div class="srow">
+      <span class="gt" aria-hidden="true"><svg class="i"><use href="#i-globe" /></svg></span>
+      <div class="tx">
+        <div class="tt">Other providers</div>
+        <div class="ds">
+          {% if sign_in.others.is_empty() %}
+          GitHub, Apple, Discord and the rest are off.
+          {% else %}
+          {{ sign_in.others }}.
+          {% endif %}
+          <br />
+          <span class="kv">GOTRUE_EXTERNAL_&lt;PROVIDER&gt;_ENABLED</span>
+        </div>
+      </div>
+      <div class="ctl">
+        {% if sign_in.others.is_empty() %}<span class="tag off">Off</span>{% else %}<span class="tag on">On</span>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="sign-in-new">
+    <div class="sech"><h2 id="sign-in-new">New people</h2></div>
+    <div class="srow">
+      <span class="gt" aria-hidden="true"><svg class="i"><use href="#i-user-plus" /></svg></span>
+      <div class="tx">
+        <div class="tt">First sign-in</div>
+        <div class="ds">
+          {% if !sign_in.signup_open %}
+          Only people who already have a wiki account can sign in.
+          {% else if sign_in.google && !sign_in.email %}
+          Anyone in the Walkup Studio Google directory gets a wiki account the first time they sign
+          in.
+          {% else %}
+          Anyone who can sign in gets a wiki account the first time they do.
+          {% endif %}
+          <br />
+          <span class="kv">GOTRUE_DISABLE_SIGNUP={{ !sign_in.signup_open }}</span>
+        </div>
+      </div>
+      <div class="ctl">
+        {% if sign_in.signup_open %}<span class="tag">Open</span>{% else %}<span class="tag">Closed</span>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <div class="call">
+    <svg class="i" aria-hidden="true"><use href="#i-info" /></svg>
+    <p>
+      These come from the server's environment, so they're read-only here. To change one, edit
+      <span class="kc">deploy.env</span> and restart GoTrue.
+    </p>
+  </div>
+
+  {% if sign_in.saml %}
+  <section class="sec" aria-labelledby="sign-in-saml">
+    <div class="sech">
+      <h2 id="sign-in-saml">SAML providers</h2>
+      <span class="nt">{{ saml_providers.len() }}</span>
+    </div>
+    {% if saml_providers.is_empty() %}
+    <p class="empty">No identity providers yet.</p>
+    {% else %}
+    <div class="tw">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th scope="col">Entity ID</th>
+            <th scope="col">Added</th>
+            <th scope="col"><span class="vh">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for provider in saml_providers %}
+          <tr id="sso-{{ provider.id }}">
+            <td class="mono">{{ provider.entity_id }}</td>
+            <td class="mono">{{ provider.added }}</td>
+            <td>
+              <div class="ctl">
+                <button
+                  class="lnk"
+                  type="button"
+                  hx-get="{{ path_prefix }}/web/components/admin/sso/{{ provider.id }}"
+                  hx-target="#sso-detail"
+                >
+                  Details
+                </button>
+                <button
+                  class="lnk dg"
+                  type="button"
+                  hx-delete="{{ path_prefix }}/web-api/admin/sso/{{ provider.id }}"
+                  hx-confirm="Remove this identity provider? People who sign in through it won't be able to."
+                  hx-swap="none"
+                  data-remove="#sso-{{ provider.id }}"
+                  data-done="Provider removed."
+                >
+                  Remove…
+                </button>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    <div id="sso-detail"></div>
+    <form
+      class="form"
+      hx-post="{{ path_prefix }}/web-api/admin/sso"
+      hx-swap="none"
+      data-done="Provider added."
+      data-reload
+    >
+      <input type="hidden" name="type" value="saml" />
+      <div class="fl">
+        <label class="flab" for="sso-metadata-url">Metadata URL</label>
+        <input
+          class="input"
+          type="url"
+          id="sso-metadata-url"
+          name="metadata_url"
+          placeholder="https://idp.example.com/saml/metadata"
+          required
+        />
+      </div>
+      <button class="btn pr h36" type="submit">Add provider</button>
+    </form>
+  </section>
+  {% endif %}
+</div>

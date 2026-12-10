@@ -1,11 +1,27 @@
-<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8">
-    <title>AppFlowy</title>
-  </head>
-  <body>
-    <script>
+<!-- prettier-ignore -->
+{% extends "layouts/base.html" %}
+
+<!-- prettier-ignore -->
+{% block title %}Opening the wiki{% endblock %}
+
+<!-- prettier-ignore -->
+{% block body %}
+<main class="si" aria-label="Opening the desktop app">
+  <div class="sic">
+    <!-- prettier-ignore -->
+    {% include "components/indicator.html" %}
+    <p class="sie" style="margin-top: 18px">If the desktop app doesn't open,</p>
+    <a class="signin" id="open-appflowy" href="#">Open the App</a>
+  </div>
+</main>
+<footer class="sisw">
+  <a class="account-switch" id="download-link" href="#">Download the App</a>
+</footer>
+{% endblock %}
+
+<!-- prettier-ignore -->
+{% block scripts %}
+<script>
       const getDeviceType = () => {
         const ua = navigator.userAgent;
 
@@ -117,9 +133,4 @@
 
       });
     </script>
-
-    <h1>Opening AppFlowy</h1>
-    <p>If AppFlowy does not open, you can click <a id="open-appflowy" href="#">here</a> to launch the app.</p>
-    <p>If AppFlowy is not installed, you can <a id="download-link" href="#">download AppFlowy manually</a>.</p>
-  </body>
-</html>
+{% endblock %}

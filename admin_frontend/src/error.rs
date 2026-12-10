@@ -50,6 +50,7 @@ pub enum WebAppError {
   ExtApi(ext::error::Error),
   Redis(redis::RedisError),
   BadRequest(String),
+  GoTrue(gotrue_entity::error::GoTrueError),
 }
 
 impl IntoResponse for WebAppError {
@@ -60,7 +61,7 @@ impl IntoResponse for WebAppError {
         status::StatusCode::INTERNAL_SERVER_ERROR.into_response()
       },
       WebAppError::LoginRedirectRequired(base_path) => {
-        Redirect::to(&format!("{}/login", base_path)).into_response()
+        Redirect::to(&format!("{}/web/login", base_path)).into_response()
       },
       WebAppError::ExtApi(e) => e.into_response(),
       WebAppError::Redis(e) => {
@@ -70,6 +71,10 @@ impl IntoResponse for WebAppError {
       WebAppError::BadRequest(e) => {
         tracing::error!("bad request: {:?}", e);
         status::StatusCode::BAD_REQUEST.into_response()
+      },
+      WebAppError::GoTrue(e) => {
+        tracing::error!("gotrue error: {:?}", e);
+        (status::StatusCode::BAD_GATEWAY, e.to_string()).into_response()
       },
     }
   }

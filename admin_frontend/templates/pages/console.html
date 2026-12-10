@@ -1,0 +1,387 @@
+<!-- prettier-ignore -->
+{% extends "layouts/base.html" %}
+
+<!-- prettier-ignore -->
+{% block title %}Settings{% endblock %}
+
+<!-- prettier-ignore -->
+{% block body %}
+<div class="app" id="app" data-default="{{ section }}">
+  <aside class="sb" id="sb" aria-label="Settings">
+    <div class="ws">
+      <a class="wsb" href="/" aria-label="Walkup Studio wiki">
+        <span class="wt" aria-hidden="true"><svg><use href="#i-w" /></svg></span>
+        <span class="t">Walkup Studio</span>
+      </a>
+    </div>
+
+    <nav class="sbs" aria-label="Settings">
+      <a class="row" href="/">
+        <svg class="i" aria-hidden="true"><use href="#i-back" /></svg>
+        <span class="t">Back to the wiki</span>
+      </a>
+
+      <div class="lab">Your account</div>
+      <a
+        class="row"
+        href="#account"
+        data-section="account"
+        data-crumb="Account"
+        data-url="{{ path_prefix }}/web/components/user/account"
+      >
+        <svg class="i" aria-hidden="true"><use href="#i-user" /></svg>
+        <span class="t">Account</span>
+      </a>
+      <a
+        class="row"
+        href="#workspaces"
+        data-section="workspaces"
+        data-crumb="Workspaces"
+        data-url="{{ path_prefix }}/web/components/user/workspaces"
+      >
+        <svg class="i" aria-hidden="true"><use href="#i-layers" /></svg>
+        <span class="t">Workspaces</span>
+      </a>
+      <a
+        class="row"
+        href="#invite"
+        data-section="invite"
+        data-crumb="Invite people"
+        data-url="{{ path_prefix }}/web/components/user/invite"
+      >
+        <svg class="i" aria-hidden="true"><use href="#i-user-plus" /></svg>
+        <span class="t">Invite people</span>
+      </a>
+
+      {% if me.is_admin %}
+      <div class="lab">Admin</div>
+      <a
+        class="row"
+        href="#people"
+        data-section="people"
+        data-crumb="People"
+        data-group="Admin"
+        data-url="{{ path_prefix }}/web/components/admin/users"
+      >
+        <svg class="i" aria-hidden="true"><use href="#i-users" /></svg>
+        <span class="t">People</span>
+      </a>
+      <a
+        class="row"
+        href="#sign-in"
+        data-section="sign-in"
+        data-crumb="Sign-in"
+        data-group="Admin"
+        data-url="{{ path_prefix }}/web/components/admin/sign-in"
+      >
+        <svg class="i" aria-hidden="true"><use href="#i-key" /></svg>
+        <span class="t">Sign-in</span>
+      </a>
+      <a
+        class="row"
+        href="#services"
+        data-section="services"
+        data-crumb="Services"
+        data-group="Admin"
+        data-url="{{ path_prefix }}/web/components/admin/services"
+      >
+        <svg class="i" aria-hidden="true"><use href="#i-server" /></svg>
+        <span class="t">Services</span>
+      </a>
+      {% endif %}
+    </nav>
+
+    <div class="who">
+      <span class="av {{ me.tone }}" aria-hidden="true">{{ me.initials }}</span>
+      <div class="tx">
+        <div class="nm">{{ me.name }}</div>
+        <div class="em">{{ me.email }}</div>
+      </div>
+      <button
+        class="ib"
+        type="button"
+        hx-post="{{ path_prefix }}/web-api/logout"
+        hx-swap="none"
+        aria-label="Sign out"
+        title="Sign out"
+      >
+        <svg class="i" aria-hidden="true"><use href="#i-logout" /></svg>
+      </button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <main class="main" id="main">
+    <header class="tb">
+      <button
+        class="ib mm"
+        id="menu"
+        type="button"
+        aria-label="Open the menu"
+        aria-controls="sb"
+        aria-expanded="false"
+      >
+        <svg class="i" aria-hidden="true"><use href="#i-menu" /></svg>
+      </button>
+      <nav class="bc" aria-label="Breadcrumb">
+        <span><svg class="i s14" aria-hidden="true"><use href="#i-gear" /></svg>Settings</span>
+        <span class="sep" id="bc-group-sep" hidden aria-hidden="true">
+          <svg class="i s14"><use href="#i-chev-r" /></svg>
+        </span>
+        <span id="bc-group" hidden></span>
+        <span class="sep" aria-hidden="true"><svg class="i s14"><use href="#i-chev-r" /></svg></span>
+        <span id="bc-page" aria-current="page"></span>
+      </nav>
+    </header>
+    <div class="scroll" id="panel"></div>
+    <div id="peek"></div>
+  </main>
+</div>
+{% endblock %}
+
+<!-- prettier-ignore -->
+{% block scripts %}
+<script>
+  (function () {
+    var app = document.getElementById("app");
+    var main = document.getElementById("main");
+    var panel = document.getElementById("panel");
+    var peek = document.getElementById("peek");
+    var sidebar = document.getElementById("sb");
+    var scrim = document.getElementById("scrim");
+    var menu = document.getElementById("menu");
+    var rows = Array.prototype.slice.call(document.querySelectorAll("[data-section]"));
+    var current = null;
+
+    function rowFor(hash) {
+      var name = (hash || "").replace(/^#/, "");
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].getAttribute("data-section") === name) return rows[i];
+      }
+      return null;
+    }
+
+    // Sections
+
+    function load(row, focusTitle) {
+      current = row;
+      rows.forEach(function (r) {
+        if (r === row) r.setAttribute("aria-current", "page");
+        else r.removeAttribute("aria-current");
+      });
+      var group = row.getAttribute("data-group") || "";
+      document.getElementById("bc-group").textContent = group;
+      document.getElementById("bc-group").hidden = !group;
+      document.getElementById("bc-group-sep").hidden = !group;
+      document.getElementById("bc-page").textContent = row.getAttribute("data-crumb");
+      document.title = row.getAttribute("data-crumb") + " · Walkup Studio";
+      closePeek(false);
+      closeMenu(false);
+      htmx
+        .ajax("GET", row.getAttribute("data-url"), { target: "#panel", swap: "innerHTML" })
+        .then(function () {
+          panel.scrollTop = 0;
+          syncTheme();
+          if (focusTitle) {
+            var title = panel.querySelector(".ttl");
+            if (title) title.focus();
+          }
+        });
+    }
+
+    function route(focusTitle) {
+      var row = rowFor(location.hash) || rowFor(app.getAttribute("data-default")) || rows[0];
+      if (location.hash !== "#" + row.getAttribute("data-section")) {
+        history.replaceState(null, "", "#" + row.getAttribute("data-section"));
+      }
+      load(row, focusTitle);
+    }
+
+    window.addEventListener("hashchange", function () {
+      route(true);
+    });
+    rows.forEach(function (row) {
+      row.addEventListener("click", function (event) {
+        // The page that's already open: load it again rather than do nothing.
+        if (location.hash === row.getAttribute("href")) {
+          event.preventDefault();
+          load(row, true);
+        }
+      });
+    });
+    route(false);
+
+    // Phone menu
+
+    function openMenu() {
+      sidebar.classList.add("open");
+      scrim.hidden = false;
+      menu.setAttribute("aria-expanded", "true");
+      var here = sidebar.querySelector("[aria-current]") || sidebar.querySelector("a");
+      if (here) here.focus();
+    }
+
+    function closeMenu(returnFocus) {
+      if (!sidebar.classList.contains("open")) return;
+      sidebar.classList.remove("open");
+      scrim.hidden = true;
+      menu.setAttribute("aria-expanded", "false");
+      if (returnFocus) menu.focus();
+    }
+
+    menu.addEventListener("click", openMenu);
+    scrim.addEventListener("click", function () {
+      closeMenu(true);
+    });
+
+    // People: the detail panel
+
+    function selectedRow() {
+      return panel.querySelector('tr[aria-selected="true"]');
+    }
+
+    function closePeek(returnFocus) {
+      var row = selectedRow();
+      peek.innerHTML = "";
+      main.classList.remove("peeking");
+      if (row) {
+        row.removeAttribute("aria-selected");
+        var button = row.querySelector("button.n");
+        if (returnFocus && button) button.focus();
+      }
+    }
+
+    document.body.addEventListener("htmx:afterSwap", function (event) {
+      if (event.detail.target !== peek) return;
+      var previous = selectedRow();
+      if (previous) previous.removeAttribute("aria-selected");
+      var row = event.detail.elt && event.detail.elt.closest("tr");
+      if (row) row.setAttribute("aria-selected", "true");
+      main.classList.add("peeking");
+      var name = peek.querySelector(".pkn");
+      if (name) name.focus();
+    });
+
+    document.addEventListener("click", function (event) {
+      if (event.target.closest("[data-close-peek]")) {
+        closePeek(true);
+        return;
+      }
+      // A click anywhere on a person's row opens them.
+      var row = event.target.closest("tr.pick");
+      if (row && !event.target.closest("a, button, input, select, textarea")) {
+        var button = row.querySelector("button.n");
+        if (button) button.click();
+      }
+    });
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") return;
+      if (sidebar.classList.contains("open")) closeMenu(true);
+      else if (peek.firstElementChild) closePeek(true);
+    });
+
+    // After a request worked
+
+    document.body.addEventListener("wiki:done", function (event) {
+      var elt = event.detail.elt;
+      if (elt.hasAttribute("data-close-peek-after")) closePeek(false);
+      if (elt.hasAttribute("data-reload") && current) load(current, true);
+      countPeople();
+      // The button that was used went with its row: keep focus in the page.
+      var focused = document.activeElement;
+      if (
+        elt.hasAttribute("data-remove") &&
+        (!focused || focused === document.body || !document.body.contains(focused))
+      ) {
+        var title = panel.querySelector(".ttl");
+        if (title) title.focus();
+      }
+    });
+
+    // Invite: the workspace picked in the form decides where the invite goes.
+    document.body.addEventListener("htmx:configRequest", function (event) {
+      var form = event.detail.elt;
+      var template = form.getAttribute && form.getAttribute("data-path-template");
+      if (!template) return;
+      var workspace = form.querySelector("[name=workspace]");
+      event.detail.path = template.replace("{id}", encodeURIComponent(workspace.value));
+    });
+
+    // People: search
+
+    function countPeople() {
+      var count = panel.querySelector("[data-count]");
+      if (!count) return;
+      var shown = panel.querySelectorAll("tr[data-text]:not([hidden])").length;
+      count.textContent = shown + (shown === 1 ? " person" : " people");
+      var none = panel.querySelector("[data-none]");
+      if (none) none.hidden = shown > 0;
+    }
+
+    panel.addEventListener("input", function (event) {
+      if (!event.target.matches("[data-filter]")) return;
+      var words = event.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+      panel.querySelectorAll("tr[data-text]").forEach(function (row) {
+        var text = row.getAttribute("data-text");
+        row.hidden = !words.every(function (w) {
+          return text.indexOf(w) !== -1;
+        });
+      });
+      countPeople();
+    });
+
+    // Copy a link
+
+    document.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-copy]");
+      if (!button) return;
+      var source = document.querySelector(button.getAttribute("data-copy"));
+      var text = source && (source.value || source.textContent).trim();
+      if (!text) {
+        displayFail("Make a link first.");
+        return;
+      }
+      navigator.clipboard.writeText(text).then(
+        function () {
+          displaySuccess("Copied.");
+        },
+        function () {
+          source.select && source.select();
+          displayFail("Couldn't copy. The link is selected: copy it from there.");
+        },
+      );
+    });
+
+    // Account: theme
+
+    function savedTheme() {
+      try {
+        return localStorage.getItem("wiki-theme") || "auto";
+      } catch (e) {
+        return "auto";
+      }
+    }
+
+    function syncTheme() {
+      var theme = savedTheme();
+      panel.querySelectorAll("[data-theme-choice]").forEach(function (button) {
+        button.setAttribute("aria-pressed", String(button.getAttribute("data-theme-choice") === theme));
+      });
+    }
+
+    document.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-theme-choice]");
+      if (!button) return;
+      var theme = button.getAttribute("data-theme-choice");
+      try {
+        if (theme === "auto") localStorage.removeItem("wiki-theme");
+        else localStorage.setItem("wiki-theme", theme);
+      } catch (e) {}
+      if (theme === "auto") document.documentElement.removeAttribute("data-theme");
+      else document.documentElement.setAttribute("data-theme", theme);
+      syncTheme();
+    });
+  })();
+</script>
+{% endblock %}

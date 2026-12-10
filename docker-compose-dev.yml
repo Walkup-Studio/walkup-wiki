@@ -1,7 +1,8 @@
 services:
   minio:
     restart: on-failure
-    image: minio/minio
+    # minio/minio is no longer pullable from Docker Hub; this rebuild is pinned by digest.
+    image: ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9
     ports:
       - 9000:9000
       - 9001:9001
@@ -45,6 +46,8 @@ services:
       - GOTRUE_ADMIN_EMAIL=${GOTRUE_ADMIN_EMAIL}
       - GOTRUE_ADMIN_PASSWORD=${GOTRUE_ADMIN_PASSWORD}
       - GOTRUE_DISABLE_SIGNUP=${GOTRUE_DISABLE_SIGNUP:-false}
+      # Email and password sign-in. Set to false to sign in with Google only.
+      - GOTRUE_EXTERNAL_EMAIL_ENABLED=${GOTRUE_EXTERNAL_EMAIL_ENABLED:-true}
       - GOTRUE_SITE_URL=appflowy-flutter://                           # redirected to AppFlowy application
       - GOTRUE_URI_ALLOW_LIST=**                                      # adjust restrict if necessary
       - GOTRUE_JWT_SECRET=${GOTRUE_JWT_SECRET}                        # authentication secret

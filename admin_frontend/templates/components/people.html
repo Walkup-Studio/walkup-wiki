@@ -1,0 +1,120 @@
+<div class="pg wide">
+  <div class="eb">Admin</div>
+  <h1 class="ttl" tabindex="-1">People</h1>
+  <p class="pd">
+    Everyone with a wiki account.
+    {% if sign_in.google && sign_in.signup_open %}
+    People get one the first time they sign in with Google{% if sign_in.email %}, or when you add them below{% endif %}.
+    {% else if sign_in.email %}
+    Add people below with an email and password.
+    {% endif %}
+  </p>
+
+  <div class="tools">
+    <div class="search">
+      <svg class="i s14" aria-hidden="true"><use href="#i-search" /></svg>
+      <input
+        class="input"
+        type="search"
+        placeholder="Search people"
+        aria-label="Search people"
+        aria-controls="people-rows"
+        autocomplete="off"
+        data-filter
+      />
+    </div>
+    <span class="kv" data-count aria-live="polite">
+      {% if people.len() == 1 %}1 person{% else %}{{ people.len() }} people{% endif %}
+    </span>
+  </div>
+
+  <div class="tw" style="margin-top: 16px">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th scope="col">Person</th>
+          <th scope="col">Role</th>
+          <th scope="col" class="sm-hide">Signs in with</th>
+          <th scope="col" class="sm-hide">Last active</th>
+        </tr>
+      </thead>
+      <tbody id="people-rows">
+        {% for person in people %}
+        <tr class="pick" id="u-{{ person.id }}" data-text="{{ person.search_text }}">
+          <td>
+            <span class="cell">
+              <span class="av {{ person.tone }}" aria-hidden="true">{{ person.initials }}</span>
+              <span>
+                <button
+                  class="n"
+                  type="button"
+                  hx-get="{{ path_prefix }}/web/components/admin/users/{{ person.id }}"
+                  hx-target="#peek"
+                  aria-controls="peek"
+                >
+                  {{ person.name }}
+                </button>
+                <span class="em">{{ person.email }}</span>
+              </span>
+            </span>
+          </td>
+          <td>{% if person.is_admin %}Admin{% else %}Member{% endif %}</td>
+          <td class="sm-hide">{{ person.method }}</td>
+          <td class="mono sm-hide">{{ person.last_active }}</td>
+        </tr>
+        {% endfor %}
+        <tr data-none {% if !people.is_empty() %}hidden{% endif %}>
+          <td colspan="4" class="muted">Nobody matches that.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  {% if sign_in.email %}
+  <section class="sec" aria-labelledby="people-add">
+    <div class="sech">
+      <h2 id="people-add">Add someone</h2>
+      <span class="nt">With an email and password</span>
+    </div>
+    <form
+      class="form"
+      hx-post="{{ path_prefix }}/web-api/admin/user"
+      hx-swap="none"
+      data-done="Account created."
+      data-reload
+    >
+      <div class="fl">
+        <label class="flab" for="new-email">Email</label>
+        <input
+          class="input"
+          type="email"
+          id="new-email"
+          name="email"
+          placeholder="name@walkup.studio"
+          autocomplete="off"
+          required
+        />
+      </div>
+      <div class="fl">
+        <label class="flab" for="new-password">Password</label>
+        <input
+          class="input"
+          type="password"
+          id="new-password"
+          name="password"
+          autocomplete="new-password"
+          required
+        />
+      </div>
+      <div class="fl sm">
+        <label class="flab" for="new-verify">Confirm their email</label>
+        <select class="input" id="new-verify" name="require_email_verification">
+          <option value="false">No</option>
+          <option value="true">Yes, send a link</option>
+        </select>
+      </div>
+      <button class="btn pr h36" type="submit">Add</button>
+    </form>
+  </section>
+  {% endif %}
+</div>

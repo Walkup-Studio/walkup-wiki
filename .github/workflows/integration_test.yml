@@ -19,7 +19,8 @@ env:
 jobs:
   setup:
     name: Setup Environment and Build Images
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest image 26.04 (20261207) has no Ubuntu apt sources, so apt cannot find protobuf-compiler.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -65,7 +66,8 @@ jobs:
 
   test:
     name: Integration Tests
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest image 26.04 (20261207) has no Ubuntu apt sources, so apt cannot find protobuf-compiler.
+    runs-on: ubuntu-24.04
     needs: setup
     timeout-minutes: 60
     strategy:
