@@ -9,11 +9,15 @@ use crate::ext::api::{
 use crate::models::{LoginParams, OAuthLoginAction, WebAppOAuthLoginRequest};
 use crate::session::{self, new_session_cookie, UserSession};
 use askama::Template;
-use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Redirect, Result};
+use axum::extract::{Form, Path, Query, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::middleware::map_response;
+use axum::response::{IntoResponse, Redirect, Response, Result};
 use axum::{response::Html, routing::get, Router};
 use axum_extra::extract::CookieJar;
 use gotrue_entity::dto::User;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::{templates, AppState};
 
@@ -35,7 +39,16 @@ fn page_router() -> Router<AppState> {
     .route("/login-callback-query", get(login_callback_query_handler))
     .route("/open-appflowy-or-download", get(open_wiki_handler))
     .route("/home", get(home_handler))
-    .route("/admin/home", get(admin_home_handler))
+    .route(
+      "/admin/home",
+      get(admin_home_handler).layer(map_response(private_admin_response)),
+    )
+    .route(
+      "/admin/directory",
+      get(directory_handler)
+        .post(directory_sync_handler)
+        .layer(map_response(private_admin_response)),
+    )
 }
 
 fn component_router() -> Router<AppState> {
@@ -443,19 +456,148 @@ pub async fn home_handler(
   Ok((jar, home_html_str).into_response())
 }
 
-async fn admin_home_handler(
-  State(state): State<AppState>,
-  session: UserSession,
-) -> Result<Html<String>, WebAppError> {
+async fn private_admin_response(mut response: Response) -> Response {
+  let headers = response.headers_mut();
+  headers.insert(
+    header::CACHE_CONTROL,
+    HeaderValue::from_static("private, no-store"),
+  );
+  headers.insert(
+    header::REFERRER_POLICY,
+    HeaderValue::from_static("no-referrer"),
+  );
+  response
+}
+
+async fn current_admin(state: &AppState, session: &UserSession) -> Result<User, Response> {
   let user = state
     .gotrue_client
     .user_info(&session.token.access_token)
     .await
-    .map_err(|_| WebAppError::LoginRedirectRequired(state.config.path_prefix.clone()))?;
+    .map_err(|error| match error {
+      gotrue_entity::error::GoTrueError::Internal(error) if error.code == 401 => {
+        Redirect::to(&state.prepend_with_path_prefix("/web/login")).into_response()
+      },
+      _ => (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Admin access could not be verified. Refresh to try again.",
+      )
+        .into_response(),
+    })?;
+  if !is_admin(&user) {
+    return Err((StatusCode::FORBIDDEN, "Wiki administrator access required.").into_response());
+  }
+  Ok(user)
+}
+
+async fn admin_home_handler(
+  State(state): State<AppState>,
+  session: UserSession,
+) -> Result<Html<String>, Response> {
+  let user = current_admin(&state, &session).await?;
   render_template(templates::AdminHome {
     user: &user,
     path_prefix: &state.config.path_prefix,
   })
+  .map_err(IntoResponse::into_response)
+}
+
+const DIRECTORY_PATH: &str = "/web/admin/directory";
+const DIRECTORY_PAGE_SIZE: usize = 25;
+
+#[derive(Deserialize)]
+struct DirectoryPage {
+  page: Option<usize>,
+}
+
+// Bind the form to this authenticated server-side session and access-token lifetime.
+// Neither credential is embedded in the form.
+fn directory_csrf_token(session: &UserSession) -> String {
+  let mut digest = Sha256::new();
+  digest.update(b"walkup-wiki:admin-directory:sync:v1\0");
+  digest.update(session.session_id.as_bytes());
+  digest.update(b"\0");
+  digest.update(session.token.access_token.as_bytes());
+  format!("{:x}", digest.finalize())
+}
+
+fn directory_store_unavailable(error: redis::RedisError) -> Response {
+  // A Redis error may include a cached payload. Only record its classification.
+  tracing::warn!(kind = ?error.kind(), "directory preview storage unavailable");
+  (
+    StatusCode::SERVICE_UNAVAILABLE,
+    "Directory storage is unavailable. Reload the directory to check its last saved state.",
+  )
+    .into_response()
+}
+
+async fn directory_handler(
+  State(state): State<AppState>,
+  session: UserSession,
+  Query(query): Query<DirectoryPage>,
+) -> Result<Html<String>, Response> {
+  current_admin(&state, &session).await?;
+  let status = state
+    .directory_store
+    .read()
+    .await
+    .map_err(directory_store_unavailable)?;
+  let entries = status
+    .snapshot
+    .as_ref()
+    .map(|s| s.entries.as_slice())
+    .unwrap_or_default();
+  let pages = entries.len().div_ceil(DIRECTORY_PAGE_SIZE).max(1);
+  let page = query.page.unwrap_or(1).clamp(1, pages);
+  let start = (page - 1) * DIRECTORY_PAGE_SIZE;
+  let end = (start + DIRECTORY_PAGE_SIZE).min(entries.len());
+
+  render_template(templates::AdminDirectory {
+    path_prefix: &state.config.path_prefix,
+    configured: state.directory_source.is_configured(),
+    running: status.running,
+    error: status.error.as_ref().map(|e| e.message()),
+    snapshot: status.snapshot.as_ref(),
+    csrf_token: directory_csrf_token(&session),
+    entries: &entries[start..end],
+    total: entries.len(),
+    page,
+    pages,
+  })
+  .map_err(IntoResponse::into_response)
+}
+
+#[derive(Deserialize)]
+struct DirectorySyncForm {
+  #[serde(default)]
+  csrf_token: String,
+}
+
+async fn directory_sync_handler(
+  State(state): State<AppState>,
+  session: UserSession,
+  Form(form): Form<DirectorySyncForm>,
+) -> Result<Redirect, Response> {
+  current_admin(&state, &session).await?;
+  if form.csrf_token != directory_csrf_token(&session) {
+    return Err(
+      (
+        StatusCode::FORBIDDEN,
+        "Reload the directory before syncing.",
+      )
+        .into_response(),
+    );
+  }
+  if state.directory_source.is_configured() {
+    state
+      .directory_store
+      .sync(&state.directory_source)
+      .await
+      .map_err(directory_store_unavailable)?;
+  }
+  Ok(Redirect::to(
+    &state.prepend_with_path_prefix(DIRECTORY_PATH),
+  ))
 }
 
 async fn admin_users_handler(
