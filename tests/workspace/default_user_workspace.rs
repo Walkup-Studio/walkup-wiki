@@ -31,6 +31,7 @@ async fn get_document_collab_from_remote(
 //          |-- Using the wiki on a phone (document)
 //          |-- Finding and organizing pages (document)
 //     |-- To-dos (board)
+//          |-- Grid
 // |-- Shared (space)
 //     |-- ... (empty)
 #[tokio::test]
@@ -136,7 +137,7 @@ async fn get_user_default_workspace_test() {
     assert_eq!(web_guide_document_data.blocks.len(), 5);
   }
 
-  // the second view is the to-dos board, and contains 0 sub views
+  // The second view is the To-dos board. Its Grid is a linked view of the same database.
   {
     let to_dos_view = general_space_views[1].clone();
     assert_eq!(to_dos_view.name, "To-dos");
@@ -150,7 +151,10 @@ async fn get_user_default_workspace_test() {
     );
 
     let to_dos_sub_views = folder.get_views_belong_to(&to_dos_view.id, test_client.uid().await);
-    assert_eq!(to_dos_sub_views.len(), 0);
+    assert_eq!(to_dos_sub_views.len(), 1);
+    assert_eq!(to_dos_sub_views[0].name, "Grid");
+    assert_eq!(to_dos_sub_views[0].layout, ViewLayout::Grid);
+    assert_eq!(to_dos_sub_views[0].parent_view_id, to_dos_view.id);
   }
 
   // shared space is empty

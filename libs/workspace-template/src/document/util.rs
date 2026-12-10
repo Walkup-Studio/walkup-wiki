@@ -37,10 +37,19 @@ pub async fn create_document_from_json(
 ///
 /// Notes: The output contains DatabaseCollab, DatabaseRowCollab
 pub async fn create_database_from_params(
-  object_id: String,
+  primary_view_id: String,
   create_database_params: CreateDatabaseParams,
 ) -> anyhow::Result<Vec<TemplateData>> {
   let database_id = create_database_params.database_id.clone();
+  let linked_view_ids: Vec<_> = create_database_params
+    .views
+    .iter()
+    .map(|view| view.view_id.clone())
+    .collect();
+  anyhow::ensure!(
+    linked_view_ids.contains(&primary_view_id),
+    "Template database is missing its primary folder view"
+  );
   let encoded_database = create_database_collab(create_database_params).await?;
 
   let encoded_database_collab = encoded_database
@@ -51,8 +60,8 @@ pub async fn create_database_from_params(
   // 1. create the new database collab
   let database_template_data = TemplateData {
     template_id: TemplateObjectId::Database {
-      object_id,
-      database_id: database_id.clone(),
+      database_id,
+      linked_view_ids,
     },
     collab_type: CollabType::Database,
     encoded_collab: encoded_database_collab,

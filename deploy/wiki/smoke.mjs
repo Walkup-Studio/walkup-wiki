@@ -88,6 +88,32 @@ async function newUser(credentials = userCredentials()) {
   return refreshedToken;
 }
 
+async function verifyStarterToDos(token) {
+  const get = (path) => appData(path, json('GET', undefined, token));
+  const workspaces = await get('/api/workspace');
+  assert.equal(workspaces.length, 1, 'A fresh user must have one starter workspace');
+  const path = `/api/workspace/${workspaces[0].workspace_id}`;
+  const databases = await get(`${path}/database`);
+  const todos = databases.find((database) => database.views.some((view) => view.name === 'To-dos'));
+  assert.ok(todos, 'The starter To-dos database is missing');
+  assert.equal(todos.views.length, 2, 'The starter database must register Board and Grid');
+  const board = todos.views.find((view) => view.name === 'To-dos' && view.layout === 2);
+  const grid = todos.views.find((view) => view.name === 'Grid' && view.layout === 1);
+  assert.ok(board && grid, 'The starter To-dos Board and Grid must have their original layouts');
+  assert.notEqual(board.view_id, grid.view_id);
+
+  const rows = await get(`${path}/database/${todos.id}/row`);
+  const expectedIds = rows.map((row) => row.id).sort();
+  assert.equal(expectedIds.length, 5, 'The starter database must have five rows');
+  for (const view of [board, grid]) {
+    const page = await get(`${path}/page-view/${view.view_id}`);
+    assert.equal(page.view.view_id, view.view_id);
+    assert.deepEqual(Object.keys(page.data.row_data).sort(), expectedIds,
+      `The starter ${view.name} view must return all five database rows`);
+  }
+  console.log('Starter To-dos Board and Grid opened with the same five rows');
+}
+
 async function importWorkspace(token, fixture, name) {
   const archive = await readFile(new URL(`../../tests/workspace/asset/${fixture}`, import.meta.url));
   const { task_id: taskId, presigned_url: presignedUrl } = await appData(
@@ -198,6 +224,7 @@ assert.match(shell.headers.get('content-type') ?? '', /text\/html/);
 
 const ownerCredentials = userCredentials();
 const owner = await newUser(ownerCredentials);
+await verifyStarterToDos(owner);
 const otherCredentials = userCredentials();
 const { email: otherEmail } = otherCredentials;
 const other = await newUser(otherCredentials);
