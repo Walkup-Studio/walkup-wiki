@@ -1,9 +1,9 @@
-name: AppFlowy Web image build and push
+name: Upstream web image build and push
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'AppFlowy Web version'
+        description: 'Upstream web client version'
         required: true
 env:
   IMAGE_NAME: ${{ secrets.DOCKER_HUB_USERNAME }}/appflowy_web

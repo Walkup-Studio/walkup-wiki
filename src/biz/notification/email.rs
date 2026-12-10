@@ -70,7 +70,10 @@ impl EmailNotificationWorker {
             self.wiki_web_url, mention.workspace_id, mention.view_id
           );
           if let Some(block_id) = mention.block_id {
-            page_url.push_str(&format!("?blockId={}", block_id));
+            if let Ok(mut url) = reqwest::Url::parse(&page_url) {
+              url.query_pairs_mut().append_pair("blockId", &block_id);
+              page_url = url.into();
+            }
           }
 
           let param = PageMentionNotificationMailerParam {
@@ -78,10 +81,7 @@ impl EmailNotificationWorker {
             mentioned_page_name: mention.view_name,
             mentioner_icon_url: default_mentioner_avatar_url.clone(),
             mentioner_name: mention.mentioner_name,
-            mentioned_page_url: format!(
-              "{}/app/{}/{}",
-              self.wiki_web_url, mention.workspace_id, mention.view_id
-            ),
+            mentioned_page_url: page_url,
             mentioned_at: mention
               .mentioned_at
               .with_timezone(&chrono::Utc)

@@ -1,9 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use app_error::AppError;
 use chrono::DateTime;
 use collab_folder::{
-  Folder, SectionItem, SpacePermission, View, ViewLayout as CollabFolderViewLayout,
+  Folder, SectionItem, SpacePermission, View, ViewIdentifier, ViewLayout as CollabFolderViewLayout,
 };
 use shared_entity::dto::workspace_dto::{
   self, FavoriteFolderView, FolderView, FolderViewMinimal, RecentFolderView, TrashFolderView,
@@ -108,10 +108,32 @@ pub fn get_prev_view_id(folder: &Folder, view_id: &Uuid, uid: i64) -> Option<Uui
     })
 }
 
+struct SiblingOrder<'a> {
+  parent_id: &'a Uuid,
+  previous_by_id: HashMap<&'a str, Option<Uuid>>,
+}
+
+impl<'a> SiblingOrder<'a> {
+  fn new(parent_id: &'a Uuid, children: &'a [ViewIdentifier]) -> Self {
+    // Use the original list, including excluded or missing children. The
+    // individual view lookup matches the first occurrence of its canonical ID.
+    let mut previous_by_id = HashMap::with_capacity(children.len());
+    let mut previous = None;
+    for child in children {
+      previous_by_id.entry(child.id.as_str()).or_insert(previous);
+      previous = Uuid::parse_str(&child.id).ok();
+    }
+    Self {
+      parent_id,
+      previous_by_id,
+    }
+  }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn to_folder_view(
   workspace_id: Uuid,
-  parent_view_id: Option<&Uuid>,
+  parent: Option<&SiblingOrder>,
   view_id: &Uuid,
   folder: &Folder,
   private_space_and_trash_views: &PrivateSpaceAndTrashViews,
@@ -135,7 +157,8 @@ fn to_folder_view(
     return None;
   }
 
-  let view = match folder.get_view(&view_id.to_string(), uid) {
+  let view_key = view_id.to_string();
+  let view = match folder.get_view(&view_key, uid) {
     Some(view) => view,
     None => {
       return None;
@@ -143,6 +166,7 @@ fn to_folder_view(
   };
 
   // There is currently a bug, in which the parent_view_id is not always set correctly
+  let parent_view_id = parent.map(|order| order.parent_id);
   let view_parent = Uuid::parse_str(&view.parent_view_id).ok();
   if parent_view_id.is_some() && view_parent.as_ref() != parent_view_id {
     return None;
@@ -167,15 +191,17 @@ fn to_folder_view(
       })
     }
   });
-  let children: Vec<FolderView> = view
-    .children
-    .iter()
-    .filter_map(|child_view_id| {
-      let child_view_id = Uuid::parse_str(&child_view_id.id).ok()?;
-      to_folder_view(
+  let mut children = Vec::new();
+  if depth < max_depth && !view.children.is_empty() {
+    let siblings = SiblingOrder::new(view_id, &view.children);
+    for child in view.children.iter() {
+      let Ok(child_id) = Uuid::parse_str(&child.id) else {
+        continue;
+      };
+      if let Some(child) = to_folder_view(
         workspace_id,
-        Some(view_id),
-        &child_view_id,
+        Some(&siblings),
+        &child_id,
         folder,
         private_space_and_trash_views,
         published_view_ids,
@@ -183,13 +209,25 @@ fn to_folder_view(
         depth + 1,
         max_depth,
         uid,
-      )
-    })
-    .collect();
+      ) {
+        children.push(child);
+      }
+    }
+  }
+  let prev_view_id = match parent {
+    Some(order) if view.parent_view_id == order.parent_id.to_string() => order
+      .previous_by_id
+      .get(view_key.as_str())
+      .copied()
+      .flatten(),
+    // A requested subtree root or a legacy noncanonical parent key must
+    // consult its actual stored parent to preserve the original ordering.
+    _ => get_prev_view_id(folder, view_id, uid),
+  };
   Some(FolderView {
     view_id: *view_id,
     parent_view_id: view.parent_view_id.parse().ok(),
-    prev_view_id: get_prev_view_id(folder, view_id, uid),
+    prev_view_id,
     name: view.name.clone(),
     icon: view
       .icon
@@ -542,5 +580,128 @@ pub fn to_space_permission(space_permission: &workspace_dto::SpacePermission) ->
   match space_permission {
     workspace_dto::SpacePermission::PublicToAll => SpacePermission::PublicToAll,
     workspace_dto::SpacePermission::Private => SpacePermission::Private,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn sibling_order_matches_the_first_canonical_link_and_its_raw_predecessor() {
+    let parent = Uuid::from_u128(1);
+    let a = Uuid::from_u128(10);
+    let b = Uuid::from_u128(11);
+    let c = Uuid::from_u128(12);
+    let d = Uuid::from_u128(13);
+    let children = [
+      a.to_string(),
+      b.simple().to_string(),
+      "malformed".into(),
+      c.to_string(),
+      b.to_string(),
+      a.to_string(),
+      d.to_string(),
+    ]
+    .map(|id| ViewIdentifier { id });
+    let order = SiblingOrder::new(&parent, &children);
+
+    for (id, expected) in [(a, None), (b, Some(c)), (c, None), (d, Some(a))] {
+      assert_eq!(order.previous_by_id[&*id.to_string()], expected);
+    }
+  }
+
+  #[test]
+  fn subtree_order_uses_stored_links_without_changing_visibility_or_depth() {
+    use collab::core::collab::{CollabOptions, default_client_id};
+    use collab::core::origin::CollabOrigin;
+    use collab::preclude::Collab;
+    use collab_folder::{FolderData, Workspace};
+
+    let [
+      workspace_id,
+      before_root,
+      root,
+      first,
+      hidden,
+      after_hidden,
+      other_private,
+      wrong_parent,
+      after_bad,
+      legacy,
+    ] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(Uuid::from_u128);
+    let uid = 1;
+    let workspace = Workspace::new(workspace_id.to_string(), "Workspace".into(), uid);
+    let mut data = FolderData::new(uid, workspace);
+    let view = |id: Uuid, parent: String| {
+      View::new(
+        id.to_string(),
+        parent,
+        id.to_string(),
+        CollabFolderViewLayout::Document,
+        Some(uid),
+      )
+    };
+    let mut group = view(root, workspace_id.to_string());
+    group.extra = Some(r#"{"is_space":true}"#.into());
+    for id in [
+      first.to_string(),
+      hidden.to_string(),
+      after_hidden.to_string(),
+      other_private.to_string(),
+      wrong_parent.to_string(),
+      "invalid-id".into(),
+      after_bad.to_string(),
+      legacy.to_string(),
+    ] {
+      group.children.items.push(ViewIdentifier { id });
+    }
+    data.workspace.child_views.items = [before_root, root]
+      .map(|id| ViewIdentifier { id: id.to_string() })
+      .to_vec();
+    data.views.push(group);
+    for id in [first, hidden, after_hidden, after_bad] {
+      data.views.push(view(id, root.to_string()));
+    }
+    let mut private = view(other_private, root.to_string());
+    private.extra = Some(r#"{"is_space":true}"#.into());
+    data.views.push(private);
+    data.views.push(view(wrong_parent, before_root.to_string()));
+    data.views.push(view(legacy, root.simple().to_string()));
+    data
+      .trash
+      .insert(uid.into(), vec![SectionItem::new(hidden.to_string())]);
+    let options = CollabOptions::new(workspace_id.to_string(), default_client_id());
+    let collab = Collab::new_with_options(CollabOrigin::Empty, options).unwrap();
+    let mut folder = Folder::create(collab, None, data);
+    folder.add_private_view_ids(vec![other_private.to_string()], 2);
+    let published = HashSet::new();
+    let get = |depth| {
+      collab_folder_to_folder_view(workspace_id, &root, &folder, depth, &published, uid).unwrap()
+    };
+    let result = get(1);
+
+    assert_eq!(result.prev_view_id, Some(before_root));
+    assert!(get(0).children.is_empty());
+    let order: Vec<_> = result
+      .children
+      .iter()
+      .map(|child| (child.view_id, child.prev_view_id))
+      .collect();
+    assert_eq!(
+      order,
+      [
+        (first, None),
+        (after_hidden, Some(hidden)),
+        (after_bad, None),
+        (legacy, None)
+      ]
+    );
+    for child in &result.children {
+      assert_eq!(
+        child.prev_view_id,
+        get_prev_view_id(&folder, &child.view_id, uid)
+      );
+    }
   }
 }

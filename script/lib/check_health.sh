@@ -66,7 +66,7 @@ check_health_endpoints() {
         # Try through nginx if it's configured
         if curl -s http://localhost/gotrue/health &>/dev/null; then
             check_health_endpoint "GoTrue (via nginx)" "http://localhost/gotrue/health" 5
-            # Also try to check appflowy cloud through nginx
+            # Also check the Wiki server through nginx
             if curl -s http://localhost/api/health &>/dev/null; then
                 check_health_endpoint "Walkup Wiki (via nginx)" "http://localhost/api/health" 5
             fi

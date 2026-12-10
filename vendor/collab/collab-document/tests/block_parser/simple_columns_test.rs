@@ -89,7 +89,7 @@ fn test_simple_columns_parser_with_multiple_columns() {
   let column1_block = create_simple_column_block(&mut test, &columns_block.id, None);
   let _paragraph1 = create_paragraph_block_in_column(
     &mut test,
-    "1. Hello AppFlowy".to_string(),
+    "1. Hello team".to_string(),
     &column1_block.id,
     None,
   );
@@ -98,7 +98,7 @@ fn test_simple_columns_parser_with_multiple_columns() {
     create_simple_column_block(&mut test, &columns_block.id, Some(column1_block.id.clone()));
   let _paragraph2 = create_paragraph_block_in_column(
     &mut test,
-    "2. Hello AppFlowy".to_string(),
+    "2. Hello team".to_string(),
     &column2_block.id,
     None,
   );
@@ -107,7 +107,7 @@ fn test_simple_columns_parser_with_multiple_columns() {
     create_simple_column_block(&mut test, &columns_block.id, Some(column2_block.id.clone()));
   let _paragraph3 = create_paragraph_block_in_column(
     &mut test,
-    "3. Hello AppFlowy".to_string(),
+    "3. Hello team".to_string(),
     &column3_block.id,
     None,
   );
@@ -117,7 +117,7 @@ fn test_simple_columns_parser_with_multiple_columns() {
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::Markdown);
 
   let columns_result = parser.parse_block(&columns_block, &context).unwrap();
-  let expected = "1. Hello AppFlowy\n2. Hello AppFlowy\n3. Hello AppFlowy";
+  let expected = "1. Hello team\n2. Hello team\n3. Hello team";
   assert_eq!(columns_result, expected);
 }
 
@@ -131,13 +131,13 @@ fn test_simple_columns_parser_with_multiple_paragraphs_per_column() {
   let column1_block = create_simple_column_block(&mut test, &columns_block.id, None);
   let paragraph1a = create_paragraph_block_in_column(
     &mut test,
-    "1. Hello AppFlowy - Line 1".to_string(),
+    "1. Hello team - Line 1".to_string(),
     &column1_block.id,
     None,
   );
   let _paragraph1b = create_paragraph_block_in_column(
     &mut test,
-    "1. Hello AppFlowy - Line 2".to_string(),
+    "1. Hello team - Line 2".to_string(),
     &column1_block.id,
     Some(paragraph1a.id),
   );
@@ -146,13 +146,13 @@ fn test_simple_columns_parser_with_multiple_paragraphs_per_column() {
     create_simple_column_block(&mut test, &columns_block.id, Some(column1_block.id.clone()));
   let paragraph2a = create_paragraph_block_in_column(
     &mut test,
-    "2. Hello AppFlowy - Line 1".to_string(),
+    "2. Hello team - Line 1".to_string(),
     &column2_block.id,
     None,
   );
   let _paragraph2b = create_paragraph_block_in_column(
     &mut test,
-    "2. Hello AppFlowy - Line 2".to_string(),
+    "2. Hello team - Line 2".to_string(),
     &column2_block.id,
     Some(paragraph2a.id),
   );
@@ -162,7 +162,7 @@ fn test_simple_columns_parser_with_multiple_paragraphs_per_column() {
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::Markdown);
 
   let columns_result = parser.parse_block(&columns_block, &context).unwrap();
-  let expected = "1. Hello AppFlowy - Line 1\n1. Hello AppFlowy - Line 2\n2. Hello AppFlowy - Line 1\n2. Hello AppFlowy - Line 2";
+  let expected = "1. Hello team - Line 1\n1. Hello team - Line 2\n2. Hello team - Line 1\n2. Hello team - Line 2";
   assert_eq!(columns_result, expected);
 }
 
@@ -176,7 +176,7 @@ fn test_simple_columns_parser_plain_text_format() {
   let column1_block = create_simple_column_block(&mut test, &columns_block.id, None);
   let _paragraph1 = create_paragraph_block_in_column(
     &mut test,
-    "1. Hello AppFlowy".to_string(),
+    "1. Hello team".to_string(),
     &column1_block.id,
     None,
   );
@@ -185,7 +185,7 @@ fn test_simple_columns_parser_plain_text_format() {
     create_simple_column_block(&mut test, &columns_block.id, Some(column1_block.id.clone()));
   let _paragraph2 = create_paragraph_block_in_column(
     &mut test,
-    "2. Hello AppFlowy".to_string(),
+    "2. Hello team".to_string(),
     &column2_block.id,
     None,
   );
@@ -195,6 +195,6 @@ fn test_simple_columns_parser_plain_text_format() {
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::PlainText);
 
   let columns_result = parser.parse_block(&columns_block, &context).unwrap();
-  let expected = "1. Hello AppFlowy\n2. Hello AppFlowy";
+  let expected = "1. Hello team\n2. Hello team";
   assert_eq!(columns_result, expected);
 }

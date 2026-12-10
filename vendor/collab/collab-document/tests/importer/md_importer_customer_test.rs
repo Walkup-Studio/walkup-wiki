@@ -215,11 +215,11 @@ fn test_customer_nested_list() {
 }
 
 #[test]
-fn test_customer_appflowy_editor_built_in_readme() {
+fn test_customer_editor_readme() {
   let markdown = r#"
-## 👋 **Welcome to** ***[AppFlowy Editor](appflowy.io)***
+## 👋 **Welcome to** ***[Example Editor](example.com)***
 
-AppFlowy Editor is a **highly customizable** _rich-text editor_
+Example Editor is a **highly customizable** _rich-text editor_
 
 - [x] Customizable
 - [x] Test-covered
@@ -231,12 +231,12 @@ AppFlowy Editor is a **highly customizable** _rich-text editor_
 
 > Here is an example you can give a try
 
-You can also use ***AppFlowy Editor*** as a component to build your own app.
+You can also use ***Example Editor*** as a component to build your own app.
 
 * Use / to insert blocks
 * Select text to trigger to the toolbar to format your notes.
 
-If you have questions or feedback, please submit an issue on Github or join the community along with 1000+ builders!
+Open an issue with any questions or feedback.
 "#;
 
   let result = markdown_to_document_data(markdown);
@@ -244,19 +244,19 @@ If you have questions or feedback, please submit an issue on Github or join the 
   let page_block = get_page_block(&result);
   let children_blocks = get_children_blocks(&result, &page_block.id);
 
-  // ## 👋 **Welcome to** ***[AppFlowy Editor](appflowy.io)***
+  // ## 👋 **Welcome to** ***[Example Editor](example.com)***
   assert_eq!(children_blocks[0].ty, "heading");
   assert_eq!(children_blocks[0].data.get("level").unwrap(), 2);
   assert_eq!(
     get_delta(&result, &children_blocks[0].id),
-    r#"[{"insert":"👋 "},{"attributes":{"bold":true},"insert":"Welcome to"},{"insert":" "},{"attributes":{"bold":true,"href":"appflowy.io","italic":true},"insert":"AppFlowy Editor"}]"#
+    r#"[{"insert":"👋 "},{"attributes":{"bold":true},"insert":"Welcome to"},{"insert":" "},{"attributes":{"bold":true,"href":"example.com","italic":true},"insert":"Example Editor"}]"#
   );
 
-  // AppFlowy Editor is a **highly customizable** _rich-text editor_
+  // Example Editor is a **highly customizable** _rich-text editor_
   assert_eq!(children_blocks[1].ty, "paragraph");
   assert_eq!(
     get_delta(&result, &children_blocks[1].id),
-    r#"[{"insert":"AppFlowy Editor is a "},{"attributes":{"bold":true},"insert":"highly customizable"},{"insert":" "},{"attributes":{"italic":true},"insert":"rich-text editor"}]"#
+    r#"[{"insert":"Example Editor is a "},{"attributes":{"bold":true},"insert":"highly customizable"},{"insert":" "},{"attributes":{"italic":true},"insert":"rich-text editor"}]"#
   );
 
   // - [x] Customizable
@@ -351,7 +351,7 @@ If you have questions or feedback, please submit an issue on Github or join the 
   println!("{:?}", get_delta(&result, &children_blocks[7].id));
   assert_eq!(
     get_delta(&result, &children_blocks[7].id),
-    r#"[{"insert":"You can also use "},{"attributes":{"bold":true,"italic":true},"insert":"AppFlowy Editor"},{"insert":" as a component to build your own app."}]"#
+    r#"[{"insert":"You can also use "},{"attributes":{"bold":true,"italic":true},"insert":"Example Editor"},{"insert":" as a component to build your own app."}]"#
   );
 
   // numbered list

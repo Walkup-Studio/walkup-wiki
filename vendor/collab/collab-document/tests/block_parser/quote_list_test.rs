@@ -37,13 +37,13 @@ fn test_quote_list_parser_markdown_format() {
   let mut test = BlockTestCore::new();
   let parser = QuoteListParser;
 
-  let block = create_quote_list_block(&mut test, "Hello AppFlowy".to_string(), "");
+  let block = create_quote_list_block(&mut test, "Hello team".to_string(), "");
   let document_data = test.get_document_data();
   let document_parser = DocumentParser::with_default_parsers();
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::Markdown);
 
   let result = parser.parse(&block, &context).unwrap();
-  assert_eq!(result.content, "> Hello AppFlowy");
+  assert_eq!(result.content, "> Hello team");
 }
 
 #[test]
@@ -51,13 +51,13 @@ fn test_quote_list_parser_plain_text_format() {
   let mut test = BlockTestCore::new();
   let parser = QuoteListParser;
 
-  let block = create_quote_list_block(&mut test, "Hello AppFlowy".to_string(), "");
+  let block = create_quote_list_block(&mut test, "Hello team".to_string(), "");
   let document_data = test.get_document_data();
   let document_parser = DocumentParser::with_default_parsers();
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::PlainText);
 
   let result = parser.parse(&block, &context).unwrap();
-  assert_eq!(result.content, "Hello AppFlowy");
+  assert_eq!(result.content, "Hello team");
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn test_quote_list_parser_with_indentation() {
   let mut test = BlockTestCore::new();
   let parser = QuoteListParser;
 
-  let block = create_quote_list_block(&mut test, "Hello AppFlowy".to_string(), "");
+  let block = create_quote_list_block(&mut test, "Hello team".to_string(), "");
   let document_data = test.get_document_data();
 
   let document_parser = DocumentParser::with_default_parsers();
@@ -87,7 +87,7 @@ fn test_quote_list_parser_with_indentation() {
     ParseContext::new(&document_data, &document_parser, OutputFormat::Markdown).with_depth(2);
 
   let result = parser.parse(&block, &context).unwrap();
-  assert_eq!(result.content, "    > Hello AppFlowy");
+  assert_eq!(result.content, "    > Hello team");
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn test_quote_list_parser_with_children() {
   let mut test = BlockTestCore::new();
   let parser = QuoteListParser;
 
-  let parent_block = create_quote_list_block(&mut test, "Hello AppFlowy".to_string(), "");
+  let parent_block = create_quote_list_block(&mut test, "Hello team".to_string(), "");
 
   let document_data = test.get_document_data();
   let document_parser = DocumentParser::with_default_parsers();
@@ -103,7 +103,7 @@ fn test_quote_list_parser_with_children() {
 
   let result = parser.parse(&parent_block, &context).unwrap();
 
-  assert!(result.content.contains("> Hello AppFlowy"));
+  assert!(result.content.contains("> Hello team"));
 }
 
 #[test]
@@ -117,8 +117,8 @@ fn test_quote_list_parser_multiple_quotes() {
   let mut test = BlockTestCore::new();
   let parser = QuoteListParser;
 
-  let block1 = create_quote_list_block(&mut test, "Hello AppFlowy".to_string(), "");
-  let block2 = create_quote_list_block(&mut test, "Hello AppFlowy".to_string(), "");
+  let block1 = create_quote_list_block(&mut test, "Hello team".to_string(), "");
+  let block2 = create_quote_list_block(&mut test, "Hello team".to_string(), "");
 
   let document_data = test.get_document_data();
   let document_parser = DocumentParser::with_default_parsers();
@@ -127,8 +127,8 @@ fn test_quote_list_parser_multiple_quotes() {
   let result1 = parser.parse(&block1, &context).unwrap();
   let result2 = parser.parse(&block2, &context).unwrap();
 
-  assert_eq!(result1.content, "> Hello AppFlowy");
-  assert_eq!(result2.content, "> Hello AppFlowy");
+  assert_eq!(result1.content, "> Hello team");
+  assert_eq!(result2.content, "> Hello team");
 }
 
 #[test]
@@ -136,13 +136,13 @@ fn test_quote_list_parser_special_characters() {
   let mut test = BlockTestCore::new();
   let parser = QuoteListParser;
 
-  let block = create_quote_list_block(&mut test, "Hello AppFlowy".to_string(), "");
+  let block = create_quote_list_block(&mut test, "Hello team".to_string(), "");
   let document_data = test.get_document_data();
   let document_parser = DocumentParser::with_default_parsers();
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::Markdown);
 
   let result = parser.parse(&block, &context).unwrap();
-  assert_eq!(result.content, "> Hello AppFlowy");
+  assert_eq!(result.content, "> Hello team");
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn test_quote_list_parser_nested_indentation() {
   let mut test = BlockTestCore::new();
   let parser = QuoteListParser;
 
-  let block = create_quote_list_block(&mut test, "Hello AppFlowy".to_string(), "");
+  let block = create_quote_list_block(&mut test, "Hello team".to_string(), "");
   let document_data = test.get_document_data();
 
   let document_parser = DocumentParser::with_default_parsers();
@@ -158,7 +158,7 @@ fn test_quote_list_parser_nested_indentation() {
     ParseContext::new(&document_data, &document_parser, OutputFormat::PlainText).with_depth(3);
 
   let result = parser.parse(&block, &context).unwrap();
-  assert_eq!(result.content, "      Hello AppFlowy");
+  assert_eq!(result.content, "      Hello team");
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn test_quote_list_parser_long_quote() {
   let mut test = BlockTestCore::new();
   let parser = QuoteListParser;
 
-  let long_text = "Hello AppFlowy";
+  let long_text = "Hello team";
   let block = create_quote_list_block(&mut test, long_text.to_string(), "");
   let document_data = test.get_document_data();
   let document_parser = DocumentParser::with_default_parsers();
