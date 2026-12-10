@@ -2709,47 +2709,71 @@ async fn get_workspace_publish_outline_handler(
   Ok(Json(AppResponse::Ok().with_data(published_view)))
 }
 
+#[derive(serde::Deserialize)]
+struct ListDatabaseQuery {
+  view_id: Option<Uuid>,
+}
+
 async fn list_database_handler(
   user_uuid: UserUuid,
   workspace_id: web::Path<Uuid>,
+  query: web::Query<ListDatabaseQuery>,
   state: Data<AppState>,
 ) -> Result<Json<AppResponse<Vec<AFDatabase>>>> {
-  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
+  let uid = state
+    .user_cache
+    .get_user_uid(&user_uuid)
+    .await
+    .map_err(database_directory_error)?;
   let workspace_id = workspace_id.into_inner();
   state
     .workspace_access_control
     .enforce_action(&uid, &workspace_id, Action::Read)
-    .await?;
-  let dbs = biz::collab::ops::list_database(
-    &state.pg_pool,
-    &state.ws_server,
-    &state.collab_storage,
-    uid,
-    workspace_id,
-  )
-  .await?;
-  let mut visible = Vec::new();
-  for database in dbs {
-    let Ok(database_id) = Uuid::parse_str(&database.id) else {
-      continue;
-    };
-    if state
-      .collab_cache
-      .enforce_client_access(
-        &workspace_id,
-        uid,
-        &database_id,
-        Some(CollabType::Database),
-        Action::Read,
-        false,
-      )
-      .await
-      .is_ok()
-    {
-      visible.push(database);
-    }
-  }
+    .await
+    .map_err(database_directory_error)?;
+  let visible = biz::collab::ops::list_database(&state, uid, workspace_id, query.view_id)
+    .await
+    .map_err(database_directory_error)?;
   Ok(Json(AppResponse::Ok().with_data(visible)))
+}
+
+fn database_directory_error(error: AppError) -> AppResponseError {
+  let code = error.code();
+  tracing::warn!(?code, "Could not read the database directory");
+  AppResponseError::new(code, "Could not read the database directory")
+}
+
+#[test]
+fn database_directory_query_accepts_an_optional_typed_view() {
+  let id = Uuid::from_u128(71);
+  assert_eq!(
+    web::Query::<ListDatabaseQuery>::from_query("")
+      .unwrap()
+      .view_id,
+    None
+  );
+  assert_eq!(
+    web::Query::<ListDatabaseQuery>::from_query(&format!("view_id={id}"))
+      .unwrap()
+      .view_id,
+    Some(id)
+  );
+  assert!(web::Query::<ListDatabaseQuery>::from_query("view_id=invalid").is_err());
+}
+
+#[test]
+fn database_directory_error_keeps_the_code_and_hides_storage_details() {
+  for error in [
+    AppError::SqlxError("private SQL details".into()),
+    AppError::S3ResponseError("private object details".into()),
+    AppError::ServiceTemporaryUnavailable("private server details".into()),
+    AppError::ActionTimeout("private pool details".into()),
+  ] {
+    let expected_code = error.code();
+    let response = database_directory_error(error);
+    assert_eq!(response.code, expected_code);
+    assert_eq!(response.message, "Could not read the database directory");
+  }
 }
 
 async fn list_database_row_id_handler(

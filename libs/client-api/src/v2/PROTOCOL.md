@@ -1,6 +1,4 @@
-# Appflowy client server protocol (version 2.0)
-
-This is the description of the client server protocol for Appflowy version 2.0.
+# Wiki sync protocol v2
 
 ## Motivation
 
@@ -132,7 +130,7 @@ Where:
     - `0` - **Document** - a regular rich text document that can be edited collaboratively.
     - `1` - **Database** - database collab, similar to tabular data, which can contain multiple rows.
     - `2` - **WorkspaceDatabase** - workspace database collab.
-    - `3` - **Folder** - a workspace folder collab, which in appflowy is used to maintain page tree hierarchy.
+    - `3` - **Folder** - a collab that records a workspace's page hierarchy.
     - `4` - **DatabaseRow** - a single row in the **Database** collab, which can be edited collaboratively or promoted
       to Document-like view.
     - `5` - **UserAwareness** - a special collab type used to maintain user information i.e. profile data or reminders.

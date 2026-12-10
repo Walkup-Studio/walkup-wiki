@@ -1,0 +1,523 @@
+diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
+index d827237..dbfac05 100644
+--- a/src/application/services/js-services/http/http_api.ts
++++ b/src/application/services/js-services/http/http_api.ts
+@@ -709,14 +709,14 @@ export async function getAppRecent(workspaceId: string) {
+   return Promise.reject(data);
+ }
+
+-export async function getAppOutline(workspaceId: string) {
++export async function getAppOutline(workspaceId: string, signal?: AbortSignal) {
+   const url = `/api/workspace/${workspaceId}/folder?depth=10`;
+
+   const response = await axiosInstance?.get<{
+     code: number;
+     data?: View;
+     message: string;
+-  }>(url);
++  }>(url, { signal });
+
+   const data = response?.data;
+
+diff --git a/src/application/services/js-services/index.ts b/src/application/services/js-services/index.ts
+index e3e5c9e..01f3a92 100644
+--- a/src/application/services/js-services/index.ts
++++ b/src/application/services/js-services/index.ts
+@@ -337,8 +337,8 @@ export class AFClientService implements AFService {
+     return APIService.getPublishOutline(namespace);
+   }
+
+-  async getAppOutline(workspaceId: string) {
+-    return APIService.getAppOutline(workspaceId);
++  async getAppOutline(workspaceId: string, signal?: AbortSignal) {
++    return APIService.getAppOutline(workspaceId, signal);
+   }
+
+   async getAppView(workspaceId: string, viewId: string) {
+diff --git a/src/application/services/services.type.ts b/src/application/services/services.type.ts
+index e63a9db..1a374c2 100644
+--- a/src/application/services/services.type.ts
++++ b/src/application/services/services.type.ts
+@@ -99,7 +99,7 @@ export interface AppService {
+   getAppDatabaseViewRelations: (workspaceId: string) => Promise<DatabaseRelations>;
+   getAppDatabaseId: (workspaceId: string, viewId: string, signal?: AbortSignal) => Promise<string | undefined>;
+   getBookmarkDatabaseId: (workspaceId: string, viewId: string, signal: AbortSignal) => Promise<string | undefined>;
+-  getAppOutline: (workspaceId: string) => Promise<View[]>;
++  getAppOutline: (workspaceId: string, signal?: AbortSignal) => Promise<View[]>;
+   getAppView: (workspaceId: string, viewId: string) => Promise<View>;
+   getAppFavorites: (workspaceId: string) => Promise<View[]>;
+   getAppRecent: (workspaceId: string) => Promise<View[]>;
+diff --git a/src/components/app/contexts/AuthInternalContext.ts b/src/components/app/contexts/AuthInternalContext.ts
+index 677d43b..9077168 100644
+--- a/src/components/app/contexts/AuthInternalContext.ts
++++ b/src/components/app/contexts/AuthInternalContext.ts
+@@ -1,14 +1,20 @@
+ import { createContext, useContext } from 'react';
+
+-import { UserWorkspaceInfo } from '@/application/types';
++import { UserWorkspaceInfo, View } from '@/application/types';
+ import { AFService } from '@/application/services/services.type';
+
++export interface PendingOutline {
++  signal: AbortSignal;
++  data: Promise<View[] | undefined>;
++}
++
+ // Internal context for authentication layer
+ // This context is only used within the app provider layers
+ export interface AuthInternalContextType {
+   service: AFService | undefined; // Service instance from useService
+   userWorkspaceInfo?: UserWorkspaceInfo;
+   currentWorkspaceId?: string;
++  initialOutline?: PendingOutline;
+   viewId?: string;
+   isAuthenticated: boolean;
+   onChangeWorkspace: (workspaceId: string) => Promise<void>;
+diff --git a/src/components/app/hooks/__tests__/useWikiPath.test.tsx b/src/components/app/hooks/__tests__/useWikiPath.test.tsx
+index 3b4620c..43918a3 100644
+--- a/src/components/app/hooks/__tests__/useWikiPath.test.tsx
++++ b/src/components/app/hooks/__tests__/useWikiPath.test.tsx
+@@ -14,14 +14,16 @@ const rows = ['40861f76-845d-46d6-a142-29f4f2892a00', '75d6df73-8439-41b8-aeec-5
+ const canonical = '/app/home/meeting-notes';
+ const resolved = { data: { code: 0, data: { workspace_id: workspace, workspace_slug: 'home', page_id: database, page_slug: 'meeting-notes' } } };
+
+-function Consumer({ client, subject }: { client: AxiosInstance; subject: string }) {
++type OutlineReader = Parameters<typeof useWikiPath>[4];
++
++function Consumer({ client, subject, readOutline }: { client: AxiosInstance; subject: string; readOutline?: OutlineReader }) {
+   const params = useParams();
+   const location = useLocation();
+   const navigate = useNavigate();
+-  const { status, failure, workspaceId, viewId, retry } = useWikiPath(client, params.space, params.page, subject);
++  const { status, failure, workspaceId, viewId, retry, initialOutline } = useWikiPath(client, params.space, params.page, subject, readOutline);
+
+   return <>
+-    <div data-testid='status' data-failure={failure}>{status}</div>
++    <div data-testid='status' data-failure={failure} data-outline={Boolean(initialOutline)}>{status}</div>
+     <output data-testid='identity'>{status === 'ready' || status === 'native' ? [workspaceId, viewId].join('/') : ''}</output>
+     <output data-testid='address'>{location.pathname + location.search + location.hash}</output>
+     {status === 'ready' && <input aria-label='Page editor' defaultValue='' />}
+@@ -33,9 +35,9 @@ function Consumer({ client, subject }: { client: AxiosInstance; subject: string
+   </>;
+ }
+
+-function route(path: string, client: AxiosInstance, subject = 'owner') {
++function route(path: string, client: AxiosInstance, subject = 'owner', readOutline?: OutlineReader) {
+   return <MemoryRouter initialEntries={[path]}>
+-    <Routes><Route path='/app/:space/:page' element={<Consumer client={client} subject={subject} />} /></Routes>
++    <Routes><Route path='/app/:space/:page' element={<Consumer client={client} subject={subject} readOutline={readOutline} />} /></Routes>
+   </MemoryRouter>;
+ }
+
+@@ -211,3 +213,29 @@ test('the workspace root is never treated as a page', async () => {
+   expect(post).not.toHaveBeenCalled();
+   expect(get).not.toHaveBeenCalled();
+ });
++
++test.each([
++  ['same workspace', workspace, 0, 'true'],
++  ['different resolved workspace', rows[1], 0, 'false'],
++  ['denied page', workspace, -2, 'false'],
++])('passes the concurrent outline only to the authorized destination: %s', async (_label, workspaceId, code, hasOutline) => {
++  let finish!: () => void;
++  const response = { data: { code, data: { ...resolved.data.data, workspace_id: workspaceId, page_id: rows[0], page_slug: 'other-notes' } } };
++  const post = jest.fn().mockResolvedValueOnce(resolved).mockImplementationOnce(() =>
++    new Promise(resolve => { finish = () => resolve(response); })
++  );
++  const readOutline = jest.fn().mockResolvedValue([]);
++  render(route(canonical, http(post), 'owner', readOutline));
++  await waitFor(() => expect(status()).toBe('ready'));
++  expect(readOutline).not.toHaveBeenCalled();
++  fireEvent.click(screen.getByText('Other page'));
++  await waitFor(() => expect(readOutline).toHaveBeenCalledWith(workspace, expect.any(AbortSignal)));
++  expect(status()).toBe('pending');
++  expect(screen.queryByRole('textbox')).toBeNull();
++  expect(screen.getByTestId('status').getAttribute('data-outline')).toBe('false');
++  finish();
++  await waitFor(() => expect(status()).toBe(code === 0 ? 'ready' : 'missing'));
++  expect(screen.getByTestId('status').getAttribute('data-outline')).toBe(hasOutline);
++  expect(readOutline).toHaveBeenCalledTimes(1);
++  expect(readOutline.mock.calls[0][1].aborted).toBe(hasOutline === 'false');
++});
+diff --git a/src/components/app/hooks/__tests__/useWorkspaceData.navigation.test.tsx b/src/components/app/hooks/__tests__/useWorkspaceData.navigation.test.tsx
+new file mode 100644
+index 0000000..73fae0c
+--- /dev/null
++++ b/src/components/app/hooks/__tests__/useWorkspaceData.navigation.test.tsx
+@@ -0,0 +1,70 @@
++import { fireEvent, render, screen, waitFor } from '@testing-library/react';
++import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
++
++import type { AFService } from '@/application/services/services.type';
++import type { View } from '@/application/types';
++import { AuthInternalContext, type PendingOutline } from '../../contexts/AuthInternalContext';
++import { useWorkspaceData } from '../useWorkspaceData';
++
++jest.mock('react-router-dom', () => {
++  Object.assign(globalThis, { TextEncoder: jest.requireActual('node:util').TextEncoder });
++  return jest.requireActual('react-router-dom');
++});
++
++const workspaceId = 'known-workspace';
++const views = [{ view_id: 'page-1', name: 'First page', layout: 0, children: [] }] as View[];
++
++function Probe() {
++  const { outline, loadOutline } = useWorkspaceData();
++  const navigate = useNavigate();
++  const { pathname } = useLocation();
++  return <>
++    <output>{outline?.[0]?.name}</output>
++    <span>{pathname}</span>
++    <button onClick={() => navigate('/app/known-workspace/another-slug')}>Change address</button>
++    <button onClick={() => navigate('/app/known-workspace')}>Workspace home</button>
++    <button onClick={() => void loadOutline(workspaceId, false)}>Refresh</button>
++  </>;
++}
++
++function mount(initialOutline: PendingOutline) {
++  const getAppOutline = jest.fn().mockResolvedValue(views);
++  const openWorkspace = jest.fn().mockResolvedValue(undefined);
++  const getAppTrash = jest.fn().mockResolvedValue([]);
++  const service = { getAppOutline, openWorkspace, getAppTrash } as unknown as AFService;
++  render(<MemoryRouter initialEntries={['/app/known-workspace/first-page']}>
++    <AuthInternalContext.Provider value={{ currentWorkspaceId: workspaceId, initialOutline,
++      isAuthenticated: true, onChangeWorkspace: jest.fn(), service }}>
++      <Probe />
++    </AuthInternalContext.Provider>
++  </MemoryRouter>);
++  return { getAppOutline, getAppTrash, openWorkspace };
++}
++
++test('a page consumes its prepared outline once, and explicit refresh still reads fresh data', async () => {
++  const { getAppOutline, getAppTrash } = mount({ signal: new AbortController().signal, data: Promise.resolve(views) });
++  await screen.findByText('First page');
++  fireEvent.click(screen.getByText('Change address'));
++  await screen.findByText('/app/known-workspace/another-slug');
++  expect(getAppTrash).toHaveBeenCalledTimes(1);
++  expect(getAppOutline).not.toHaveBeenCalled();
++  fireEvent.click(screen.getByText('Refresh'));
++  await waitFor(() => expect(getAppOutline).toHaveBeenCalledTimes(1));
++  fireEvent.click(screen.getByText('Workspace home'));
++  await screen.findByText('/app/known-workspace/page-1');
++});
++
++test('an unavailable early response falls back to a fresh outline', async () => {
++  const { getAppOutline } = mount({ signal: new AbortController().signal, data: Promise.resolve(undefined) });
++  await screen.findByText('First page');
++  expect(getAppOutline).toHaveBeenCalledWith(workspaceId);
++});
++
++test('abandoned navigation does not start a fallback read', async () => {
++  const controller = new AbortController();
++  controller.abort();
++  const { getAppOutline, getAppTrash } = mount({ signal: controller.signal, data: Promise.resolve(undefined) });
++  await waitFor(() => expect(getAppTrash).toHaveBeenCalled());
++  expect(getAppOutline).not.toHaveBeenCalled();
++  expect(screen.queryByText('First page')).toBeNull();
++});
+diff --git a/src/components/app/hooks/useWikiPath.ts b/src/components/app/hooks/useWikiPath.ts
+index 83608a3..46ee430 100644
+--- a/src/components/app/hooks/useWikiPath.ts
++++ b/src/components/app/hooks/useWikiPath.ts
+@@ -2,6 +2,8 @@ import { isAxiosError, type AxiosInstance } from 'axios';
+ import { useEffect, useRef, useState } from 'react';
+ import { useLocation, useNavigate } from 'react-router-dom';
+
++import type { View } from '@/application/types';
++import type { PendingOutline } from '../contexts/AuthInternalContext';
+ import { isWikiUuid as isUuid } from '@/utils/wiki-uuid';
+
+ type WikiPath = {
+@@ -19,6 +21,7 @@ type Lookup = {
+   page?: string;
+   result: WikiPath | 'missing' | 'error' | 'native';
+   failure?: string;
++  initialOutline?: PendingOutline;
+ };
+
+ function samePage(lookup: Lookup | undefined, client: AxiosInstance | null | undefined, subject?: string, workspace?: string, page?: string) {
+@@ -29,11 +32,16 @@ function matchesSegment(segment: string, id: string | undefined, slug: string |
+   return typeof id === 'string' && isUuid(id) && typeof slug === 'string' && !!slug && (isUuid(segment) ? id.toLowerCase() === segment.toLowerCase() : slug === segment);
+ }
+
+-export function useWikiPath(client: AxiosInstance | null | undefined, workspace?: string, page?: string, subject?: string) {
++export function useWikiPath(
++  client: AxiosInstance | null | undefined, workspace?: string, page?: string, subject?: string,
++  readOutline?: (workspaceId: string, signal: AbortSignal) => Promise<View[]>,
++) {
+   const location = useLocation();
+   const navigate = useNavigate();
+   const [lookup, setLookup] = useState<Lookup>();
+   const mountedPage = useRef<Lookup>();
++  const outlineRequest = useRef<AbortController>();
++  useEffect(() => () => outlineRequest.current?.abort(), []);
+   const replacing = useRef<{ source: Lookup; url: string }>();
+   const [attempt, setAttempt] = useState(0);
+   const native = !!workspace && isUuid(workspace) && (!page || isUuid(page));
+@@ -47,8 +55,10 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
+     // Row, database-view and fragment switches keep the same authorized page
+     // mounted. The row itself is still read through its protected native APIs.
+     if (subject && samePage(mountedPage.current, client, subject, workspace, page)) return;
++    const previous = mountedPage.current;
+     mountedPage.current = undefined;
+     if (!client || !workspace) {
++      outlineRequest.current?.abort();
+       setLookup(undefined);
+       return;
+     }
+@@ -64,11 +74,27 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
+       return;
+     }
+
++    // Start a fresh workspace outline alongside the page check on an internal switch.
++    // Only an accepted path can hand this request to the newly mounted page.
++    const priorPath = previous?.result;
++    outlineRequest.current?.abort();
++    let initialOutline: Lookup['initialOutline'];
++    if (readOutline && page && subject && previous?.subject === subject && previous.client === client &&
++        typeof priorPath === 'object' && matchesSegment(workspace, priorPath.workspace_id, priorPath.workspace_slug)) {
++      outlineRequest.current = new AbortController();
++      const { signal } = outlineRequest.current;
++      initialOutline = { signal, data: readOutline(priorPath.workspace_id, signal).catch(() => undefined) };
++    }
+     const request = new AbortController();
+     const finish = (result: Lookup['result'], failure?: string) => {
+       if (request.signal.aborted) return;
+-      const current = { client, subject, entry: location.key, workspace, page, result, failure };
++      const current = {
++        client, subject, entry: location.key, workspace, page, result, failure,
++        initialOutline: typeof result === 'object' && typeof priorPath === 'object' &&
++          result.workspace_id === priorPath.workspace_id ? initialOutline : undefined,
++      };
+
++      if (!current.initialOutline) outlineRequest.current?.abort();
+       mountedPage.current = typeof result === 'object' ? current : undefined;
+       setLookup(current);
+     };
+@@ -157,7 +183,7 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
+
+     void read();
+     return () => { request.abort(); window.clearTimeout(retryTimer); };
+-  }, [attempt, client, location.key, native, originKey, page, subject, url, workspace]);
++  }, [attempt, client, location.key, native, originKey, page, readOutline, subject, url, workspace]);
+
+   const sameRequest = lookup && samePage(lookup, client, subject, workspace, page) &&
+     (lookup.entry === location.key || Boolean(subject && lookup === mountedPage.current));
+@@ -181,6 +207,7 @@ export function useWikiPath(client: AxiosInstance | null | undefined, workspace?
+
+   return {
+     status,
++    initialOutline: path ? (sameRequest ? lookup.initialOutline : inherited?.initialOutline) : undefined,
+     failure: sameRequest ? lookup.failure : !client && workspace ? 'resolver-unavailable' : undefined,
+     workspaceId: path?.workspace_id || (native && status === 'native' ? workspace : undefined),
+     viewId: path?.page_id || (native && status === 'native' ? page : undefined),
+diff --git a/src/components/app/hooks/useWorkspaceData.ts b/src/components/app/hooks/useWorkspaceData.ts
+index 49afe83..81e8460 100644
+--- a/src/components/app/hooks/useWorkspaceData.ts
++++ b/src/components/app/hooks/useWorkspaceData.ts
+@@ -11,9 +11,14 @@ const USER_NO_ACCESS_CODE = [1024, 1012];
+
+ // Hook for managing workspace data (outline, favorites, recent, trash)
+ export function useWorkspaceData() {
+-  const { service, currentWorkspaceId, userWorkspaceInfo } = useAuthInternal();
++  const { service, currentWorkspaceId, userWorkspaceInfo, initialOutline } = useAuthInternal();
+   const navigate = useNavigate();
+-  const { search } = useLocation();
++  const { pathname, search } = useLocation();
++  const workspaceHome = matchPath('/app', pathname) ||
++    (matchPath('/app/:workspace', pathname) && !matchPath('/app/trash', pathname));
++  // Only a workspace landing page redirects after loading its outline.
++  const navigateHome = workspaceHome ? navigate : undefined;
++  const firstRead = useRef({ workspaceId: currentWorkspaceId, outline: initialOutline });
+   const rowBookmark = !!new URLSearchParams(search).get('r');
+
+   const [outline, setOutline] = useState<View[]>();
+@@ -32,7 +37,11 @@ export function useWorkspaceData() {
+       if (!service) return;
+       const initialPath = window.location.pathname;
+       try {
+-        const res = await service?.getAppOutline(workspaceId);
++        const pending = force && firstRead.current.workspaceId === workspaceId ? firstRead.current.outline : undefined;
++        firstRead.current.outline = undefined;
++        const prefetched = await pending?.data;
++        if (pending?.signal.aborted) return;
++        const res = prefetched ?? await service.getAppOutline(workspaceId);
+
+         if (!res) {
+           throw new Error('App outline not found');
+@@ -44,27 +53,18 @@ export function useWorkspaceData() {
+
+         if (!force) return;
+
+-        const firstView = findViewByLayout(res, [
+-          ViewLayout.Document,
+-          ViewLayout.Board,
+-          ViewLayout.Grid,
+-          ViewLayout.Calendar,
+-        ]);
+-
+         try {
+           await service.openWorkspace(workspaceId);
+-          if (window.location.pathname !== initialPath) return;
+-          const workspaceHome = matchPath('/app', initialPath) ||
+-            (matchPath('/app/:workspace', initialPath) && !matchPath('/app/trash', initialPath));
+-          if (!workspaceHome) return;
++          if (!navigateHome || window.location.pathname !== initialPath) return;
++          const firstView = findViewByLayout(res, [ViewLayout.Document, ViewLayout.Board, ViewLayout.Grid, ViewLayout.Calendar]);
+           const { search, hash } = window.location;
+
+           const lastViewId = localStorage.getItem('last_view_id');
+
+           if (lastViewId && findView(res, lastViewId)) {
+-            navigate(`/app/${workspaceId}/${lastViewId}${search}${hash}`, { replace: true });
++            navigateHome(`/app/${workspaceId}/${lastViewId}${search}${hash}`, { replace: true });
+           } else if (firstView) {
+-            navigate(`/app/${workspaceId}/${firstView.view_id}${search}${hash}`, { replace: true });
++            navigateHome(`/app/${workspaceId}/${firstView.view_id}${search}${hash}`, { replace: true });
+           }
+         } catch (e) {
+           // Do nothing
+@@ -79,7 +79,7 @@ export function useWorkspaceData() {
+         }
+       }
+     },
+-    [navigate, service]
++    [service, navigateHome]
+   );
+
+   // Load favorite views
+diff --git a/src/components/app/layers/AppAuthLayer.tsx b/src/components/app/layers/AppAuthLayer.tsx
+index 0c29fdb..34b2148 100644
+--- a/src/components/app/layers/AppAuthLayer.tsx
++++ b/src/components/app/layers/AppAuthLayer.tsx
+@@ -30,11 +30,13 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+   const [attachmentState, setAttachmentState] = useState<'pending' | 'ready' | 'failed'>('pending');
+   const attachmentAttempt = useRef(0);
+
+-  const { workspaceId, viewId, status: pathStatus, failure: pathFailure, retry: retryPath } = useWikiPath(
++  const readOutline = useMemo(() => service?.getAppOutline?.bind(service), [service]);
++  const { workspaceId, viewId, initialOutline, status: pathStatus, failure: pathFailure, retry: retryPath } = useWikiPath(
+     isAuthenticated && attachmentState === 'ready' ? service?.getAxiosInstance() : undefined,
+     params.workspaceId,
+     params.viewId,
+-    getTokenParsed()?.user?.id
++    getTokenParsed()?.user?.id,
++    readOutline,
+   );
+   const currentWorkspaceId = params.workspaceId ? workspaceId : userWorkspaceInfo?.selectedWorkspace.id;
+
+@@ -147,10 +149,11 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+     service,
+     userWorkspaceInfo,
+     currentWorkspaceId,
++    initialOutline,
+     viewId,
+     isAuthenticated: !!isAuthenticated,
+     onChangeWorkspace,
+-  }), [service, userWorkspaceInfo, currentWorkspaceId, viewId, isAuthenticated, onChangeWorkspace]);
++  }), [service, userWorkspaceInfo, currentWorkspaceId, initialOutline, viewId, isAuthenticated, onChangeWorkspace]);
+
+   if (attachmentState === 'failed') {
+     return (
+diff --git a/src/components/app/outline/SpaceItem.tsx b/src/components/app/outline/SpaceItem.tsx
+index 544edae..78c126c 100644
+--- a/src/components/app/outline/SpaceItem.tsx
++++ b/src/components/app/outline/SpaceItem.tsx
+@@ -68,12 +68,10 @@ function SpaceItem({
+   }, [hovered, isExpanded, isPrivate, onClickSpace, renderExtra, toggleExpand, view, width]);
+
+   const renderChildren = useMemo(() => {
++    if (!isExpanded || !view?.children?.length) return null;
+     return (
+       <div
+-        className={'flex transform flex-col gap-2 transition-all'}
+-        style={{
+-          display: isExpanded ? 'block' : 'none',
+-        }}
++        className={'block transform gap-2 transition-all'}
+       >
+         {view?.children?.map((child) => (
+           <ViewItem
+diff --git a/src/components/app/outline/ViewItem.tsx b/src/components/app/outline/ViewItem.tsx
+index 70698a1..4978523 100644
+--- a/src/components/app/outline/ViewItem.tsx
++++ b/src/components/app/outline/ViewItem.tsx
+@@ -159,12 +159,10 @@ function ViewItem({
+   ]);
+
+   const renderChildren = useMemo(() => {
++    if (!isExpanded || !view?.children?.length) return null;
+     return (
+       <div
+-        className={'flex w-full transform flex-col overflow-hidden transition-all'}
+-        style={{
+-          display: isExpanded ? 'block' : 'none',
+-        }}
++        className={'block w-full transform overflow-hidden transition-all'}
+       >
+         {view?.children?.map((child) => (
+           <ViewItem
+diff --git a/src/components/app/outline/__tests__/collapsedBranches.test.tsx b/src/components/app/outline/__tests__/collapsedBranches.test.tsx
+new file mode 100644
+index 0000000..14a8af4
+--- /dev/null
++++ b/src/components/app/outline/__tests__/collapsedBranches.test.tsx
+@@ -0,0 +1,58 @@
++import { useState } from 'react';
++import { fireEvent, render, screen } from '@testing-library/react';
++
++import { View, ViewLayout } from '@/application/types';
++import SpaceItem from '../SpaceItem';
++
++// Match the default React export used by these components in the Vite build.
++jest.mock('react', () => {
++  const react = jest.requireActual('react');
++  return { __esModule: true, ...react, default: react };
++});
++jest.mock('@/components/app/app.hooks', () => ({
++  useAppHandlers: () => ({}),
++  useAppViewId: () => 'chapter',
++}));
++jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
++jest.mock('@/assets/icons/lock.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/toggle_list.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/components/_shared/cutsom-icon', () => ({ CustomIconPopover: () => null }));
++jest.mock('@/components/_shared/view-icon/PageIcon', () => ({ __esModule: true, default: () => null }));
++jest.mock('@/components/_shared/view-icon/SpaceIcon', () => ({ __esModule: true, default: () => null }));
++
++function view(id: string, name: string, children: View[] = []): View {
++  return { view_id: id, name, children, layout: ViewLayout.Document, icon: null, extra: null,
++    is_private: false, is_published: false };
++}
++
++test('collapsed spaces and pages unmount their descendants and restore the original page target', () => {
++  const space = view('library', 'Library', [view('book', 'Manual', [view('chapter', 'Chapter')])]);
++  const openPage = jest.fn();
++
++  function Sidebar() {
++    const [expandedIds, setExpandedIds] = useState<string[]>([]);
++    return <SpaceItem view={space} width={250} expandIds={expandedIds} onClickView={openPage}
++      toggleExpand={(id, expanded) => setExpandedIds(ids => expanded ? [...ids, id] : ids.filter(item => item !== id))} />;
++  }
++
++  render(<Sidebar />);
++  expect(screen.queryByText('Manual')).toBeNull();
++  fireEvent.click(screen.getByText('Library'));
++  expect(screen.getByText('Manual')).toBeTruthy();
++  expect(screen.queryByText('Chapter')).toBeNull();
++
++  fireEvent.click(screen.getByRole('button'));
++  fireEvent.click(screen.getByText('Chapter'));
++  expect(openPage.mock.calls).toEqual([['chapter']]);
++
++  fireEvent.click(screen.getByRole('button'));
++  expect(screen.queryByText('Chapter')).toBeNull();
++  fireEvent.click(screen.getByRole('button'));
++  fireEvent.click(screen.getByText('Library'));
++  expect(screen.queryByText('Manual')).toBeNull();
++  expect(screen.queryByText('Chapter')).toBeNull();
++
++  fireEvent.click(screen.getByText('Library'));
++  fireEvent.click(screen.getByText('Chapter'));
++  expect(openPage.mock.calls).toEqual([['chapter'], ['chapter']]);
++});

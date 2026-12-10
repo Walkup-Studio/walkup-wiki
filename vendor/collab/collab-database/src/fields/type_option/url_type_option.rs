@@ -123,9 +123,9 @@ mod tests {
     let cell_writer: Box<dyn TypeOptionCellReader> = Box::new(url_type_option);
     {
       let mut cell: Cell = new_cell_builder(FieldType::DateTime);
-      cell.insert(CELL_DATA.into(), "https://appflowy.io".into());
+      cell.insert(CELL_DATA.into(), "https://example.com".into());
       let serde_val = cell_writer.json_cell(&cell);
-      assert_eq!(serde_val, "https://appflowy.io");
+      assert_eq!(serde_val, "https://example.com");
     }
   }
 
@@ -135,9 +135,9 @@ mod tests {
     let cell_writer: Box<dyn TypeOptionCellWriter> = Box::new(url_type_option);
     {
       let cell: Cell =
-        cell_writer.convert_json_to_cell(Value::String("https://appflowy.io".to_string()));
+        cell_writer.convert_json_to_cell(Value::String("https://example.com".to_string()));
       let data: String = cell.get_as::<String>(CELL_DATA).unwrap();
-      assert_eq!(data, "https://appflowy.io");
+      assert_eq!(data, "https://example.com");
     }
   }
 }

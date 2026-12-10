@@ -285,13 +285,9 @@ impl Client {
     })
   }
 
-  /// Sign in with magic link
+  /// Send a magic link for sign-in.
   ///
-  /// User will receive an email with a magic link to sign in.
-  /// The redirect_to parameter is optional. If provided, the user will be redirected to the specified URL after signing in.
-  /// If not, the user will be redirected to the appflowy-flutter:// by default
-  ///
-  /// The redirect_to should be the scheme of the app, e.g., appflowy-flutter://
+  /// Set `redirect_to` to an allowed callback URL. If omitted, GoTrue uses its configured default.
   #[instrument(level = "debug", skip_all, err)]
   pub async fn sign_in_with_magic_link(
     &self,
@@ -357,10 +353,8 @@ impl Client {
     Ok(response)
   }
 
-  /// Attempts to sign in using a URL, extracting refresh_token from the URL.
-  /// It looks like, e.g., `appflowy-flutter://#access_token=...&expires_in=3600&provider_token=...&refresh_token=...&token_type=bearer`.
-  ///
-  /// return a bool indicating if the user is new
+  /// Sign in using the refresh token in the callback URL's fragment.
+  /// Returns whether the account is new.
   #[instrument(level = "debug", skip_all, err)]
   pub async fn sign_in_with_url(&self, url: &str) -> Result<bool, AppResponseError> {
     let parsed = Url::parse(url)?;
@@ -421,12 +415,11 @@ impl Client {
   ///
   /// This asynchronous function communicates with the GoTrue client to retrieve settings and
   /// validate the availability of the specified OAuth provider. If the provider is available,
-  /// it constructs and returns the OAuth URL. When the user opens the OAuth URL, it redirects to
-  /// the corresponding provider's OAuth web page. After the user is authenticated, the browser will open
-  /// a deep link to the AppFlowy app (iOS, macOS, etc.), which will call [Client::sign_in_with_url] to sign in.
-  ///
-  /// For example, the OAuth URL on Google looks like `https://appflowy.io/authorize?provider=google`.
-  /// The deep link looks like `appflowy-flutter://#access_token=...&expires_in=3600&provider_token=...&refresh_token=...&token_type=bearer`.
+  /// it constructs and returns the OAuth URL. For Google, this uses
+  /// `/authorize?provider=google` at the configured GoTrue base URL. After authentication,
+  /// GoTrue redirects the browser to `redirect_to`, which defaults to the native
+  /// callback `appflowy-flutter://login-callback`. Use [Client::sign_in_with_url] to
+  /// process the returned token fragment.
   ///
   ///
   /// # Parameters
@@ -478,12 +471,11 @@ impl Client {
     Ok(url.to_string())
   }
 
-  /// Generates a sign action link for the specified email address.
-  /// This is only applicable if user token is with admin privilege.
-  /// This action link is used on web browser to sign in. When user then click the action link in the browser,
-  /// which calls gotrue authentication server, which then redirects to the appflowy-flutter:// with the authentication token.
+  /// Generate a GoTrue sign-in action link for the specified email address.
+  /// Requires an administrator token. The link redirects the browser to the native
+  /// callback scheme `appflowy-flutter://` with the authentication token.
   ///
-  /// [Self::extract_sign_in_url] simulates the browser behavior to extract the sign in url.
+  /// [Self::extract_sign_in_url] extracts the callback URL from the action link for tests.
   ///
   #[instrument(level = "debug", skip_all, err)]
   pub async fn generate_sign_in_action_link(

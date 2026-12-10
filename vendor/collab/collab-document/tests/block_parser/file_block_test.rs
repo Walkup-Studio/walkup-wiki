@@ -46,7 +46,7 @@ fn test_file_block_parser_with_url_markdown() {
   let parser = FileBlockParser;
 
   let name = "document.pdf".to_string();
-  let url = "https://appflowy.io/document.pdf".to_string();
+  let url = "https://example.com/document.pdf".to_string();
   let block = create_file_block(&mut test, Some(name.clone()), Some(url.clone()), "");
 
   let document_data = test.get_document_data();
@@ -80,7 +80,7 @@ fn test_file_block_parser_plain_text_format() {
   let parser = FileBlockParser;
 
   let name = "document.pdf".to_string();
-  let url = "https://appflowy.io/document.pdf".to_string();
+  let url = "https://example.com/document.pdf".to_string();
   let block = create_file_block(&mut test, Some(name.clone()), Some(url.clone()), "");
 
   let document_data = test.get_document_data();

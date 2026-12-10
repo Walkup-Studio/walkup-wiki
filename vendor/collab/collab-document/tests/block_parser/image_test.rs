@@ -35,13 +35,13 @@ fn test_image_parser_markdown_format() {
   let mut test = BlockTestCore::new();
   let parser = ImageParser;
 
-  let block = create_image_block(&mut test, "https://appflowy.io/image.png", "");
+  let block = create_image_block(&mut test, "https://example.com/image.png", "");
   let document_data = test.get_document_data();
   let document_parser = DocumentParser::with_default_parsers();
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::Markdown);
 
   let result = parser.parse(&block, &context).unwrap();
-  assert_eq!(result.content, "![Image](https://appflowy.io/image.png)");
+  assert_eq!(result.content, "![Image](https://example.com/image.png)");
 }
 
 #[test]
@@ -49,13 +49,13 @@ fn test_image_parser_plain_text_format() {
   let mut test = BlockTestCore::new();
   let parser = ImageParser;
 
-  let block = create_image_block(&mut test, "https://appflowy.io/image.png", "");
+  let block = create_image_block(&mut test, "https://example.com/image.png", "");
   let document_data = test.get_document_data();
   let document_parser = DocumentParser::with_default_parsers();
   let context = ParseContext::new(&document_data, &document_parser, OutputFormat::PlainText);
 
   let result = parser.parse(&block, &context).unwrap();
-  assert_eq!(result.content, "https://appflowy.io/image.png");
+  assert_eq!(result.content, "https://example.com/image.png");
 }
 
 #[test]
