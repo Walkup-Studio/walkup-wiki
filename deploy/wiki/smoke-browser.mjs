@@ -538,6 +538,26 @@ export async function verifyImportedRowInBrowser({
   }
 }
 
+export async function verifyRestoredViewInBrowser({ expectedRowIds, ...browser }) {
+  await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
+    await expectBrowserUrl(session, documentUrl, 'The restored grid did not open at its readable URL');
+    await find('[data-testid="database-new-row"]');
+    let rendered;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      rendered = await session('POST', '/execute/sync', {
+        script: `return [...document.querySelectorAll('[data-row-id][data-index]')]
+          .filter(row => row.getClientRects().length > 0)
+          .sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index))
+          .map(row => row.dataset.rowId);`,
+        args: [],
+      });
+      if (rendered.length === expectedRowIds.length && rendered.every((id, i) => id === expectedRowIds[i])) return;
+      await wait(250);
+    }
+    assert.deepEqual(rendered, expectedRowIds, 'The restored grid rendered unexpected row identities or sort order');
+  });
+}
+
 export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, documentIdForRow, ...browser }) {
   await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
     async function click(selector) {
