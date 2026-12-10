@@ -22,8 +22,7 @@ use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
-use tokio::sync::RwLock;
+use std::time::Duration;
 use yrs::block::ClientID;
 use yrs::updates::encoder::Encode;
 use yrs::{StateVector, Update};
@@ -39,12 +38,10 @@ pub struct Workspace {
   awareness_handle: Option<SpawnHandle>,
   snapshot_handle: Option<SpawnHandle>,
   termination_handle: Option<SpawnHandle>,
-  permission_cache_cleanup_handle: Option<SpawnHandle>,
 }
 
 impl Workspace {
   pub const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
-  pub const PERMISSION_CACHE_CLEANUP_INTERVAL: Duration = Duration::from_secs(180); // 3 minutes
   pub const PUBLISH_COLLAB_LIMIT: usize = 500;
 
   pub fn new(
@@ -64,7 +61,6 @@ impl Workspace {
       awareness_handle: None,
       snapshot_handle: None,
       termination_handle: None,
-      permission_cache_cleanup_handle: None,
     }
   }
 
@@ -177,8 +173,13 @@ impl Workspace {
         }
 
         // Check if the user has permission to write to the collab
-        if sender
-          .can_write_collab(&store, &msg.object_id)
+        if store
+          .enforce_write_collab(
+            &sender.workspace_id,
+            &sender.uid,
+            &msg.object_id,
+            collab_type,
+          )
           .await
           .is_err()
         {
@@ -204,6 +205,13 @@ impl Workspace {
         }
       },
       InputMessage::AwarenessUpdate(update) => {
+        if sender
+          .can_read_collab(&store, &msg.object_id)
+          .await
+          .is_err()
+        {
+          return;
+        }
         if let Err(err) = store
           .publish_awareness_update(
             msg.workspace_id,
@@ -356,10 +364,6 @@ impl Actor for Workspace {
       .workspace_awareness_stream(&self.workspace_id);
     self.awareness_handle = Some(ctx.add_stream(stream));
     self.snapshot_handle = Some(ctx.notify_later(Snapshot, Self::SNAPSHOT_INTERVAL));
-    self.permission_cache_cleanup_handle = Some(ctx.notify_later(
-      CleanupPermissionCaches,
-      Self::PERMISSION_CACHE_CLEANUP_INTERVAL,
-    ));
   }
 
   fn stopping(&mut self, ctx: &mut Self::Context) -> Running {
@@ -382,9 +386,6 @@ impl Actor for Workspace {
         .schedule_snapshot(self.workspace_id, self.last_message_id);
     }
     if let Some(handle) = self.termination_handle.take() {
-      ctx.cancel_future(handle);
-    }
-    if let Some(handle) = self.permission_cache_cleanup_handle.take() {
       ctx.cancel_future(handle);
     }
     Running::Stop
@@ -465,26 +466,41 @@ impl StreamHandler<(ObjectId, Arc<AwarenessStreamUpdate>)> for Workspace {
   fn handle(
     &mut self,
     (object_id, msg): (ObjectId, Arc<AwarenessStreamUpdate>),
-    _: &mut Self::Context,
+    ctx: &mut Self::Context,
   ) {
     tracing::trace!(
       "received awareness update for {}/{}",
       self.workspace_id,
       object_id
     );
-    for (session_id, sender) in self.sessions_by_client_id.iter() {
-      if sender.collab_origin == msg.sender {
-        continue; // skip the sender
+    let store = self.manager.clone();
+    let sessions: Vec<_> = self
+      .sessions_by_client_id
+      .values()
+      .filter(|session| session.collab_origin != msg.sender)
+      .cloned()
+      .collect();
+    ctx.spawn(
+      async move {
+        join_all(sessions.into_iter().map(|session| {
+          let store = store.clone();
+          let msg = msg.clone();
+          async move {
+            if session.can_read_collab(&store, &object_id).await.is_ok() {
+              session.conn.do_send(WsOutput {
+                message: ServerMessage::AwarenessUpdate {
+                  object_id,
+                  collab_type: CollabType::Unknown,
+                  awareness: msg.data.encode_v1().into(),
+                },
+              });
+            }
+          }
+        }))
+        .await;
       }
-      tracing::trace!("sending awareness update to {}", session_id);
-      sender.conn.do_send(WsOutput {
-        message: ServerMessage::AwarenessUpdate {
-          object_id,
-          collab_type: CollabType::Unknown,
-          awareness: msg.data.encode_v1().into(),
-        },
-      });
-    }
+      .into_actor(self),
+    );
   }
 }
 
@@ -571,7 +587,13 @@ impl Handler<WsInput> for Workspace {
   type Result = AtomicResponse<Self, ()>;
   fn handle(&mut self, msg: WsInput, _: &mut Self::Context) -> Self::Result {
     let store = self.manager.clone();
-    if let Some(sender) = self.sessions_by_client_id.get(&msg.client_id) {
+    if let Some(sender) = self
+      .sessions_by_client_id
+      .get(&msg.client_id)
+      .filter(|session| {
+        msg.workspace_id == session.workspace_id && msg.sender == session.collab_origin
+      })
+    {
       AtomicResponse::new(Box::pin(
         Self::hande_ws_input(store, sender.clone(), msg).into_actor(self),
       ))
@@ -634,33 +656,6 @@ impl Handler<Snapshot> for Workspace {
   }
 }
 
-impl Handler<CleanupPermissionCaches> for Workspace {
-  type Result = ();
-
-  fn handle(&mut self, _: CleanupPermissionCaches, ctx: &mut Self::Context) -> Self::Result {
-    // Schedule the next cleanup
-    self.permission_cache_cleanup_handle = Some(ctx.notify_later(
-      CleanupPermissionCaches,
-      Self::PERMISSION_CACHE_CLEANUP_INTERVAL,
-    ));
-
-    // Collect sessions to avoid borrowing issues
-    let sessions: Vec<WorkspaceSessionHandle> =
-      self.sessions_by_client_id.values().cloned().collect();
-
-    // Execute cleanup asynchronously
-    ctx.spawn(
-      async move {
-        for session in sessions {
-          session.cleanup_expired_cache().await;
-        }
-      }
-      .into_actor(self)
-      .map(|_, _, _| ()),
-    );
-  }
-}
-
 #[derive(actix::Message)]
 #[rtype(result = "()")]
 pub struct Terminate {
@@ -671,66 +666,19 @@ pub struct Terminate {
 #[rtype(result = "()")]
 struct Snapshot;
 
-#[derive(actix::Message)]
-#[rtype(result = "()")]
-struct CleanupPermissionCaches;
-
 impl Handler<UpdateUserPermissions> for Workspace {
   type Result = ();
 
-  fn handle(&mut self, msg: UpdateUserPermissions, _: &mut Self::Context) -> Self::Result {
-    // TODO(nathan): send message when documents permission changed
-    // Find sessions for the specific user
-    let user_sessions: Vec<WorkspaceSessionHandle> = self
-      .sessions_by_client_id
-      .values()
-      .filter(|session| session.uid == msg.uid)
-      .cloned()
-      .collect();
-
-    // Apply permission updates to user's sessions
-    if !user_sessions.is_empty() {
-      tokio::spawn(async move {
-        for session in user_sessions {
-          session.apply_permission_updates(msg.updates.clone()).await;
-        }
-      });
-    }
+  fn handle(&mut self, _: UpdateUserPermissions, _: &mut Self::Context) -> Self::Result {
+    // Every operation checks the current permissions.
   }
 }
 
 impl Handler<BroadcastPermissionChanges> for Workspace {
   type Result = ();
 
-  fn handle(&mut self, msg: BroadcastPermissionChanges, _: &mut Self::Context) -> Self::Result {
-    // TODO(nathan): send message when list of documents permission changed
-    let sessions: Vec<WorkspaceSessionHandle> = self
-      .sessions_by_client_id
-      .values()
-      .filter(|session| {
-        // Exclude the user who made the change (if specified)
-        if let Some(exclude_uid) = msg.exclude_uid {
-          session.uid != exclude_uid
-        } else {
-          true
-        }
-      })
-      .cloned()
-      .collect();
-
-    let changes = msg.changes;
-    tokio::spawn(async move {
-      for session in sessions {
-        if changes.workspace_level_change {
-          // Workspace-level change: clear all permissions for this user
-          session.clear_permission_cache().await;
-        } else {
-          session
-            .apply_permission_updates(changes.updates.clone())
-            .await;
-        }
-      }
-    });
+  fn handle(&mut self, _: BroadcastPermissionChanges, _: &mut Self::Context) -> Self::Result {
+    // Every operation checks the current permissions.
   }
 }
 
@@ -778,9 +726,6 @@ struct WorkspaceSessionHandle {
   workspace_id: WorkspaceId,
   collab_origin: CollabOrigin,
   conn: Addr<WsSession>,
-  // Permission cache with expiration
-  permission_cache: Arc<RwLock<HashMap<ObjectId, (PermissionType, Instant)>>>,
-  cache_ttl: Duration,
 }
 
 impl WorkspaceSessionHandle {
@@ -790,132 +735,22 @@ impl WorkspaceSessionHandle {
     collab_origin: CollabOrigin,
     conn: Addr<WsSession>,
   ) -> Self {
-    Self::new_with_cache_ttl(
-      uid,
-      workspace_id,
-      collab_origin,
-      conn,
-      Duration::from_secs(300), // 5 minutes cache TTL
-    )
-  }
-
-  fn new_with_cache_ttl(
-    uid: i64,
-    workspace_id: WorkspaceId,
-    collab_origin: CollabOrigin,
-    conn: Addr<WsSession>,
-    cache_ttl: Duration,
-  ) -> Self {
     Self {
       uid,
       workspace_id,
       collab_origin,
       conn,
-      permission_cache: Arc::new(RwLock::new(HashMap::new())),
-      cache_ttl,
     }
-  }
-
-  async fn can_write_collab(
-    &self,
-    store: &Arc<CollabManager>,
-    object_id: &ObjectId,
-  ) -> Result<bool, AppError> {
-    let now = Instant::now();
-    if let Some((permission, cached_at)) = self.permission_cache.read().await.get(object_id) {
-      if now.duration_since(*cached_at) < self.cache_ttl {
-        return Ok(permission.can_write());
-      }
-    }
-
-    // Cache miss or expired, check permission and update cache
-    let has_permission = store
-      .enforce_write_collab(&self.workspace_id, &self.uid, object_id)
-      .await
-      .is_ok();
-
-    // Update cache with the actual permission state
-    let permission_type = if has_permission {
-      PermissionType::Write
-    } else {
-      PermissionType::NoAccess
-    };
-
-    self
-      .permission_cache
-      .write()
-      .await
-      .insert(*object_id, (permission_type, now));
-
-    Ok(has_permission)
   }
 
   async fn can_read_collab(
     &self,
-    store: &Arc<CollabManager>,
+    store: &CollabManager,
     object_id: &ObjectId,
-  ) -> Result<bool, AppError> {
-    let now = Instant::now();
-    if let Some((permission, cached_at)) = self.permission_cache.read().await.get(object_id) {
-      if now.duration_since(*cached_at) < self.cache_ttl {
-        return Ok(permission.can_read());
-      }
-    }
-
-    let has_permission = store
+  ) -> Result<(), AppError> {
+    store
       .enforce_read_collab(&self.workspace_id, &self.uid, object_id)
       .await
-      .is_ok();
-
-    let mut cache = self.permission_cache.write().await;
-    if has_permission {
-      // Check if there's already a higher permission cached
-      if let Some((existing_permission, _)) = cache.get(object_id) {
-        if existing_permission.is_higher_than(&PermissionType::Read) {
-          return Ok(true);
-        }
-      }
-      cache.insert(*object_id, (PermissionType::Read, now));
-    } else {
-      cache.insert(*object_id, (PermissionType::NoAccess, now));
-    }
-
-    Ok(has_permission)
-  }
-
-  /// Apply permission updates and send WebSocket notification
-  async fn apply_permission_updates(&self, updates: Vec<PermissionUpdate>) {
-    let mut cache = self.permission_cache.write().await;
-    let now = Instant::now();
-    for update in updates {
-      // Always allow updates from NoAccess, but prevent downgrades from higher permissions
-      if let Some((existing_permission, _)) = cache.get(&update.object_id) {
-        // Allow update if:
-        // 1. Current permission is NoAccess (always allow upgrade from no access)
-        // 2. New permission is at least as high as existing permission
-        if *existing_permission == PermissionType::NoAccess
-          || update.permission_type.is_at_least(existing_permission)
-        {
-          cache.insert(update.object_id, (update.permission_type, now));
-        }
-      } else {
-        // No existing permission, insert the new one
-        cache.insert(update.object_id, (update.permission_type, now));
-      }
-    }
-  }
-
-  /// Clear all cached permissions (useful when user's workspace role changes)
-  async fn clear_permission_cache(&self) {
-    let mut cache = self.permission_cache.write().await;
-    cache.clear();
-  }
-
-  /// Remove expired entries from cache
-  async fn cleanup_expired_cache(&self) {
-    let now = Instant::now();
-    let mut cache = self.permission_cache.write().await;
-    cache.retain(|_, (_, cached_at)| now.duration_since(*cached_at) < self.cache_ttl);
   }
 }
 

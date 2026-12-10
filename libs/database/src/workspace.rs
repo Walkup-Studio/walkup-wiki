@@ -421,7 +421,7 @@ pub async fn upsert_workspace_member(
   workspace_id: &Uuid,
   email: &str,
   role: AFRole,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
   event!(
     tracing::Level::TRACE,
     "update workspace member: workspace_id:{}, uid {:?}, role:{:?}",
@@ -431,7 +431,7 @@ pub async fn upsert_workspace_member(
   );
 
   let role_id: i32 = role.into();
-  sqlx::query!(
+  let result = sqlx::query!(
     r#"
         UPDATE af_workspace_member
         SET
@@ -447,7 +447,7 @@ pub async fn upsert_workspace_member(
   .execute(pool)
   .await?;
 
-  Ok(())
+  Ok(result.rows_affected() == 1)
 }
 
 #[inline]

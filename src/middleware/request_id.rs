@@ -99,7 +99,7 @@ pub fn get_request_id(req: &ServiceRequest) -> Option<String> {
 }
 
 #[inline]
-fn get_client_info(req: &ServiceRequest) -> ClientInfo {
+fn get_client_info(req: &ServiceRequest) -> ClientInfo<'_> {
   let payload_size = req
     .headers()
     .get("content-length")

@@ -8,18 +8,18 @@ use chrono::{DateTime, Utc};
 use collab::entity::{EncodedCollab, EncoderVersion};
 use collab_entity::CollabType;
 use database::collab::{
-  batch_select_collab_blob, insert_into_af_collab, insert_into_af_collab_bulk_for_user,
-  is_collab_exists, select_blob_from_af_collab, select_collabs_created_since, AppResult,
+  batch_select_collab_blob, insert_into_af_collab_bulk_for_user, partition_key_from_collab_type,
+  select_collabs_created_since, select_workspace_collab_blob, write_collab_row, AppResult,
 };
 use database::file::s3_client_impl::AwsS3BucketClientImpl;
 use database::file::{BucketClient, ResponseBlob};
 use database_entity::dto::{
-  CollabParams, CollabUpdateData, PendingCollabWrite, QueryCollab, QueryCollabResult,
+  AFRole, CollabParams, CollabUpdateData, PendingCollabWrite, QueryCollab, QueryCollabResult,
   ZSTD_COMPRESSION_LEVEL,
 };
 use infra::thread_pool::ThreadPoolNoAbort;
 use sqlx::{Error, PgPool, Transaction};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::DerefMut;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -54,15 +54,60 @@ impl CollabDiskCache {
     }
   }
 
-  pub async fn is_exist(&self, workspace_id: &Uuid, object_id: &Uuid) -> AppResult<bool> {
-    let dir = collab_key_prefix(workspace_id, object_id);
-    let resp = self.s3.list_dir(&dir, 1).await?;
-    if resp.is_empty() {
-      // fallback to Postgres
-      Ok(is_collab_exists(object_id, &self.pg_pool).await?)
-    } else {
-      Ok(true)
+  pub(super) fn pg_pool(&self) -> &PgPool {
+    &self.pg_pool
+  }
+
+  pub async fn workspace_role(&self, workspace_id: &Uuid, uid: i64) -> AppResult<AFRole> {
+    database::workspace::select_workspace_member(&self.pg_pool, uid, workspace_id)
+      .await?
+      .map(|member| member.role)
+      .ok_or(AppError::NotEnoughPermissions)
+  }
+
+  /// Consult PostgreSQL before using a cache key indexed by object ID alone.
+  pub async fn object_exists(
+    &self,
+    workspace_id: &Uuid,
+    object_id: &Uuid,
+    collab_type: Option<CollabType>,
+  ) -> AppResult<bool> {
+    let scope = sqlx::query_as::<_, (Uuid, i32, bool)>(
+      "SELECT workspace_id, partition_key, deleted_at IS NULL FROM af_collab WHERE oid = $1",
+    )
+    .bind(object_id)
+    .fetch_optional(&self.pg_pool)
+    .await?;
+    match scope {
+      None => Ok(false),
+      Some((workspace, partition, live)) => {
+        if workspace != *workspace_id
+          || collab_type.is_some_and(|kind| partition_key_from_collab_type(&kind) != partition)
+        {
+          return Err(AppError::NotEnoughPermissions);
+        }
+        if !live {
+          return Err(AppError::RecordDeleted("Collab is deleted".to_string()));
+        }
+        Ok(true)
+      },
     }
+  }
+
+  pub async fn query_partitions(
+    &self,
+    workspace_id: &Uuid,
+    object_ids: &[Uuid],
+  ) -> AppResult<HashMap<Uuid, i32>> {
+    let rows = sqlx::query_as::<_, (Uuid, i32)>(
+      "SELECT oid, partition_key FROM af_collab
+       WHERE workspace_id = $1 AND oid = ANY($2) AND deleted_at IS NULL",
+    )
+    .bind(workspace_id)
+    .bind(object_ids)
+    .fetch_all(&self.pg_pool)
+    .await?;
+    Ok(rows.into_iter().collect())
   }
 
   pub async fn upsert_collab(
@@ -110,31 +155,46 @@ impl CollabDiskCache {
   pub async fn upsert_collab_with_transaction(
     workspace_id: &Uuid,
     uid: &i64,
-    mut params: CollabParams,
+    params: CollabParams,
     transaction: &mut Transaction<'_, sqlx::Postgres>,
     s3: AwsS3BucketClientImpl,
     s3_collab_threshold: usize,
     metrics: &CollabMetrics,
   ) -> AppResult<()> {
-    let mut delete_from_s3 = Vec::new();
-    let key = collab_key(workspace_id, &params.object_id);
+    Self::write_collab_with_transaction(
+      workspace_id,
+      uid,
+      params,
+      transaction,
+      s3,
+      s3_collab_threshold,
+      metrics,
+      true,
+    )
+    .await
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  pub(super) async fn write_collab_with_transaction(
+    workspace_id: &Uuid,
+    uid: &i64,
+    mut params: CollabParams,
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    s3: AwsS3BucketClientImpl,
+    s3_collab_threshold: usize,
+    metrics: &CollabMetrics,
+    allow_update: bool,
+  ) -> AppResult<()> {
     if params.encoded_collab_v1.len() > s3_collab_threshold {
-      // put collab into S3
       let encoded_collab = std::mem::take(&mut params.encoded_collab_v1);
-      tokio::spawn(Self::insert_blob_with_retries(
-        s3.clone(),
-        key,
-        encoded_collab,
-        3,
-      ));
+      write_collab_row(transaction, uid, workspace_id, &params, allow_update).await?;
+      let key = collab_key(workspace_id, &params.object_id);
+      tokio::spawn(Self::insert_blob_with_retries(s3, key, encoded_collab, 3));
       metrics.s3_write_collab_count.inc();
     } else {
-      // put collab into Postgres (and remove outdated version from S3)
+      write_collab_row(transaction, uid, workspace_id, &params, allow_update).await?;
       metrics.pg_write_collab_count.inc();
-      delete_from_s3.push(key);
     }
-
-    insert_into_af_collab(transaction, uid, workspace_id, &params).await?;
     Ok(())
   }
 
@@ -263,12 +323,11 @@ impl CollabDiskCache {
     debug!("try get {}:{} from s3", query.collab_type, query.object_id);
     let key = collab_key(workspace_id, &query.object_id);
 
-    let is_deleted = self.is_collab_deleted(&query.object_id).await?;
-    if is_deleted {
-      return Err(AppError::RecordDeleted(format!(
-        "{}/{} is deleted from db",
-        query.collab_type, query.object_id
-      )));
+    if !self
+      .object_exists(workspace_id, &query.object_id, Some(query.collab_type))
+      .await?
+    {
+      return Err(AppError::RecordNotFound("Collab was not found".to_string()));
     }
 
     match Self::get_collab_from_s3(&self.s3, key).await {
@@ -289,8 +348,13 @@ impl CollabDiskCache {
     let mut attempts = 0;
 
     loop {
-      let result =
-        select_blob_from_af_collab(&self.pg_pool, &query.collab_type, &query.object_id).await;
+      let result = select_workspace_collab_blob(
+        &self.pg_pool,
+        workspace_id,
+        &query.object_id,
+        &query.collab_type,
+      )
+      .await;
 
       match result {
         Ok((updated_at, data)) => {
@@ -375,9 +439,9 @@ impl CollabDiskCache {
   pub async fn batch_insert_collab(
     &self,
     records: Vec<PendingCollabWrite>,
-  ) -> Result<(), AppError> {
+  ) -> Result<HashSet<usize>, AppError> {
     if records.is_empty() {
-      return Ok(());
+      return Ok(HashSet::new());
     }
 
     let s3 = self.s3.clone();
@@ -392,6 +456,7 @@ impl CollabDiskCache {
 
     // Insert each record into the database within the transaction context
     let mut action_description = String::new();
+    let mut persisted = HashSet::with_capacity(records.len());
     for (index, record) in records.into_iter().enumerate() {
       let params = record.params;
       action_description = format!("{}", params);
@@ -415,6 +480,8 @@ impl CollabDiskCache {
         sqlx::query(&format!("ROLLBACK TO SAVEPOINT {}", savepoint_name))
           .execute(transaction.deref_mut())
           .await?;
+      } else {
+        persisted.insert(index);
       }
     }
 
@@ -434,7 +501,7 @@ impl CollabDiskCache {
         )));
       },
     }
-    Ok(())
+    Ok(persisted)
   }
 
   /// Batch retrieves collaboration data for multiple queries.
@@ -492,7 +559,7 @@ impl CollabDiskCache {
     let not_found =
       batch_get_collab_from_s3(&self.s3, workspace_id, valid_queries, &mut results).await;
     let s3_fetch = results.len() as u64;
-    batch_select_collab_blob(&self.pg_pool, not_found, &mut results).await;
+    batch_select_collab_blob(&self.pg_pool, workspace_id, not_found, &mut results).await;
     let pg_fetch = results.len() as u64 - s3_fetch;
     self.metrics.s3_read_collab_count.inc_by(s3_fetch);
     self.metrics.pg_read_collab_count.inc_by(pg_fetch);
@@ -500,17 +567,16 @@ impl CollabDiskCache {
   }
 
   pub async fn delete_collab(&self, workspace_id: &Uuid, object_id: &Uuid) -> AppResult<()> {
-    sqlx::query!(
-      r#"
-        UPDATE af_collab
-        SET deleted_at = $2
-        WHERE oid = $1;
-        "#,
-      object_id,
-      chrono::Utc::now()
+    let result = sqlx::query(
+      "UPDATE af_collab SET deleted_at = NOW() WHERE oid = $1 AND workspace_id = $2 AND deleted_at IS NULL",
     )
+    .bind(object_id)
+    .bind(workspace_id)
     .execute(&self.pg_pool)
     .await?;
+    if result.rows_affected() != 1 {
+      return Err(AppError::RecordNotFound("Collab was not found".to_string()));
+    }
 
     trace!("record {}:{} marked as deleted", workspace_id, object_id);
     let key = collab_key(workspace_id, object_id);
@@ -717,10 +783,6 @@ async fn batch_get_collab_from_s3(
   // gather remaining results from the last chunk
   gather(&mut join_set, results, &mut not_found).await;
   not_found
-}
-
-fn collab_key_prefix(workspace_id: &Uuid, object_id: &Uuid) -> String {
-  format!("collabs/{}/{}/", workspace_id, object_id)
 }
 
 fn collab_key(workspace_id: &Uuid, object_id: &Uuid) -> String {

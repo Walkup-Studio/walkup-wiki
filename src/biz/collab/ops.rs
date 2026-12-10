@@ -1,10 +1,12 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
+use crate::biz::workspace::page_view::{check_folder_own_trash_access, check_folder_page_access};
 use app_error::AppError;
 use chrono::DateTime;
 use chrono::Utc;
 use collab::preclude::Collab;
-use collab_database::database::gen_field_id;
+use collab_database::database::{gen_field_id, get_inline_view_id};
 use collab_database::entity::FieldType;
 use collab_database::fields::Field;
 use collab_database::fields::TypeOptions;
@@ -95,15 +97,10 @@ pub async fn get_user_favorite_folder_views(
     .into_iter()
     .map(|id| id.to_string())
     .collect();
-  let deleted_section_item_ids: Vec<String> = folder
-    .get_my_trash_sections(uid)
-    .iter()
-    .map(|s| s.id.clone())
-    .collect();
   let favorite_section_items: Vec<SectionItem> = folder
     .get_my_favorite_sections(uid)
     .into_iter()
-    .filter(|s| !deleted_section_item_ids.contains(&s.id))
+    .filter(|s| check_folder_page_access(&folder, uid, &workspace_id, &s.id).is_ok())
     .collect();
   Ok(section_items_to_favorite_folder_view(
     &favorite_section_items,
@@ -120,15 +117,10 @@ pub async fn get_user_recent_folder_views(
   workspace_id: Uuid,
 ) -> Result<Vec<RecentFolderView>, AppError> {
   let folder = collab_instance_cache.get_folder(workspace_id).await?;
-  let deleted_section_item_ids: Vec<String> = folder
-    .get_my_trash_sections(uid)
-    .iter()
-    .map(|s| s.id.clone())
-    .collect();
   let recent_section_items: Vec<SectionItem> = folder
     .get_my_recent_sections(uid)
     .into_iter()
-    .filter(|s| !deleted_section_item_ids.contains(&s.id))
+    .filter(|s| check_folder_page_access(&folder, uid, &workspace_id, &s.id).is_ok())
     .collect();
   let publish_view_ids = select_published_view_ids_for_workspace(pg_pool, workspace_id).await?;
   let publish_view_ids: HashSet<String> = publish_view_ids
@@ -149,7 +141,11 @@ pub async fn get_user_trash_folder_views(
   workspace_id: Uuid,
 ) -> Result<Vec<TrashFolderView>, AppError> {
   let folder = collab_instance_cache.get_folder(workspace_id).await?;
-  let section_items = folder.get_my_trash_sections(uid);
+  let section_items: Vec<_> = folder
+    .get_my_trash_sections(uid)
+    .into_iter()
+    .filter(|item| check_folder_own_trash_access(&folder, uid, &workspace_id, &item.id).is_ok())
+    .collect();
   Ok(section_items_to_trash_folder_view(
     &section_items,
     &folder,
@@ -433,7 +429,9 @@ pub async fn insert_database_row(
   new_db_row_id: Option<Uuid>,
   cell_value_by_id: HashMap<String, serde_json::Value>,
   row_doc_content: Option<String>,
+  position: OrderObjectPosition,
 ) -> Result<String, AppError> {
+  let preserve_existing_order = new_db_row_id.is_some();
   let new_db_row_id = new_db_row_id.unwrap_or_else(Uuid::new_v4);
   let new_db_row_id_str = RowId::from(new_db_row_id.to_string());
   let creation_time = Utc::now();
@@ -450,6 +448,28 @@ pub async fn insert_database_row(
   new_db_row_body.update(&mut new_db_row_collab.transact_mut(), |row_update| {
     row_update.set_created_at(Utc::now().timestamp());
   });
+
+  let (mut db_collab, db_body) =
+    get_latest_collab_database_body(&state.collab_storage, workspace_uuid, database_uuid).await?;
+  {
+    let inline_id = get_inline_view_id(&db_collab)
+      .ok_or_else(|| AppError::RecordNotFound("Database inline view was not found".into()))?;
+    let inline = db_body
+      .views
+      .get_view(&db_collab.transact(), &inline_id)
+      .ok_or_else(|| AppError::RecordNotFound("Database inline view was not found".into()))?;
+    if let OrderObjectPosition::After(anchor) = &position {
+      if !inline
+        .row_orders
+        .iter()
+        .any(|order| order.id.as_str() == anchor.as_str())
+      {
+        return Err(AppError::InvalidRequest(
+          "after_row_id is not in this database".into(),
+        ));
+      }
+    }
+  }
 
   let new_row_doc_creation: Option<(Uuid, CreatedRowDocument)> = match row_doc_content {
     Some(row_doc_content) if !row_doc_content.is_empty() => {
@@ -481,8 +501,6 @@ pub async fn insert_database_row(
     _ => None,
   };
 
-  let (mut db_collab, db_body) =
-    get_latest_collab_database_body(&state.collab_storage, workspace_uuid, database_uuid).await?;
   write_to_database_row(
     &db_body,
     &mut new_db_row_collab.transact_mut(),
@@ -504,7 +522,7 @@ pub async fn insert_database_row(
           .unwrap_or_default(),
         height: 30,
         visibility: true,
-        row_position: OrderObjectPosition::End,
+        row_position: position.clone(),
         created_at: ts_now,
         modified_at: ts_now,
       },
@@ -515,49 +533,33 @@ pub async fn insert_database_row(
 
   let new_db_row_ec_v1 = collab_to_bin(new_db_row_collab, CollabType::DatabaseRow).await?;
 
-  // For each database view, add the new row order
   let db_collab_update = {
     let mut txn = db_collab.transact_mut();
-    let mut db_views = db_body.views.get_all_views(&txn);
-    for db_view in db_views.iter_mut() {
-      db_view.row_orders.push(row_order.clone());
-    }
-    db_body.views.clear(&mut txn);
-    for view in db_views {
-      db_body.views.insert_view(&mut txn, view);
-    }
+    let existing_views: HashSet<_> = if preserve_existing_order {
+      db_body
+        .views
+        .get_all_views(&txn)
+        .into_iter()
+        .filter(|view| view.row_orders.iter().any(|order| order.id == row_order.id))
+        .map(|view| view.id)
+        .collect()
+    } else {
+      HashSet::new()
+    };
+    // Insert into each view's Yjs row-order array so concurrent inserts can merge.
+    db_body.views.update_all_views(&mut txn, |view_id, update| {
+      if !existing_views.contains(&view_id) {
+        update.insert_row_order(&row_order, &position);
+      }
+    });
     txn.encode_update_v1()
   };
 
-  state
-    .ws_server
-    .publish_update(
-      workspace_uuid,
-      database_uuid,
-      CollabType::Database,
-      &CollabOrigin::Server,
-      db_collab_update.clone(),
-    )
-    .await?;
-
   let collab_storage = state.collab_storage.clone();
   let mut db_txn = state.pg_pool.begin().await?;
-  // handle row document (if provided)
-  if let Some((doc_id, created_doc)) = new_row_doc_creation {
-    state
-      .ws_server
-      .publish_update(
-        workspace_uuid,
-        workspace_uuid,
-        CollabType::Folder,
-        &CollabOrigin::Server,
-        created_doc.folder_updates,
-      )
-      .await?;
-
-    // insert document
+  let folder_update = if let Some((doc_id, created_doc)) = new_row_doc_creation {
     collab_storage
-      .upsert_new_collab_with_transaction(
+      .create_collab_with_transaction(
         workspace_uuid,
         &uid,
         CollabParams {
@@ -570,11 +572,14 @@ pub async fn insert_database_row(
         "inserting new database row document from server",
       )
       .await?;
+    Some(created_doc.folder_updates)
+  } else {
+    None
   };
 
   // insert row
   collab_storage
-    .upsert_new_collab_with_transaction(
+    .create_collab_with_transaction(
       workspace_uuid,
       &uid,
       CollabParams {
@@ -589,7 +594,62 @@ pub async fn insert_database_row(
     .await?;
 
   db_txn.commit().await?;
+
+  // Publish only after the row and its optional document can be read.
+  publish_database_row_update(
+    state,
+    workspace_uuid,
+    database_uuid,
+    CollabType::Database,
+    db_collab_update,
+  )
+  .await?;
+  if let Some(folder_update) = folder_update {
+    publish_database_row_update(
+      state,
+      workspace_uuid,
+      workspace_uuid,
+      CollabType::Folder,
+      folder_update,
+    )
+    .await?;
+  }
+
   Ok(new_db_row_id.to_string())
+}
+
+async fn publish_database_row_update(
+  state: &AppState,
+  workspace_id: Uuid,
+  object_id: Uuid,
+  collab_type: CollabType,
+  update: Vec<u8>,
+) -> Result<(), AppError> {
+  let mut retry_delays = [Duration::from_millis(100), Duration::from_millis(400)].into_iter();
+  loop {
+    let published = tokio::time::timeout(
+      Duration::from_secs(5),
+      state.ws_server.publish_update(
+        workspace_id,
+        object_id,
+        collab_type,
+        &CollabOrigin::Server,
+        update.clone(),
+      ),
+    )
+    .await;
+    let error = match published {
+      Ok(Ok(_)) => return Ok(()),
+      Ok(Err(error)) => AppError::Internal(error),
+      Err(_) => AppError::RequestTimeout("Timed out publishing database row update".into()),
+    };
+    let Some(delay) = retry_delays.next() else {
+      return Err(error);
+    };
+    // Replaying the same Yjs update is safe even if Redis accepted it before the timeout.
+    tracing::warn!(%workspace_id, %object_id, "Retrying persisted database row update");
+    tokio::time::sleep(delay).await;
+  }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -616,6 +676,7 @@ pub async fn upsert_database_row(
             Some(row_id),
             cell_value_by_id,
             row_doc_content,
+            OrderObjectPosition::End,
           )
           .await
           .map(|_id| {});
@@ -624,10 +685,32 @@ pub async fn upsert_database_row(
       },
     };
 
-  // At this point, db row exists,
-  // so we modify it, put into storage and broadcast change
-  let (_db_collab, db_body) =
+  let Some(row) = RowDetail::from_collab(&db_row_collab) else {
+    return Err(AppError::RecordNotFound(
+      "Database row was not found".to_string(),
+    ));
+  };
+  if Uuid::parse_str(&row.row.id).ok() != Some(row_id)
+    || Uuid::parse_str(&row.row.database_id).ok() != Some(database_uuid)
+  {
+    return Err(AppError::NotEnoughPermissions);
+  }
+
+  let (db_collab, db_body) =
     get_latest_collab_database_body(collab_storage, workspace_uuid, database_uuid).await?;
+  {
+    let inline_id = get_inline_view_id(&db_collab).ok_or(AppError::NotEnoughPermissions)?;
+    if db_body
+      .index_of_row(
+        &db_collab.transact(),
+        &inline_id,
+        &RowId::from(row_id.to_string()),
+      )
+      .is_none()
+    {
+      return Err(AppError::NotEnoughPermissions);
+    }
+  }
 
   let mut db_row_txn = db_row_collab.transact_mut();
   write_to_database_row(
@@ -655,17 +738,6 @@ pub async fn upsert_database_row(
   // finalize update for database row
   let db_row_collab_updates = db_row_txn.encode_update_v1();
   drop(db_row_txn);
-  state
-    .ws_server
-    .publish_update(
-      workspace_uuid,
-      row_id,
-      CollabType::DatabaseRow,
-      &CollabOrigin::Server,
-      db_row_collab_updates,
-    )
-    .await?;
-
   let db_row_ec_v1 = collab_to_bin(db_row_collab, CollabType::DatabaseRow).await?;
   // write to disk and broadcast changes
   let mut db_txn = state.pg_pool.begin().await?;
@@ -684,8 +756,7 @@ pub async fn upsert_database_row(
     )
     .await?;
 
-  // handle document changes
-  if let Some((doc_id, doc_changes)) = doc_changes {
+  let document_update = if let Some((doc_id, doc_changes)) = doc_changes {
     match doc_changes {
       DocChanges::Update(updated_doc, doc_update) => {
         collab_storage
@@ -703,33 +774,13 @@ pub async fn upsert_database_row(
           )
           .await?;
 
-        state
-          .ws_server
-          .publish_update(
-            workspace_uuid,
-            doc_id,
-            CollabType::Document,
-            &CollabOrigin::Server,
-            doc_update,
-          )
-          .await?;
+        Some((doc_id, CollabType::Document, doc_update))
       },
       DocChanges::Insert(created_doc) => {
         let CreatedRowDocument {
           folder_updates,
           doc_ec_bytes,
         } = created_doc;
-
-        state
-          .ws_server
-          .publish_update(
-            workspace_uuid,
-            workspace_uuid,
-            CollabType::Folder,
-            &CollabOrigin::Server,
-            folder_updates,
-          )
-          .await?;
 
         // insert document
         collab_storage
@@ -746,11 +797,25 @@ pub async fn upsert_database_row(
             "inserting new database row document from server",
           )
           .await?;
+        Some((workspace_uuid, CollabType::Folder, folder_updates))
       },
     }
-  }
+  } else {
+    None
+  };
 
   db_txn.commit().await?;
+  publish_database_row_update(
+    state,
+    workspace_uuid,
+    row_id,
+    CollabType::DatabaseRow,
+    db_row_collab_updates,
+  )
+  .await?;
+  if let Some((object_id, collab_type, update)) = document_update {
+    publish_database_row_update(state, workspace_uuid, object_id, collab_type, update).await?;
+  }
   Ok(())
 }
 
@@ -867,6 +932,23 @@ pub async fn list_database_row_details(
 ) -> Result<Vec<AFDatabaseRowDetail>, AppError> {
   let (database_collab, db_body) =
     get_latest_collab_database_body(collab_storage, workspace_uuid, database_uuid).await?;
+
+  let listed_rows = {
+    let txn = database_collab.transact();
+    let inline_id = db_body.get_inline_view_id(&txn);
+    let inline = db_body
+      .views
+      .get_view(&txn, &inline_id)
+      .ok_or_else(|| AppError::RecordNotFound("Database view was not found".to_string()))?;
+    inline
+      .row_orders
+      .into_iter()
+      .filter_map(|row| Uuid::parse_str(&row.id).ok())
+      .collect::<HashSet<_>>()
+  };
+  if row_ids.iter().any(|id| !listed_rows.contains(id)) {
+    return Err(AppError::NotEnoughPermissions);
+  }
 
   let all_fields: Vec<Field> = db_body
     .fields

@@ -48,6 +48,7 @@ pub async fn search_documents<'a, E: Executor<'a, Database = Postgres>>(
     JOIN af_user u ON collab.owner_uid = u.uid
     WHERE
       collab.workspace_id = $2
+      AND collab.deleted_at IS NULL
       AND collab.oid = ANY($7::uuid[])
     ORDER BY distance
     LIMIT $5;

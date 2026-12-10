@@ -21,7 +21,7 @@ use collab_database::{
 };
 use collab_entity::{CollabType, EncodedCollab};
 use dashmap::DashMap;
-use database::collab::{select_collab_id_exists, CollabStore, GetCollabOrigin};
+use database::collab::{CollabStore, GetCollabOrigin};
 use sqlx::PgPool;
 use uuid::Uuid;
 use yrs::block::ClientID;
@@ -170,13 +170,25 @@ fn create_card_status_field() -> Field {
 
 pub async fn check_if_row_document_collab_exists(
   pg_pool: &PgPool,
+  workspace_id: &Uuid,
   row_id: &Uuid,
 ) -> Result<bool, AppError> {
   let row_document_collab_id = meta_id_from_row_id(row_id, RowMetaKey::DocumentId);
   let row_document_collab_id = Uuid::parse_str(&row_document_collab_id)
     .map_err(|_| AppError::Internal(anyhow::anyhow!("Invalid row document collab ID")))?;
-  let exists = select_collab_id_exists(pg_pool, &row_document_collab_id).await?;
-  Ok(exists)
+  Ok(
+    sqlx::query_scalar(
+      "SELECT EXISTS (SELECT 1 FROM af_collab
+      WHERE workspace_id = $1 AND oid = $2 AND partition_key = $3 AND deleted_at IS NULL)",
+    )
+    .bind(workspace_id)
+    .bind(row_document_collab_id)
+    .bind(database::collab::partition_key_from_collab_type(
+      &CollabType::Document,
+    ))
+    .fetch_one(pg_pool)
+    .await?,
+  )
 }
 
 #[derive(Clone)]

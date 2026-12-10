@@ -64,6 +64,15 @@ pub trait CollabStore: Send + Sync + 'static {
     action_description: &str,
   ) -> AppResult<()>;
 
+  async fn create_collab_with_transaction(
+    &self,
+    workspace_id: Uuid,
+    uid: &i64,
+    params: CollabParams,
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    action_description: &str,
+  ) -> AppResult<()>;
+
   async fn batch_insert_new_collab(
     &self,
     workspace_id: Uuid,
@@ -91,6 +100,12 @@ pub trait CollabStore: Send + Sync + 'static {
   async fn batch_get_collab(
     &self,
     uid: &i64,
+    workspace_id: Uuid,
+    queries: Vec<QueryCollab>,
+  ) -> HashMap<Uuid, QueryCollabResult>;
+
+  async fn batch_get_collab_for_server(
+    &self,
     workspace_id: Uuid,
     queries: Vec<QueryCollab>,
   ) -> HashMap<Uuid, QueryCollabResult>;

@@ -14,7 +14,6 @@ env:
   POSTGRES_PASSWORD: password
   DATABASE_URL: postgres://postgres:password@localhost:5432/postgres
   SQLX_OFFLINE: true
-  RUST_TOOLCHAIN: "1.86.0"
   APPFLOWY_AI_VERSION: "0.9.38-amd64"
 
 jobs:
@@ -23,7 +22,10 @@ jobs:
     # Pinned: ubuntu-latest image 26.04 (20261207) has no Ubuntu apt sources, so apt cannot find protobuf-compiler.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install prerequisites
         run: |
           sudo apt-get update
@@ -84,13 +86,42 @@ jobs:
           - test_service: "admin_frontend"
             premium: false
             test_cmd: "-p admin_frontend"
+    env:
+      GOTRUE_SMTP_HOST: mailpit
+      GOTRUE_SMTP_PORT: "1025"
+      GOTRUE_SMTP_USER: ""
+      GOTRUE_SMTP_PASS: ""
+      GOTRUE_SMTP_ADMIN_EMAIL: wiki-ci@example.invalid
+      APPFLOWY_MAILER_SMTP_HOST: mailpit
+      APPFLOWY_MAILER_SMTP_PORT: "1025"
+      APPFLOWY_MAILER_SMTP_TLS_KIND: none
+      APPFLOWY_MAILER_SMTP_EMAIL: wiki-ci@example.invalid
+      APPFLOWY_MAILER_SMTP_USERNAME: ci
+      APPFLOWY_MAILER_SMTP_PASSWORD: disposable
+      GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: wiki-ci.apps.googleusercontent.com
+      GOTRUE_EXTERNAL_GOOGLE_SECRET: disposable
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          workspaces: "AppFlowy-Cloud"
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check premium integration prerequisites
+        if: matrix.premium
+        env:
+          DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
+          DOCKER_HUB_ACCESS_TOKEN: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
+          CI_OPENAI_API_KEY: ${{ secrets.CI_OPENAI_API_KEY }}
+        run: |
+          if [[ -z "$DOCKER_HUB_USERNAME" || -z "$DOCKER_HUB_ACCESS_TOKEN" ]]; then
+            echo "::error::This upstream suite requires Docker Hub pull access to appflowyinc/appflowy_ai_premium."
+            exit 1
+          fi
+          if [[ -z "$CI_OPENAI_API_KEY" ]]; then
+            echo "::error::This upstream suite requires a CI_OPENAI_API_KEY for model or embedding tests."
+            exit 1
+          fi
 
       - name: Download Docker Images
         uses: actions/download-artifact@v4
@@ -110,20 +141,13 @@ jobs:
         run: |
           # log level
           sed -i 's|RUST_LOG=.*|RUST_LOG='appflowy_cloud=trace,appflowy_worker=trace,database=trace,indexer=trace'|' .env
-          sed -i 's|GOTRUE_SMTP_USER=.*|GOTRUE_SMTP_USER=${{ secrets.CI_GOTRUE_SMTP_USER }}|' .env
-          sed -i 's|GOTRUE_SMTP_PASS=.*|GOTRUE_SMTP_PASS=${{ secrets.CI_GOTRUE_SMTP_PASS }}|' .env
-          sed -i 's|GOTRUE_SMTP_ADMIN_EMAIL=.*|GOTRUE_SMTP_ADMIN_EMAIL=${{ secrets.CI_GOTRUE_SMTP_ADMIN_EMAIL }}|' .env
           sed -i 's|GOTRUE_EXTERNAL_GOOGLE_ENABLED=.*|GOTRUE_EXTERNAL_GOOGLE_ENABLED=true|' .env
           sed -i 's|GOTRUE_MAILER_AUTOCONFIRM=.*|GOTRUE_MAILER_AUTOCONFIRM=false|' .env
           sed -i 's|API_EXTERNAL_URL=http://your-host/gotrue|API_EXTERNAL_URL=http://localhost/gotrue|' .env
           sed -i 's|GOTRUE_RATE_LIMIT_EMAIL_SENT=100|GOTRUE_RATE_LIMIT_EMAIL_SENT=1000|' .env
-          sed -i 's|APPFLOWY_MAILER_SMTP_USERNAME=.*|APPFLOWY_MAILER_SMTP_USERNAME=${{ secrets.CI_GOTRUE_SMTP_USER }}|' .env
-          sed -i 's|APPFLOWY_MAILER_SMTP_PASSWORD=.*|APPFLOWY_MAILER_SMTP_PASSWORD=${{ secrets.CI_GOTRUE_SMTP_PASS }}|' .env
-          sed -i 's|AI_OPENAI_API_KEY=.*|AI_OPENAI_API_KEY=${{ secrets.CI_OPENAI_API_KEY }}|' .env
           sed -i 's|AI_OPENAI_API_SUMMARY_MODEL=.*|AI_OPENAI_API_SUMMARY_MODEL="gpt-4o-mini"|' .env
           sed -i 's|APPFLOWY_EMBEDDING_CHUNK_SIZE=.*|APPFLOWY_EMBEDDING_CHUNK_SIZE=500|' .env
           sed -i 's|APPFLOWY_EMBEDDING_CHUNK_OVERLAP=.*|APPFLOWY_EMBEDDING_CHUNK_OVERLAP=50|' .env
-          sed -i 's|AI_ANTHROPIC_API_KEY=.*|AI_ANTHROPIC_API_KEY=${{ secrets.CI_AI_ANTHROPIC_API_KEY }}|' .env
           sed -i 's|AI_APPFLOWY_HOST=.*|AI_APPFLOWY_HOST=http://localhost|' .env
           sed -i 's|APPFLOWY_WEB_URL=.*|APPFLOWY_WEB_URL=http://localhost:3000|' .env
           sed -i 's|.*APPFLOWY_S3_PRESIGNED_URL_ENDPOINT=.*|APPFLOWY_S3_PRESIGNED_URL_ENDPOINT=http://localhost/minio-api|' .env
@@ -133,8 +157,7 @@ jobs:
         # the wasm-pack headless tests will run on random ports, so we need to allow all origins
         run: sed -i 's/http:\/\/127\.0\.0\.1:8000/http:\/\/127.0.0.1/g' nginx/nginx.conf
 
-      - name: Log in to Docker Hub
-        # Only the premium AI image needs credentials.
+      - name: Log in to pull the premium AI test service
         if: matrix.premium
         uses: docker/login-action@v3
         with:
@@ -142,24 +165,28 @@ jobs:
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
 
       - name: Run Docker-Compose
+        env:
+          PREMIUM_TESTS: ${{ matrix.premium }}
+          AI_OPENAI_API_KEY: ${{ matrix.premium && secrets.CI_OPENAI_API_KEY || '' }}
+          AI_ANTHROPIC_API_KEY: ${{ matrix.premium && secrets.CI_AI_ANTHROPIC_API_KEY || '' }}
         run: |
           export APPFLOWY_WORKER_VERSION=latest
           export APPFLOWY_CLOUD_VERSION=latest
           export APPFLOWY_ADMIN_FRONTEND_VERSION=latest
           export APPFLOWY_AI_VERSION=${{ env.APPFLOWY_AI_VERSION }}
-          if [[ "${{ matrix.premium }}" == "true" ]]; then
+          if [[ "$PREMIUM_TESTS" == true ]]; then
             docker compose -f docker-compose-ci.yml up --no-build -d
           else
-            # Worker and admin tests need the database, cache, storage and auth stack, not the AI service.
-            docker compose -f docker-compose-ci.yml up --no-build -d \
-              nginx postgres redis minio gotrue appflowy_cloud appflowy_worker admin_frontend
+            # The worker and admin tests use the database, cache and auth stack.
+            AI_ENABLED=false docker compose -f docker-compose-ci.yml up --no-build -d \
+              nginx postgres redis minio mailpit gotrue appflowy_cloud appflowy_worker admin_frontend
           fi
           docker ps -a
 
       - name: Wait for services to be ready
         run: |
           echo "Waiting for services to be ready..."
-          timeout 300 bash -c 'until curl -f http://localhost/health 2>/dev/null; do sleep 5; done' || echo "Health check timeout - proceeding anyway"
+          timeout 300 bash -c 'until curl -fsS http://localhost:8000/health && curl -fsS http://localhost/gotrue/health; do sleep 5; done'
 
       - name: Install prerequisites
         run: |
@@ -167,9 +194,12 @@ jobs:
           sudo apt-get install -y protobuf-compiler
 
       - name: Run Tests
+        env:
+          AI_OPENAI_API_KEY: ${{ matrix.premium && secrets.CI_OPENAI_API_KEY || '' }}
+          AI_ANTHROPIC_API_KEY: ${{ matrix.premium && secrets.CI_AI_ANTHROPIC_API_KEY || '' }}
         run: |
           echo "Running tests for ${{ matrix.test_service }} with flags: ${{ matrix.test_cmd }}"
-          RUST_LOG="info" DISABLE_CI_TEST_LOG="true" cargo test  ${{ matrix.test_cmd }} -- --skip stress_test
+          RUST_LOG="info" DISABLE_CI_TEST_LOG="true" cargo test --locked ${{ matrix.test_cmd }} -- --skip stress_test
 
       - name: Server Logs
         if: failure()
@@ -180,4 +210,4 @@ jobs:
       - name: AI Logs
         if: failure() && matrix.premium
         run: |
-          docker logs appflowy-cloud-ai-1
+          docker compose -f docker-compose-ci.yml logs ai

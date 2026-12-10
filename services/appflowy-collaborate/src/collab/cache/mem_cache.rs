@@ -136,6 +136,20 @@ impl CollabMemCache {
     &self,
     object_ids: &[Uuid],
   ) -> Result<Vec<(Uuid, Vec<u8>)>, AppError> {
+    Ok(
+      self
+        .batch_get_data_with_timestamp(object_ids)
+        .await?
+        .into_iter()
+        .map(|(object_id, _, payload)| (object_id, payload))
+        .collect(),
+    )
+  }
+
+  pub(super) async fn batch_get_data_with_timestamp(
+    &self,
+    object_ids: &[Uuid],
+  ) -> Result<Vec<(Uuid, u64, Vec<u8>)>, AppError> {
     if object_ids.is_empty() {
       return Ok(Vec::new());
     }
@@ -153,7 +167,7 @@ impl CollabMemCache {
       .await
       .map_err(|err| AppError::Internal(anyhow!("Failed to batch get from Redis: {}", err)))?;
 
-    let results: Vec<(Uuid, Vec<u8>)> = self
+    let results: Vec<(Uuid, u64, Vec<u8>)> = self
       .thread_pool
       .install(|| {
         raw_results
@@ -164,7 +178,7 @@ impl CollabMemCache {
               let object_id = object_ids[i];
               self
                 .extract_timestamp_and_payload_with_metrics(&data, Some(&object_id))
-                .map(|(_, payload)| (object_id, payload))
+                .map(|(timestamp, payload)| (object_id, timestamp, payload))
             })
           })
           .collect()

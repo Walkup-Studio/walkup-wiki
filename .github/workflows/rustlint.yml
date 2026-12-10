@@ -43,8 +43,7 @@ env:
   SQLX_VERSION: 0.7.1
   SQLX_FEATURES: "rustls,postgres"
   SQLX_OFFLINE: true
-  RUST_TOOLCHAIN: "1.86.0"
-  # RocksDB 8 uses fixed-width integer types without including <cstdint>; newer GCC rejects that.
+  # RocksDB 8 includes fixed-width integer types without including their C++ header.
   CXXFLAGS: "-include cstdint"
 
 jobs:
@@ -56,12 +55,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v3
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          override: true
-          components: rustfmt, clippy
-          profile: minimal
+      - name: Install lint tools for the pinned Rust toolchain
+        run: rustup component add rustfmt clippy
 
       - name: install prerequisites
         run: |
@@ -70,8 +65,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            AppFlowy-Cloud
           key: ${{ runner.os }}-cargo-clippy-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-clippy-

@@ -51,7 +51,6 @@ use std::collections::{HashMap, HashSet};
 use std::env::temp_dir;
 use std::fmt::Display;
 use std::fs::Permissions;
-use std::io::ErrorKind;
 use std::ops::DerefMut;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -569,7 +568,7 @@ async fn process_task(
         unzip_result
       );
       match unzip_result {
-        Ok(unzip_dir_path) => {
+        Ok((staging, unzip_dir_path)) => {
           // 2. process unzip file
           let result = process_unzip_file(
             &task,
@@ -579,6 +578,7 @@ async fn process_task(
             &context.s3_client,
           )
           .await;
+          clean_import_staging(staging).await;
 
           // If there is any errors when processing the unzip file, we will remove the workspace and notify the user.
           if result.is_err() {
@@ -591,20 +591,6 @@ async fn process_task(
 
           clean_up(&context.s3_client, &task).await;
           notify_user(&task, result, context.notifier, &context.metrics).await?;
-
-          tokio::spawn(async move {
-            match fs::remove_dir_all(&unzip_dir_path).await {
-              Ok(_) => info!(
-                "[Import]: {} deleted unzip file: {:?}",
-                task.workspace_id, unzip_dir_path
-              ),
-              Err(err) => {
-                if err.kind() != ErrorKind::NotFound {
-                  error!("Failed to delete unzip file: {:?}", err);
-                }
-              },
-            }
-          });
         },
         Err(err) => {
           // If there is any errors when download or unzip the file, we will remove the file from S3 and notify the user.
@@ -640,7 +626,7 @@ async fn process_task(
 /// This function attempts to download a zip file from an S3 bucket and unzip it to a local directory.
 /// If the operation fails, it will retry up to `max_retries` times, waiting for `interval` between each attempt.
 ///
-pub async fn download_and_unzip_file_retry(
+async fn download_and_unzip_file_retry(
   storage_dir: &Path,
   import_task: &NotionImportTask,
   s3_client: &Arc<dyn S3Client>,
@@ -648,13 +634,33 @@ pub async fn download_and_unzip_file_retry(
   interval: Duration,
   streaming: bool,
   metrics: &Option<Arc<ImportMetrics>>,
-) -> Result<PathBuf, ImportError> {
+) -> Result<(tempfile::TempDir, PathBuf), ImportError> {
   let mut attempt = 0;
   loop {
     attempt += 1;
-    match download_and_unzip_file(storage_dir, import_task, s3_client, streaming, metrics).await {
-      Ok(result) => return Ok(result),
+    let staging = tempfile::Builder::new()
+      .permissions(Permissions::from_mode(0o700))
+      .tempdir_in(storage_dir)
+      .map_err(|err| {
+        ImportError::Internal(anyhow!("Failed to create import staging directory: {err}"))
+      })?;
+    let root = fs::canonicalize(staging.path()).await.map_err(|err| {
+      ImportError::Internal(anyhow!("Failed to resolve import staging directory: {err}"))
+    })?;
+    let unpacked = download_and_unzip_file(&root, import_task, s3_client, streaming, metrics).await;
+    let unpacked = match unpacked {
+      Ok(path) => match fs::canonicalize(path).await {
+        Ok(path) if path.starts_with(&root) && path.is_dir() => Ok(path),
+        _ => Err(ImportError::UnZipFileError(
+          "Invalid Notion import directory".into(),
+        )),
+      },
+      Err(err) => Err(err),
+    };
+    match unpacked {
+      Ok(path) => return Ok((staging, path)),
       Err(err) => {
+        clean_import_staging(staging).await;
         // If the Upload file not found error occurs, we will not retry.
         if matches!(err, ImportError::UploadFileNotFound) {
           return Err(err);
@@ -675,6 +681,14 @@ pub async fn download_and_unzip_file_retry(
         }
       },
     }
+  }
+}
+
+async fn clean_import_staging(staging: tempfile::TempDir) {
+  match tokio::task::spawn_blocking(move || staging.close()).await {
+    Ok(Ok(())) => {},
+    Ok(Err(err)) => warn!("Failed to remove import staging directory: {err}"),
+    Err(err) => warn!("Import staging cleanup failed: {err}"),
   }
 }
 /// Downloads a zip file from S3 and unzips it to the local directory.
@@ -749,16 +763,11 @@ async fn download_and_unzip_file(
   }
   if streaming {
     let zip_reader = get_zip_reader(buffer_size, StreamOrFile::Stream(stream)).await?;
-    let unique_file_name = Uuid::new_v4().to_string();
-    let output_file_path = storage_dir.join(unique_file_name);
-    fs::create_dir_all(&output_file_path)
+    // The stream reader may move a rootless export into a sibling directory.
+    let output_file_path = storage_dir.join("stream");
+    fs::create_dir(&output_file_path)
       .await
       .map_err(|err| ImportError::Internal(err.into()))?;
-    fs::set_permissions(&output_file_path, Permissions::from_mode(0o777))
-      .await
-      .map_err(|err| {
-        ImportError::Internal(anyhow!("Failed to set permissions for temp dir: {:?}", err))
-      })?;
     let unzip_file = async_unzip(
       zip_reader.inner,
       output_file_path,

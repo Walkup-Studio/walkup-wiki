@@ -1,4 +1,5 @@
 use crate::biz::collab::folder_view::PrivateSpaceAndTrashViews;
+use crate::biz::workspace::page_view::check_folder_page_access;
 use crate::{
   api::metrics::RequestMetrics, biz::collab::folder_view::private_space_and_trash_view_ids,
 };
@@ -54,22 +55,26 @@ fn populate_searchable_view_ids(
     Some(view) => view,
     None => return,
   };
+  if check_folder_page_access(folder, uid, workspace_id, &view.id).is_err() {
+    return;
+  }
 
   if is_view_searchable(&view, &workspace_id.to_string()) {
     searchable_view_ids.insert(*current_view_id);
   }
   for child in view.children.iter() {
-    let child_id = Uuid::parse_str(&child.id).unwrap();
-    populate_searchable_view_ids(
-      folder,
-      private_space_and_trash_views,
-      searchable_view_ids,
-      workspace_id,
-      &child_id,
-      depth + 1,
-      max_depth,
-      uid,
-    );
+    if let Ok(child_id) = Uuid::parse_str(&child.id) {
+      populate_searchable_view_ids(
+        folder,
+        private_space_and_trash_views,
+        searchable_view_ids,
+        workspace_id,
+        &child_id,
+        depth + 1,
+        max_depth,
+        uid,
+      );
+    }
   }
 }
 

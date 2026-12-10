@@ -331,7 +331,7 @@ async fn invalid_test() {
 
   // test invalid upload part request
   let upload_id = uuid::Uuid::new_v4().to_string();
-  for request in vec![
+  for request in [
     // workspace_id, parent_dir, file_id, upload_id, part_number, body
     (
       workspace_id,

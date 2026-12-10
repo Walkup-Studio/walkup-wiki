@@ -20,15 +20,13 @@ database-entity.workspace = true
 infra = { workspace = true, features = ["request_util"] }
 collab-entity = { workspace = true }
 app-error = { workspace = true }
-chrono = "0.4.31"
+chrono = { workspace = true, features = ["default"] }
 appflowy-ai-client = { workspace = true, default-features = false, features = [
   "dto",
 ] }
 pin-project = "1.1.5"
 
-actix-web = { version = "4.4.1", default-features = false, features = [
-  "http2",
-], optional = true }
+actix-web = { workspace = true, optional = true }
 validator = { workspace = true, features = ["validator_derive", "derive"] }
 futures = "0.3.30"
 bytes.workspace = true

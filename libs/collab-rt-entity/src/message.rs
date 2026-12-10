@@ -1,12 +1,11 @@
 use anyhow::{anyhow, Error};
-use bincode::{DefaultOptions, Options};
 use std::collections::HashMap;
 
 use crate::client_message::ClientCollabMessage;
 use crate::server_message::ServerCollabMessage;
 use crate::user::UserMessage;
 use crate::{AwarenessSync, BroadcastSync, CollabAck, InitSync, ServerInit, UpdateSync};
-use bytes::Bytes;
+use bytes::{BufMut, Bytes};
 use collab::core::origin::CollabOrigin;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
@@ -107,28 +106,32 @@ impl RealtimeMessage {
   }
 
   pub fn encode(&self) -> Result<Vec<u8>, Error> {
-    let data = DefaultOptions::new()
-      .with_fixint_encoding()
-      .allow_trailing_bytes()
-      .with_limit(max_sync_message_size() as u64)
-      .serialize(self)
-      .map_err(|e| {
-        anyhow!(
-          "Failed to encode realtime message: {}, object_id:{:?}",
-          e,
-          self.object_id()
-        )
-      })?;
+    self.encode_with_limit(max_sync_message_size())
+  }
+
+  fn encode_with_limit(&self, limit: usize) -> Result<Vec<u8>, Error> {
+    let mut data = Vec::new();
+    let writer = (&mut data).limit(limit).writer();
+    aprender_legacy_codec::serialize_into(writer, self).map_err(|e| {
+      anyhow!(
+        "Failed to encode realtime message: {}, object_id:{:?}",
+        e,
+        self.object_id()
+      )
+    })?;
     Ok(data)
   }
 
   pub fn decode(data: &[u8]) -> Result<Self, Error> {
-    let message = DefaultOptions::new()
-      .with_fixint_encoding()
-      .allow_trailing_bytes()
-      .with_limit(max_sync_message_size() as u64)
-      .deserialize(data)?;
-    Ok(message)
+    Self::decode_with_limit(data, max_sync_message_size())
+  }
+
+  fn decode_with_limit(data: &[u8], limit: usize) -> Result<Self, Error> {
+    // Older clients may append fields. Bound what the decoder can consume while
+    // allowing trailing bytes after a complete legacy message.
+    Ok(aprender_legacy_codec::deserialize(
+      &data[..limit.min(data.len())],
+    )?)
   }
 }
 
@@ -281,5 +284,31 @@ impl TryFrom<RealtimeMessage> for CollabMessage {
 impl From<CollabMessage> for RealtimeMessage {
   fn from(msg: CollabMessage) -> Self {
     Self::Collab(msg)
+  }
+}
+
+#[cfg(test)]
+mod wire_tests {
+  use super::RealtimeMessage;
+
+  #[test]
+  fn historic_frames_round_trip_at_the_exact_size_limit() {
+    for &frame in &[
+      include_bytes!("../migration/0147/client_init").as_slice(),
+      include_bytes!("../migration/0147/collab_update").as_slice(),
+      include_bytes!("../migration/0149/client_init").as_slice(),
+      include_bytes!("../migration/0149/collab_update").as_slice(),
+      include_bytes!("../migration/0149/client_collab_v1").as_slice(),
+      // Current client batch and server acknowledgement encoded with v1.3.3.
+      include_bytes!("../migration/bincode-1.3.3/client_collab_v2").as_slice(),
+      include_bytes!("../migration/bincode-1.3.3/server_collab_v1").as_slice(),
+    ] {
+      let mut extended = frame.to_vec();
+      extended.extend_from_slice(&[1, 2]);
+      let message = RealtimeMessage::decode_with_limit(&extended, frame.len()).unwrap();
+      assert_eq!(message.encode_with_limit(frame.len()).unwrap(), frame);
+      assert!(message.encode_with_limit(frame.len() - 1).is_err());
+      assert!(RealtimeMessage::decode_with_limit(frame, frame.len() - 1).is_err());
+    }
   }
 }

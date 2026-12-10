@@ -1,13 +1,15 @@
-use access_control::act::Action;
 use actix_http::body::BoxBody;
+use actix_web::dev::HttpServiceFactory;
+use actix_web::error::ErrorForbidden;
 use actix_web::http::header::{
-  ContentLength, ContentType, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE,
-  LAST_MODIFIED,
+  ContentLength, ContentType, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH,
+  CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, LAST_MODIFIED, VARY,
 };
+use actix_web::middleware::DefaultHeaders;
 use actix_web::web::{Json, Payload};
 use actix_web::{
   web::{self, Data},
-  HttpRequest, ResponseError, Scope,
+  HttpRequest, ResponseError,
 };
 use actix_web::{HttpResponse, Result};
 use app_error::AppError;
@@ -15,6 +17,8 @@ use app_error::AppError;
 use chrono::DateTime;
 use database::file::BlobKey;
 use database::resource_usage::{get_all_workspace_blob_metadata, get_workspace_usage_size};
+use database::workspace::select_workspace_member;
+use database_entity::dto::AFRole;
 use database_entity::file_dto::{
   CompleteUploadRequest, CreateUploadRequest, CreateUploadResponse, UploadPartData,
   UploadPartResponse,
@@ -25,6 +29,8 @@ use crate::biz::data_import::LimitedPayload;
 use crate::state::AppState;
 use anyhow::anyhow;
 use appflowy_ai_client::client::AppFlowyAIClient;
+use appflowy_collaborate::collab::cache::ObjectParents;
+use appflowy_collaborate::ws2::WorkspaceCollabInstanceCache;
 use aws_sdk_s3::primitives::ByteStream;
 use collab_importer::util::FileId;
 use database::pg_row::{AFBlobSource, AFBlobStatus};
@@ -39,8 +45,16 @@ use tokio_stream::StreamExt;
 use tokio_util::io::StreamReader;
 use tracing::{error, event, info, instrument, trace};
 
-pub fn file_storage_scope() -> Scope {
+mod session;
+
+pub fn file_storage_scope() -> impl HttpServiceFactory {
   web::scope("/api/file_storage")
+    .wrap(DefaultHeaders::new().add((CACHE_CONTROL, "private, no-store")))
+    .service(
+      web::resource("/session")
+        .route(web::post().to(session::start))
+        .route(web::delete().to(session::end)),
+    )
     .service(
       // Deprecated, use put_blob_handler_v1 instead
       web::resource("/{workspace_id}/blob/{file_id}")
@@ -87,6 +101,64 @@ pub fn file_storage_scope() -> Scope {
     )
 }
 
+async fn attachment_member(
+  state: &AppState,
+  uuid: &Uuid,
+  workspace_id: &Uuid,
+) -> Result<(i64, AFRole)> {
+  let uid = state.user_cache.get_user_uid(uuid).await?;
+  // Check current membership directly so revocation takes effect for attachments.
+  let member = select_workspace_member(&state.pg_pool, uid, workspace_id)
+    .await?
+    .filter(|member| matches!(member.role, AFRole::Owner | AFRole::Member))
+    .ok_or_else(|| ErrorForbidden("Attachment access denied"))?;
+  Ok((uid, member.role))
+}
+
+async fn authorize_attachment(
+  state: &AppState,
+  uuid: &Uuid,
+  workspace_id: &Uuid,
+  parent_dir: Option<&str>,
+) -> Result<()> {
+  let (uid, role) = attachment_member(state, uuid, workspace_id).await?;
+  let visible = match parent_dir {
+    Some(parent_dir) => {
+      let folder = state.ws_server.get_folder(*workspace_id).await?;
+      ObjectParents::new(&state.collab_cache, &folder, *workspace_id, uid, &role)
+        .allows_attachment(parent_dir)
+        .await?
+    },
+    // V0 has no parent attribution. Keep those legacy files owner-only.
+    None => role == AFRole::Owner,
+  };
+  if visible {
+    Ok(())
+  } else {
+    Err(ErrorForbidden("Attachment access denied"))
+  }
+}
+
+fn metadata_parent_dir(file_id: &str) -> Option<&str> {
+  let (parent, _) = file_id.split_once('_')?;
+  Uuid::parse_str(parent).ok()?;
+  Some(parent)
+}
+
+async fn authorize_legacy_attachment(
+  state: &AppState,
+  uuid: &Uuid,
+  workspace_id: &Uuid,
+  file_id: &str,
+) -> Result<()> {
+  authorize_attachment(state, uuid, workspace_id, None).await?;
+  // V0 and V1 share a metadata table. An ambiguous key must pass both checks.
+  if let Some(parent) = metadata_parent_dir(file_id) {
+    authorize_attachment(state, uuid, workspace_id, Some(parent)).await?;
+  }
+  Ok(())
+}
+
 #[instrument(skip_all, err)]
 async fn create_upload(
   user_uuid: UserUuid,
@@ -102,12 +174,8 @@ async fn create_upload(
   if req.file_id.is_empty() {
     return Err(AppError::InvalidRequest("file_id is empty".to_string()).into());
   }
-  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = workspace_id.into_inner();
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
-    .await?;
+  authorize_attachment(&state, &user_uuid, &workspace_id, Some(&req.parent_dir)).await?;
 
   let key = BlobPathV1 {
     workspace_id,
@@ -149,12 +217,14 @@ async fn upload_part_handler(
     path_params.upload_id,
     path_params.part_num
   );
-  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = path_params.workspace_id;
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
-    .await?;
+  authorize_attachment(
+    &state,
+    &user_uuid,
+    &workspace_id,
+    Some(&path_params.parent_dir),
+  )
+  .await?;
 
   let content_length = content_length.into_inner().into_inner();
   let mut content = Vec::with_capacity(content_length);
@@ -200,12 +270,8 @@ async fn complete_upload_handler(
   req: web::Json<CompleteUploadRequest>,
 ) -> Result<JsonAppResponse<()>> {
   let req = req.into_inner();
-  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = workspace_id.into_inner();
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
-    .await?;
+  authorize_attachment(&state, &user_uuid, &workspace_id, Some(&req.parent_dir)).await?;
 
   let key = BlobPathV1 {
     workspace_id,
@@ -231,12 +297,8 @@ async fn put_blob_handler(
   payload: Payload,
 ) -> Result<JsonAppResponse<()>> {
   let path = path.into_inner();
-  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
   let workspace_id = path.workspace_id;
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
-    .await?;
+  authorize_legacy_attachment(&state, &user_uuid, &workspace_id, &path.file_id).await?;
 
   let content_length = content_length.into_inner().into_inner();
   let content_type = content_type.into_inner().to_string();
@@ -306,11 +368,7 @@ async fn delete_blob_handler(
 ) -> Result<JsonAppResponse<()>> {
   let path = path.into_inner();
   let workspace_id = path.workspace_id;
-  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
-    .await?;
+  authorize_legacy_attachment(&state, &user_uuid, &workspace_id, &path.file_id).await?;
   state
     .bucket_storage
     .delete_blob(path)
@@ -320,13 +378,15 @@ async fn delete_blob_handler(
   Ok(AppResponse::Ok().into())
 }
 
-#[instrument(level = "debug", skip(state), err)]
+#[instrument(level = "debug", skip_all, err)]
 async fn get_blob_v1_handler(
   state: Data<AppState>,
   path: web::Path<BlobPathV1>,
   req: HttpRequest,
 ) -> Result<HttpResponse<BoxBody>> {
   let path = path.into_inner();
+  let uuid = session::read_identity(&req, &state).await?;
+  authorize_attachment(&state, &uuid, &path.workspace_id, Some(&path.parent_dir)).await?;
   get_blob_by_object_key(state, &path, req).await
 }
 
@@ -338,11 +398,7 @@ async fn delete_blob_v1_handler(
 ) -> Result<JsonAppResponse<()>> {
   let path = path.into_inner();
   let workspace_id = path.workspace_id;
-  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Write)
-    .await?;
+  authorize_attachment(&state, &user_uuid, &workspace_id, Some(&path.parent_dir)).await?;
   state
     .bucket_storage
     .delete_blob(path)
@@ -414,7 +470,12 @@ async fn get_blob_by_object_key(
     .and_then(|s| DateTime::parse_from_rfc2822(s).ok())
   {
     if metadata.modified_at.naive_utc() <= modified_since.naive_utc() {
-      return Ok(HttpResponse::NotModified().finish());
+      return Ok(
+        HttpResponse::NotModified()
+          .insert_header((CACHE_CONTROL, "private, no-store"))
+          .insert_header((VARY, "Authorization, Cookie"))
+          .finish(),
+      );
     }
   }
 
@@ -422,15 +483,24 @@ async fn get_blob_by_object_key(
   let blob_result = state.bucket_storage.get_blob(key).await;
   match blob_result {
     Ok(blob) => {
-      let response = HttpResponse::Ok()
-          .append_header((ETAG, key.e_tag()))
-          .append_header((CONTENT_TYPE, metadata.file_type))
-          .append_header((LAST_MODIFIED, metadata.modified_at.to_rfc2822()))
-          .append_header((CONTENT_LENGTH, blob.len()))
-          .append_header((CACHE_CONTROL, "public, immutable, max-age=31536000"))// 31536000 seconds = 1 year
-          .body(blob);
-
-      Ok(response)
+      let mut response = HttpResponse::Ok();
+      response
+        .append_header((ETAG, key.e_tag()))
+        .append_header((LAST_MODIFIED, metadata.modified_at.to_rfc2822()))
+        .append_header((CONTENT_LENGTH, blob.len()))
+        .insert_header((CACHE_CONTROL, "private, no-store"))
+        .insert_header((VARY, "Authorization, Cookie"))
+        .insert_header(("x-content-type-options", "nosniff"))
+        .insert_header(("cross-origin-resource-policy", "same-origin"))
+        .insert_header((CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'"));
+      if inline_media(&metadata.file_type) {
+        response.insert_header((CONTENT_TYPE, metadata.file_type));
+      } else {
+        response
+          .insert_header((CONTENT_TYPE, "application/octet-stream"))
+          .insert_header((CONTENT_DISPOSITION, "attachment"));
+      }
+      Ok(response.body(blob))
     },
     Err(err) => {
       if err.is_record_not_found() {
@@ -442,22 +512,51 @@ async fn get_blob_by_object_key(
   }
 }
 
-#[instrument(level = "debug", skip(state), err)]
+fn inline_media(content_type: &str) -> bool {
+  matches!(
+    content_type,
+    "image/avif"
+      | "image/bmp"
+      | "image/gif"
+      | "image/jpeg"
+      | "image/png"
+      | "image/webp"
+      | "text/plain"
+      | "text/plain; charset=utf-8"
+      | "audio/aac"
+      | "audio/mp4"
+      | "audio/mpeg"
+      | "audio/ogg"
+      | "audio/wav"
+      | "audio/webm"
+      | "video/mp4"
+      | "video/ogg"
+      | "video/quicktime"
+      | "video/webm"
+  )
+}
+
+#[instrument(level = "debug", skip_all, err)]
 async fn get_blob_handler(
   state: Data<AppState>,
   path: web::Path<BlobPathV0>,
   req: HttpRequest,
 ) -> Result<HttpResponse<BoxBody>> {
   let blob_path = path.into_inner();
+  let uuid = session::read_identity(&req, &state).await?;
+  authorize_legacy_attachment(&state, &uuid, &blob_path.workspace_id, &blob_path.file_id).await?;
   get_blob_by_object_key(state, &blob_path, req).await
 }
 
-#[instrument(level = "debug", skip(state), err)]
+#[instrument(level = "debug", skip_all, err)]
 async fn get_blob_metadata_handler(
   state: Data<AppState>,
   path: web::Path<BlobPathV0>,
+  req: HttpRequest,
 ) -> Result<JsonAppResponse<BlobMetadata>> {
   let path = path.into_inner();
+  let uuid = session::read_identity(&req, &state).await?;
+  authorize_legacy_attachment(&state, &uuid, &path.workspace_id, &path.file_id).await?;
 
   // Get the metadata
   let metadata = state
@@ -476,12 +575,15 @@ async fn get_blob_metadata_handler(
   Ok(Json(AppResponse::Ok().with_data(metadata)))
 }
 
-#[instrument(level = "debug", skip(state), err)]
+#[instrument(level = "debug", skip_all, err)]
 async fn get_blob_metadata_v1_handler(
   state: Data<AppState>,
   path: web::Path<BlobPathV1>,
+  req: HttpRequest,
 ) -> Result<JsonAppResponse<BlobMetadata>> {
   let path = path.into_inner();
+  let uuid = session::read_identity(&req, &state).await?;
+  authorize_attachment(&state, &uuid, &path.workspace_id, Some(&path.parent_dir)).await?;
 
   // Get the metadata
   let metadata = state
@@ -500,11 +602,14 @@ async fn get_blob_metadata_v1_handler(
   Ok(Json(AppResponse::Ok().with_data(metadata)))
 }
 
-#[instrument(level = "debug", skip(state), err)]
+#[instrument(level = "debug", skip_all, err)]
 async fn get_workspace_usage_handler(
   state: Data<AppState>,
   workspace_id: web::Path<Uuid>,
+  req: HttpRequest,
 ) -> Result<JsonAppResponse<WorkspaceSpaceUsage>> {
+  let uuid = session::read_identity(&req, &state).await?;
+  attachment_member(&state, &uuid, &workspace_id).await?;
   let current = get_workspace_usage_size(&state.pg_pool, &workspace_id)
     .await
     .map_err(AppResponseError::from)?;
@@ -515,32 +620,53 @@ async fn get_workspace_usage_handler(
 }
 
 // TODO(nathan): implement pagination
-#[instrument(level = "debug", skip(state), err)]
+#[instrument(level = "debug", skip_all, err)]
 async fn get_all_workspace_blob_metadata_handler(
   state: Data<AppState>,
   workspace_id: web::Path<Uuid>,
+  req: HttpRequest,
 ) -> Result<JsonAppResponse<RepeatedBlobMetaData>> {
+  let uuid = session::read_identity(&req, &state).await?;
+  let (uid, role) = attachment_member(&state, &uuid, &workspace_id).await?;
+  let folder = state.ws_server.get_folder(*workspace_id).await?;
+  let mut parents = ObjectParents::new(&state.collab_cache, &folder, *workspace_id, uid, &role);
   let metas = get_all_workspace_blob_metadata(&state.pg_pool, &workspace_id)
     .await
-    .map_err(AppResponseError::from)?
-    .into_iter()
-    .map(|meta| BlobMetadata {
+    .map_err(AppResponseError::from)?;
+  parents
+    .load_row_documents(
+      metas
+        .iter()
+        .filter_map(|meta| metadata_parent_dir(&meta.file_id)),
+    )
+    .await?;
+  let mut visible = Vec::new();
+  for meta in metas {
+    // V1 stores a UUID parent before the first underscore. Keep old keys owner-only.
+    let parent = metadata_parent_dir(&meta.file_id);
+    let allowed = match parent {
+      Some(parent) => parents.allows_attachment(parent).await?,
+      None => role == AFRole::Owner,
+    };
+    if !allowed {
+      continue;
+    }
+    visible.push(BlobMetadata {
       workspace_id: meta.workspace_id,
       file_id: meta.file_id,
       file_type: meta.file_type,
       file_size: meta.file_size,
       modified_at: meta.modified_at,
-    })
-    .collect::<Vec<_>>();
+    });
+  }
   Ok(
     AppResponse::Ok()
-      .with_data(RepeatedBlobMetaData(metas))
+      .with_data(RepeatedBlobMetaData(visible))
       .into(),
   )
 }
 fn payload_to_async_read(payload: Payload) -> Pin<Box<dyn AsyncRead>> {
-  let mapped =
-    payload.map(|chunk| chunk.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)));
+  let mapped = payload.map(|chunk| chunk.map_err(std::io::Error::other));
   let reader = StreamReader::new(mapped);
   Box::pin(reader)
 }
@@ -555,11 +681,13 @@ async fn put_blob_handler_v1(
   payload: Payload,
 ) -> Result<JsonAppResponse<PutFileResponse>> {
   let path = path.into_inner();
-  let uid = state.user_cache.get_user_uid(&user_uuid).await?;
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &path.workspace_id, Action::Write)
-    .await?;
+  authorize_attachment(
+    &state,
+    &user_uuid,
+    &path.workspace_id,
+    Some(&path.parent_dir),
+  )
+  .await?;
 
   let content_length = content_length.into_inner().into_inner();
   let content_type = content_type.into_inner().to_string();

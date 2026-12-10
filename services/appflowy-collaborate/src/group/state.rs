@@ -86,7 +86,7 @@ impl GroupManagementState {
   pub(crate) async fn get_mut_group(
     &self,
     object_id: &Uuid,
-  ) -> Option<RefMut<Uuid, Arc<CollabGroup>>> {
+  ) -> Option<RefMut<'_, Uuid, Arc<CollabGroup>>> {
     let mut attempts = 0;
     let max_attempts = 3;
     let retry_delay = Duration::from_millis(300);

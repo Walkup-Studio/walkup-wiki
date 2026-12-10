@@ -10,7 +10,6 @@ use axum::{
 use axum_extra::extract::{cookie::Cookie, CookieJar};
 use gotrue::grant::{Grant, RefreshTokenGrant};
 use gotrue_entity::dto::GotrueTokenResponse;
-use jwt::{Claims, Header};
 use redis::{aio::ConnectionManager, AsyncCommands, FromRedisValue, ToRedisArgs};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -191,7 +190,7 @@ async fn get_session_from_store(
       None
     })?;
 
-  if has_expired(session.token.access_token.as_str()) {
+  if has_expired(session.token.expires_at) {
     // Get new pair of access token and refresh token
     let refresh_token = session.token.refresh_token;
     let new_token = match gotrue_client
@@ -208,6 +207,8 @@ async fn get_session_from_store(
 
     session.token.access_token = new_token.access_token;
     session.token.refresh_token = new_token.refresh_token;
+    session.token.expires_at = new_token.expires_at;
+    session.token.expires_in = new_token.expires_in;
 
     // Update session in redis
     session_store
@@ -219,29 +220,13 @@ async fn get_session_from_store(
   Some(session)
 }
 
-fn has_expired(access_token: &str) -> bool {
-  match get_session_expiration(access_token) {
-    Some(expiration_seconds) => {
-      let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("Time went backwards")
-        .as_secs();
-      now > expiration_seconds
-    },
-    None => false,
-  }
-}
-
-fn get_session_expiration(access_token: &str) -> Option<u64> {
-  // no need to verify, let the appflowy cloud server do it
-  // in that way, frontend server does not need to know the secret
-  match jwt::Token::<Header, Claims, _>::parse_unverified(access_token) {
-    Ok(unverified) => unverified.claims().registered.expiration,
-    Err(e) => {
-      tracing::error!("failed to parse unverified token: {}", e);
-      None
-    },
-  }
+fn has_expired(expires_at: i64) -> bool {
+  // GoTrue provides the expiration together with the token in its authenticated response.
+  let now = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .expect("Time went backwards")
+    .as_secs();
+  now >= expires_at.max(0) as u64
 }
 
 impl ToRedisArgs for UserSession {

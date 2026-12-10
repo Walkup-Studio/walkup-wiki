@@ -1,0 +1,498 @@
+diff --git a/src/application/database-yjs/dispatch.ts b/src/application/database-yjs/dispatch.ts
+index e5f504c..af15f05 100644
+--- a/src/application/database-yjs/dispatch.ts
++++ b/src/application/database-yjs/dispatch.ts
+@@ -46,5 +46,6 @@ import { createTextField } from '@/application/database-yjs/fields/text/utils';
+ import { dateFilterFillData, filterFillData, getDefaultFilterCondition } from '@/application/database-yjs/filter';
+-import { getOptionsFromRow, initialDatabaseRow } from '@/application/database-yjs/row';
++import { getOptionsFromRow } from '@/application/database-yjs/row';
+ import { generateRowMeta, getMetaIdMap, getMetaJSON } from '@/application/database-yjs/row_meta';
+ import { useBoardLayoutSettings, useFieldSelector, useFieldType } from '@/application/database-yjs/selector';
++import { DatabaseRowPosition } from '@/application/services/services.type';
+ import { executeOperations } from '@/application/slate-yjs/utils/yjs';
+@@ -84,3 +85,4 @@ import {
+ } from '@/application/types';
+-import { useCurrentUser } from '@/components/main/app.hooks';
++import { applyYDoc } from '@/application/ydoc/apply';
++import { useCurrentUser, useService } from '@/components/main/app.hooks';
+
+@@ -1175,8 +1177,33 @@ export function useDeletePropertyDispatch() {
+
+-export function useNewRowDispatch() {
++function useCreateRegisteredRow() {
+   const database = useDatabase();
+-  const sharedRoot = useSharedRoot();
+-  const createRow = useCreateRow();
++  const createRowDoc = useCreateRow();
+   const guid = useDocGuid();
+-  const viewId = useDatabaseViewId();
++  const service = useService();
++  const { workspaceId } = useDatabaseContext();
++
++  return useCallback(async (position: DatabaseRowPosition) => {
++    if (!createRowDoc || !service) {
++      throw new Error('Database row service is unavailable');
++    }
++
++    const databaseId = database.get(YjsDatabaseKey.id);
++    const { rowId, state } = await service.createDatabaseRow(workspaceId, databaseId, position);
++    const rowDoc = await createRowDoc(`${guid}_rows_${rowId}`);
++
++    // Apply the saved server map before the browser mutates its cells or metadata.
++    applyYDoc(rowDoc, state);
++    const row = (rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot).get(YjsEditorKey.database_row);
++
++    if (row?.get(YjsDatabaseKey.id) !== rowId || row.get(YjsDatabaseKey.database_id) !== databaseId) {
++      throw new Error('The saved database row could not be opened');
++    }
++
++    return { rowId, rowDoc };
++  }, [createRowDoc, database, guid, service, workspaceId]);
++}
++
++export function useNewRowDispatch() {
++  const database = useDatabase();
++  const createRow = useCreateRegisteredRow();
+   const currentView = useDatabaseView();
+@@ -1195,12 +1222,10 @@ export function useNewRowDispatch() {
+     }) => {
+-      if (!createRow) {
+-        throw new Error('No createRow function');
+-      }
+-
+-      const rowId = uuidv4();
+-
+-      const rowDoc = await createRow(`${guid}_rows_${rowId}`);
++      const position: DatabaseRowPosition = tailing
++        ? { position: 'end' }
++        : beforeRowId
++          ? { position: 'after', after_row_id: beforeRowId }
++          : { position: 'start' };
++      const { rowId, rowDoc } = await createRow(position);
+
+       rowDoc.transact(() => {
+-        initialDatabaseRow(rowId, database.get(YjsDatabaseKey.id), rowDoc);
+         const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+@@ -1281,31 +1306,5 @@ export function useNewRowDispatch() {
+
+-      executeOperationWithAllViews(
+-        sharedRoot,
+-        database,
+-        (view, id) => {
+-          const rowOrders = view.get(YjsDatabaseKey.row_orders);
+-
+-          if (!rowOrders) {
+-            throw new Error(`Row orders not found`);
+-          }
+-
+-          const row = {
+-            id: rowId,
+-            height: 36,
+-          };
+-
+-          const index = beforeRowId ? rowOrders.toArray().findIndex((row) => row.id === beforeRowId) + 1 : 0;
+-
+-          if ((viewId !== id && index === -1) || tailing) {
+-            rowOrders.push([row]);
+-          } else {
+-            rowOrders.insert(index, [row]);
+-          }
+-        },
+-        'newRowDispatch'
+-      );
+-
+       return rowId;
+     },
+-    [createRow, database, filters, guid, navigateToRow, sharedRoot, viewId]
++    [createRow, database, filters, navigateToRow]
+   );
+@@ -1363,5 +1362,3 @@ export function useDuplicateRowDispatch() {
+   const database = useDatabase();
+-  const sharedRoot = useSharedRoot();
+-  const createRow = useCreateRow();
+-  const guid = useDocGuid();
++  const createRow = useCreateRegisteredRow();
+   const rowDocMap = useRowDocMap();
+@@ -1376,6 +1373,2 @@ export function useDuplicateRowDispatch() {
+
+-      if (!createRow) {
+-        throw new Error('No createRow function');
+-      }
+-
+       const referenceRowSharedRoot = referenceRowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+@@ -1385,3 +1378,3 @@ export function useDuplicateRowDispatch() {
+
+-      const rowId = uuidv4();
++      const { rowId, rowDoc } = await createRow({ position: 'after', after_row_id: referenceRowId });
+
+@@ -1396,7 +1389,3 @@ export function useDuplicateRowDispatch() {
+
+-      const rowDoc = await createRow(`${guid}_rows_${rowId}`);
+-
+       rowDoc.transact(() => {
+-        initialDatabaseRow(rowId, database.get(YjsDatabaseKey.id), rowDoc);
+-
+         const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+@@ -1439,33 +1428,5 @@ export function useDuplicateRowDispatch() {
+
+-      executeOperationWithAllViews(
+-        sharedRoot,
+-        database,
+-        (view) => {
+-          const rowOrders = view.get(YjsDatabaseKey.row_orders);
+-
+-          if (!rowOrders) {
+-            throw new Error(`Row orders not found`);
+-          }
+-
+-          const row = {
+-            id: rowId,
+-            height: 36,
+-          };
+-
+-          const referenceIndex = rowOrders.toArray().findIndex((row) => row.id === referenceRowId);
+-          const targetIndex = referenceIndex + 1;
+-
+-          if (targetIndex >= rowOrders.length) {
+-            rowOrders.push([row]);
+-            return;
+-          }
+-
+-          rowOrders.insert(targetIndex, [row]);
+-        },
+-        'duplicateRowDispatch'
+-      );
+-
+       return rowId;
+     },
+-    [createRow, database, guid, rowDocMap, sharedRoot]
++    [createRow, database, rowDocMap]
+   );
+diff --git a/src/application/database-yjs/row.ts b/src/application/database-yjs/row.ts
+index e991bce..d37027a 100644
+--- a/src/application/database-yjs/row.ts
++++ b/src/application/database-yjs/row.ts
+@@ -1,23 +1,2 @@
+-import { YDatabaseCells, YDatabaseRow, YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
+-import dayjs from 'dayjs';
+-import * as Y from 'yjs';
+-
+-export function initialDatabaseRow (rowId: string, databaseId: string, rowDoc: YDoc) {
+-  const rowSharedRoot = rowDoc.getMap(YjsEditorKey.data_section) as YSharedRoot;
+-  const row = new Y.Map() as YDatabaseRow;
+-  const meta = new Y.Map();
+-
+-  const cells = new Y.Map() as YDatabaseCells;
+-
+-  row.set(YjsDatabaseKey.id, rowId);
+-  row.set(YjsDatabaseKey.database_id, databaseId);
+-  row.set(YjsDatabaseKey.visibility, true);
+-  row.set(YjsDatabaseKey.height, 36);
+-  row.set(YjsDatabaseKey.created_at, String(dayjs().unix()));
+-  row.set(YjsDatabaseKey.last_modified, String(dayjs().unix()));
+-  row.set(YjsDatabaseKey.cells, cells);
+-
+-  rowSharedRoot.set(YjsEditorKey.meta, meta);
+-  rowSharedRoot.set(YjsEditorKey.database_row, row);
+-}
++import { YDoc, YjsDatabaseKey, YjsEditorKey, YSharedRoot } from '@/application/types';
+
+@@ -50,2 +29,2 @@ export function getOptionsFromRow (rowDoc: YDoc, fieldId: string) {
+   return options;
+-}
+\ No newline at end of file
++}
+diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
+index c8e1bb3..8dd3fa6 100644
+--- a/src/application/services/js-services/http/http_api.ts
++++ b/src/application/services/js-services/http/http_api.ts
+@@ -9,3 +9,3 @@ import { initGrantService, refreshToken } from '@/application/services/js-servic
+ import { blobToBytes } from '@/application/services/js-services/http/utils';
+-import { AFCloudConfig } from '@/application/services/services.type';
++import { AFCloudConfig, DatabaseRowPosition } from '@/application/services/services.type';
+ import { getTokenParsed, invalidToken } from '@/application/session/token';
+@@ -480,2 +480,16 @@ export async function updateCollab(
+
++export async function getWorkspaceDatabases(workspaceId: string) {
++  const response = await axiosInstance?.get<{
++    code: number;
++    data: { id: string; views: { view_id: string }[] }[];
++    message: string;
++  }>(`/api/workspace/${workspaceId}/database`);
++
++  if (!response || response.data.code !== 0) {
++    throw response?.data ?? new Error('Database list unavailable');
++  }
++
++  return response.data.data;
++}
++
+ export async function getCollab(workspaceId: string, objectId: string, collabType: Types) {
+@@ -506,2 +520,19 @@ export async function getCollab(workspaceId: string, objectId: string, collabTyp
+
++export async function createDatabaseRow(
++  workspaceId: string,
++  databaseId: string,
++  position: DatabaseRowPosition
++) {
++  const response = await axiosInstance?.post<{ code: number; data: string; message: string }>(
++    `/api/workspace/${workspaceId}/database/${databaseId}/row`,
++    { cells: {}, ...position }
++  );
++
++  if (!response || response.data.code !== 0 || !response.data.data) {
++    throw response?.data ?? new Error('Database row creation failed');
++  }
++
++  return response.data.data;
++}
++
+ export async function getPageCollab(workspaceId: string, viewId: string) {
+@@ -2188,4 +2219,4 @@ export async function addRecentPages(workspaceId: string, viewIds: string[]) {
+
+-export async function checkIfCollabExists(workspaceId: string, objectId: string) {
+-  const url = `/api/workspace/${workspaceId}/collab/${objectId}/collab-exists`;
++export async function checkIfCollabExists(workspaceId: string, rowId: string) {
++  const url = `/api/workspace/${workspaceId}/collab/${rowId}/row-document-collab-exists`;
+
+diff --git a/src/application/services/js-services/index.ts b/src/application/services/js-services/index.ts
+index 7fe5eba..b646e53 100644
+--- a/src/application/services/js-services/index.ts
++++ b/src/application/services/js-services/index.ts
+@@ -3,3 +3,2 @@ import * as random from 'lib0/random';
+ import { nanoid } from 'nanoid';
+-import * as Y from 'yjs';
+
+@@ -26,3 +25,3 @@ import {
+ import { APIService } from '@/application/services/js-services/http';
+-import { AFService, AFServiceConfig } from '@/application/services/services.type';
++import { AFService, AFServiceConfig, DatabaseRowPosition } from '@/application/services/services.type';
+ import { emit, EventType } from '@/application/session';
+@@ -55,6 +54,4 @@ import {
+   WorkspaceMember,
+-  YjsEditorKey,
+   ViewIconType
+ } from '@/application/types';
+-import { applyYDoc } from '@/application/ydoc/apply';
+
+@@ -200,2 +197,23 @@ export class AFClientService implements AFService {
+
++  async createDatabaseRow(workspaceId: string, databaseId: string, position: DatabaseRowPosition) {
++    const rowId = await APIService.createDatabaseRow(workspaceId, databaseId, position);
++
++    for (let attempt = 0; ; attempt += 1) {
++      try {
++        const { data: state } = await APIService.getCollab(workspaceId, rowId, Types.DatabaseRow);
++
++        return { rowId, state };
++      } catch (error) {
++        // A just-created row can reach another replica before its order update does.
++        const code = (error as { code?: number })?.code;
++
++        if (attempt >= 3 || (code !== -2 && code !== 1012)) {
++          throw error;
++        }
++
++        await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
++      }
++    }
++  }
++
+   deleteRowDoc(rowKey: string) {
+@@ -208,15 +226,21 @@ export class AFClientService implements AFService {
+
+-  async getAppDatabaseViewRelations(workspaceId: string, databaseStorageId: string) {
+-    const res = await APIService.getCollab(workspaceId, databaseStorageId, Types.WorkspaceDatabase);
+-    const doc = new Y.Doc();
++  async getAppDatabaseViewRelations(workspaceId: string): Promise<DatabaseRelations> {
++    const databases = await APIService.getWorkspaceDatabases(workspaceId);
++    const relations: DatabaseRelations = {};
+
+-    applyYDoc(doc, res.data);
++    for (const database of databases) {
++      const viewId = database.views[0]?.view_id;
+
+-    const { databases } = doc.getMap(YjsEditorKey.data_section).toJSON();
+-    const result: DatabaseRelations = {};
++      if (viewId) {
++        relations[database.id] = viewId;
++      }
++    }
+
+-    databases.forEach((database: { database_id: string; views: string[] }) => {
+-      result[database.database_id] = database.views[0];
+-    });
+-    return result;
++    return relations;
++  }
++
++  async getAppDatabaseId(workspaceId: string, viewId: string) {
++    const databases = await APIService.getWorkspaceDatabases(workspaceId);
++
++    return databases.find((database) => database.views.some((view) => view.view_id === viewId))?.id;
+   }
+diff --git a/src/application/services/services.type.ts b/src/application/services/services.type.ts
+index 042e6e6..c12a30c 100644
+--- a/src/application/services/services.type.ts
++++ b/src/application/services/services.type.ts
+@@ -71,2 +71,4 @@ export interface AFCloudConfig {
+
++export type DatabaseRowPosition = { position: 'start' | 'end' } | { position: 'after'; after_row_id: string };
++
+ export interface WorkspaceService {
+@@ -91,4 +93,9 @@ export interface AppService {
+   createRowDoc: (rowKey: string) => Promise<YDoc>;
++  createDatabaseRow: (workspaceId: string, databaseId: string, position: DatabaseRowPosition) => Promise<{
++    rowId: string;
++    state: Uint8Array;
++  }>;
+   deleteRowDoc: (rowKey: string) => void;
+-  getAppDatabaseViewRelations: (workspaceId: string, databaseStorageId: string) => Promise<DatabaseRelations>;
++  getAppDatabaseViewRelations: (workspaceId: string) => Promise<DatabaseRelations>;
++  getAppDatabaseId: (workspaceId: string, viewId: string) => Promise<string | undefined>;
+   getAppOutline: (workspaceId: string) => Promise<View[]>;
+diff --git a/src/components/app/hooks/useViewOperations.ts b/src/components/app/hooks/useViewOperations.ts
+index bef3ed7..42b6475 100644
+--- a/src/components/app/hooks/useViewOperations.ts
++++ b/src/components/app/hooks/useViewOperations.ts
+@@ -4,4 +4,3 @@ import { Awareness } from 'y-protocols/awareness';
+
+-import { openCollabDB } from '@/application/db';
+-import { Types, View, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
++import { Types, View, ViewLayout, YDoc } from '@/application/types';
+ import { findView } from '@/components/_shared/outline/utils';
+@@ -13,3 +12,3 @@ import { useSyncInternal } from '../contexts/SyncInternalContext';
+ export function useViewOperations() {
+-  const { service, currentWorkspaceId, userWorkspaceInfo } = useAuthInternal();
++  const { service, currentWorkspaceId } = useAuthInternal();
+   const { registerSyncContext } = useSyncInternal();
+@@ -18,55 +17,4 @@ export function useViewOperations() {
+   const [awarenessMap, setAwarenessMap] = useState<Record<string, Awareness>>({});
+-  const workspaceDatabaseDocMapRef = useRef<Map<string, YDoc>>(new Map());
+   const createdRowKeys = useRef<string[]>([]);
+
+-  const databaseStorageId = userWorkspaceInfo?.selectedWorkspace?.databaseStorageId;
+-
+-  // Register workspace database document for sync
+-  const registerWorkspaceDatabaseDoc = useCallback(
+-    async (workspaceId: string, databaseStorageId: string) => {
+-      const doc = await openCollabDB(databaseStorageId);
+-
+-      doc.guid = databaseStorageId;
+-      const { doc: workspaceDatabaseDoc } = registerSyncContext({ doc, collabType: Types.WorkspaceDatabase });
+-
+-      workspaceDatabaseDocMapRef.current.clear();
+-      workspaceDatabaseDocMapRef.current.set(workspaceId, workspaceDatabaseDoc);
+-    },
+-    [registerSyncContext]
+-  );
+-
+-  // Get database ID for a view
+-  const getDatabaseId = useCallback(
+-    async (id: string) => {
+-      if (!currentWorkspaceId) return;
+-
+-      if (databaseStorageId && !workspaceDatabaseDocMapRef.current.has(currentWorkspaceId)) {
+-        await registerWorkspaceDatabaseDoc(currentWorkspaceId, databaseStorageId);
+-      }
+-
+-      return new Promise<string | null>((resolve) => {
+-        const sharedRoot = workspaceDatabaseDocMapRef.current.get(currentWorkspaceId)?.getMap(YjsEditorKey.data_section);
+-        const observeEvent = () => {
+-          const databases = sharedRoot?.toJSON()?.databases;
+-
+-          const databaseId = databases?.find((database: { database_id: string; views: string[] }) =>
+-            database.views.find((view) => view === id)
+-          )?.database_id;
+-
+-          if (databaseId) {
+-            resolve(databaseId);
+-          }
+-        };
+-
+-        observeEvent();
+-        sharedRoot?.observeDeep(observeEvent);
+-
+-        return () => {
+-          sharedRoot?.unobserveDeep(observeEvent);
+-        };
+-      });
+-    },
+-    [currentWorkspaceId, databaseStorageId, registerWorkspaceDatabaseDoc]
+-  );
+-
+   // Load view document
+@@ -124,3 +72,3 @@ export function useViewOperations() {
+
+-        const databaseId = await getDatabaseId(id);
++        const databaseId = await service.getAppDatabaseId(currentWorkspaceId, id);
+
+@@ -139,3 +87,3 @@ export function useViewOperations() {
+     },
+-    [service, currentWorkspaceId, getDatabaseId, registerSyncContext] // Add dependencies to prevent re-creation of functions
++    [service, currentWorkspaceId, registerSyncContext] // Add dependencies to prevent re-creation of functions
+   );
+diff --git a/src/components/app/hooks/useWorkspaceData.ts b/src/components/app/hooks/useWorkspaceData.ts
+index fb8062d..582a00c 100644
+--- a/src/components/app/hooks/useWorkspaceData.ts
++++ b/src/components/app/hooks/useWorkspaceData.ts
+@@ -160,3 +160,3 @@ export function useWorkspaceData() {
+     try {
+-      const res = await service?.getAppDatabaseViewRelations(currentWorkspaceId, selectedWorkspace.databaseStorageId);
++      const res = await service.getAppDatabaseViewRelations(currentWorkspaceId);
+
+diff --git a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
+index 564dbdc..3b18b59 100644
+--- a/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
++++ b/src/components/database/components/database-row/DatabaseRowSubDocument.tsx
+@@ -137,3 +137,3 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+       try {
+-        await checkIfRowDocumentExists?.(documentId);
++        await checkIfRowDocumentExists?.(rowId);
+         void handleOpenDocument(documentId);
+@@ -143,3 +143,3 @@ export const DatabaseRowSubDocument = memo(({ rowId }: { rowId: string }) => {
+     })();
+-  }, [handleOpenDocument, documentId, handleCreateDocument, checkIfRowDocumentExists]);
++  }, [handleOpenDocument, documentId, handleCreateDocument, checkIfRowDocumentExists, rowId]);
+
+diff --git a/src/components/database/components/database-row/OpenAction.tsx b/src/components/database/components/database-row/OpenAction.tsx
+index 4fd1087..5ca1902 100644
+--- a/src/components/database/components/database-row/OpenAction.tsx
++++ b/src/components/database/components/database-row/OpenAction.tsx
+@@ -16,2 +16,3 @@ function OpenAction({ rowId }: { rowId: string }) {
+         <Button
++          data-testid='database-open-row'
+           size={'icon-sm'}
+diff --git a/src/components/database/components/grid/controls/HoverControls.tsx b/src/components/database/components/grid/controls/HoverControls.tsx
+index e6c7c23..de91965 100644
+--- a/src/components/database/components/grid/controls/HoverControls.tsx
++++ b/src/components/database/components/grid/controls/HoverControls.tsx
+@@ -99,2 +99,3 @@ export function HoverControls ({ rowId, dragHandleRef }: {
+             <div
++              data-testid='database-row-menu'
+               ref={dragHandleRef}
+@@ -150,2 +151,2 @@ export function HoverControls ({ rowId, dragHandleRef }: {
+
+-export default HoverControls;
+\ No newline at end of file
++export default HoverControls;
+diff --git a/src/components/database/components/grid/controls/RowMenu.tsx b/src/components/database/components/grid/controls/RowMenu.tsx
+index dc682cc..b3ab70f 100644
+--- a/src/components/database/components/grid/controls/RowMenu.tsx
++++ b/src/components/database/components/grid/controls/RowMenu.tsx
+@@ -46,2 +46,3 @@ function RowMenu({ rowId, onClose }: { rowId: string; onClose: () => void }) {
+         label: t('grid.row.duplicate'),
++        testId: 'database-duplicate-row',
+         icon: DuplicateIcon,
+@@ -79,2 +80,3 @@ function RowMenu({ rowId, onClose }: { rowId: string; onClose: () => void }) {
+               key={item.label}
++              data-testid={item.testId}
+               onSelect={async (e) => {
+diff --git a/src/components/database/components/grid/grid-row/GridNewRow.tsx b/src/components/database/components/grid/grid-row/GridNewRow.tsx
+index f875038..eea4a19 100644
+--- a/src/components/database/components/grid/grid-row/GridNewRow.tsx
++++ b/src/components/database/components/grid/grid-row/GridNewRow.tsx
+@@ -11,2 +11,3 @@ function GridNewRow() {
+     <div
++      data-testid='database-new-row'
+       onClick={() => {

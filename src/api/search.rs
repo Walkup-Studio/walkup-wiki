@@ -1,7 +1,7 @@
 use crate::biz::authentication::jwt::Authorization;
 use crate::biz::search::{search_document, summarize_search_results};
+use crate::biz::workspace::page_view::require_current_workspace_member;
 use crate::state::AppState;
-use access_control::act::Action;
 use actix_web::web::{Data, Json, Query};
 use actix_web::{web, Scope};
 use async_openai::config::{AzureConfig, OpenAIConfig};
@@ -33,10 +33,7 @@ async fn document_search_handler(
   let request = payload.into_inner();
   let user_uuid = auth.uuid()?;
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
-    .await?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_id).await?;
   let metrics = &*state.metrics.request_metrics;
   let resp = search_document(
     &state.pg_pool,
@@ -62,10 +59,7 @@ async fn summary_search_results_handler(
   let request = payload.into_inner();
   let user_uuid = auth.uuid()?;
   let uid = state.user_cache.get_user_uid(&user_uuid).await?;
-  state
-    .workspace_access_control
-    .enforce_action(&uid, &workspace_id, Action::Read)
-    .await?;
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_id).await?;
 
   let ai_tool = create_ai_tool(&state.config.azure_ai_config, &state.config.open_ai_config);
   let result = summarize_search_results(ai_tool, request).await?;

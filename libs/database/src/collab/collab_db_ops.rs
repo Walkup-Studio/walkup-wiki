@@ -1,8 +1,8 @@
-use anyhow::{anyhow, Context};
+use anyhow::Context;
 use collab_entity::CollabType;
 use database_entity::dto::{
   AFCollabEmbedInfo, AFSnapshotMeta, AFSnapshotMetas, CollabParams, QueryCollab, QueryCollabResult,
-  RawData, RepeatedAFCollabEmbedInfo,
+  RepeatedAFCollabEmbedInfo,
 };
 use shared_entity::dto::workspace_dto::{DatabaseRowUpdatedItem, EmbeddedCollabQuery};
 
@@ -49,6 +49,16 @@ pub async fn insert_into_af_collab(
   workspace_id: &Uuid,
   params: &CollabParams,
 ) -> Result<(), AppError> {
+  write_collab_row(tx, uid, workspace_id, params, true).await
+}
+
+pub async fn write_collab_row(
+  tx: &mut Transaction<'_, sqlx::Postgres>,
+  uid: &i64,
+  workspace_id: &Uuid,
+  params: &CollabParams,
+  allow_update: bool,
+) -> Result<(), AppError> {
   let partition_key = crate::collab::partition_key_from_collab_type(&params.collab_type);
   tracing::trace!(
     "upsert collab:{}, len:{}, update_at:{:?}",
@@ -57,27 +67,34 @@ pub async fn insert_into_af_collab(
     params.updated_at.map(|v| v.timestamp_millis())
   );
 
-  sqlx::query!(
-    r#"
-      INSERT INTO af_collab (oid, blob, len, partition_key, owner_uid, workspace_id, updated_at)
-      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW())) ON CONFLICT (oid)
-      DO UPDATE SET blob = $2, len = $3, owner_uid = $5, updated_at = COALESCE($7, NOW()) WHERE excluded.workspace_id = af_collab.workspace_id;
-    "#,
-    params.object_id,
-    params.encoded_collab_v1.as_ref(),
-    params.encoded_collab_v1.len() as i32,
-    partition_key,
-    uid,
-    workspace_id,
-    params.updated_at
+  let result = sqlx::query(
+    "INSERT INTO af_collab (oid, blob, len, partition_key, owner_uid, workspace_id, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, NOW()))
+     ON CONFLICT (oid) DO UPDATE SET
+       blob = excluded.blob, len = excluded.len, owner_uid = excluded.owner_uid,
+       updated_at = excluded.updated_at
+     WHERE $8 AND excluded.workspace_id = af_collab.workspace_id
+       AND excluded.partition_key = af_collab.partition_key
+       AND af_collab.deleted_at IS NULL",
   )
+  .bind(params.object_id)
+  .bind(params.encoded_collab_v1.as_ref())
+  .bind(params.encoded_collab_v1.len() as i32)
+  .bind(partition_key)
+  .bind(uid)
+  .bind(workspace_id)
+  .bind(params.updated_at)
+  .bind(allow_update)
   .execute(tx.deref_mut())
-  .await.map_err(|err| {
-    AppError::Internal(anyhow!(
-      "Update af_collab failed: workspace_id:{}, uid:{}, object_id:{}, collab_type:{}. error: {:?}",
-      workspace_id, uid, params.object_id, params.collab_type, err,
-    ))
-  })?;
+  .await?;
+  if result.rows_affected() != 1 {
+    if !allow_update {
+      return Err(AppError::RecordAlreadyExists(
+        "Document ID already exists".into(),
+      ));
+    }
+    return Err(AppError::NotEnoughPermissions);
+  }
 
   Ok(())
 }
@@ -172,30 +189,28 @@ pub async fn insert_into_af_collab_bulk_for_user(
   let uids: Vec<i64> = vec![*uid; object_ids.len()];
   let workspace_ids: Vec<Uuid> = vec![workspace_id; object_ids.len()];
   // Bulk insert into `af_collab` for the provided collab params
-  sqlx::query!(
-      r#"
-        INSERT INTO af_collab (oid, blob, len, partition_key, owner_uid, workspace_id, updated_at)
-        SELECT * FROM UNNEST($1::uuid[], $2::bytea[], $3::int[], $4::int[], $5::bigint[], $6::uuid[], $7::timestamp with time zone[])
-        ON CONFLICT (oid)
-        DO UPDATE SET blob = excluded.blob, len = excluded.len, updated_at = excluded.updated_at where af_collab.workspace_id = excluded.workspace_id
-      "#,
-      &object_ids,
-      &blobs,
-      &lengths,
-      &partition_keys,
-      &uids,
-      &workspace_ids,
-      &updated_at
-    )
-      .execute(tx.deref_mut())
-      .await
-      .map_err(|err| {
-        AppError::Internal(anyhow!(
-            "Bulk insert/update into af_collab failed for uid: {}, error details: {:?}",
-            uid,
-            err
-        ))
-      })?;
+  let result = sqlx::query(
+    "INSERT INTO af_collab (oid, blob, len, partition_key, owner_uid, workspace_id, updated_at)
+     SELECT * FROM UNNEST($1::uuid[], $2::bytea[], $3::int[], $4::int[],
+                          $5::bigint[], $6::uuid[], $7::timestamp with time zone[])
+     ON CONFLICT (oid) DO UPDATE SET
+       blob = excluded.blob, len = excluded.len, updated_at = excluded.updated_at
+     WHERE af_collab.workspace_id = excluded.workspace_id
+       AND af_collab.partition_key = excluded.partition_key
+       AND af_collab.deleted_at IS NULL",
+  )
+  .bind(&object_ids)
+  .bind(&blobs)
+  .bind(&lengths)
+  .bind(&partition_keys)
+  .bind(&uids)
+  .bind(&workspace_ids)
+  .bind(&updated_at)
+  .execute(tx.deref_mut())
+  .await?;
+  if result.rows_affected() != object_ids.len() as u64 {
+    return Err(AppError::NotEnoughPermissions);
+  }
 
   Ok(())
 }
@@ -272,6 +287,24 @@ where
   Ok((record.updated_at, record.blob))
 }
 
+/// Read an object only from its registered workspace and canonical partition.
+pub async fn select_workspace_collab_blob(
+  pool: &PgPool,
+  workspace_id: &Uuid,
+  object_id: &Uuid,
+  collab_type: &CollabType,
+) -> Result<(DateTime<Utc>, Vec<u8>), sqlx::Error> {
+  sqlx::query_as(
+    "SELECT updated_at, blob FROM af_collab
+     WHERE workspace_id = $1 AND oid = $2 AND partition_key = $3 AND deleted_at IS NULL",
+  )
+  .bind(workspace_id)
+  .bind(object_id)
+  .bind(partition_key_from_collab_type(collab_type))
+  .fetch_one(pool)
+  .await
+}
+
 #[inline]
 pub async fn select_collab_meta_from_af_collab<'a, E>(
   conn: E,
@@ -299,6 +332,7 @@ where
 #[inline]
 pub async fn batch_select_collab_blob(
   pg_pool: &PgPool,
+  workspace_id: &Uuid,
   queries: Vec<QueryCollab>,
   results: &mut HashMap<Uuid, QueryCollabResult>,
 ) {
@@ -310,28 +344,26 @@ pub async fn batch_select_collab_blob(
       .push(params.object_id);
   }
 
-  for (_collab_type, mut object_ids) in object_ids_by_collab_type.into_iter() {
-    let par_results: Result<Vec<QueryCollabData>, sqlx::Error> = sqlx::query_as!(
-      QueryCollabData,
-      r#"
-       SELECT oid, blob
-       FROM af_collab
-       WHERE oid = ANY($1) AND deleted_at IS NULL;
-    "#,
-      &object_ids
+  for (collab_type, mut object_ids) in object_ids_by_collab_type {
+    let par_results: Result<Vec<(Uuid, Vec<u8>)>, sqlx::Error> = sqlx::query_as(
+      "SELECT oid, blob FROM af_collab
+       WHERE oid = ANY($1) AND workspace_id = $2 AND partition_key = $3 AND deleted_at IS NULL",
     )
+    .bind(&object_ids)
+    .bind(workspace_id)
+    .bind(partition_key_from_collab_type(&collab_type))
     .fetch_all(pg_pool)
     .await;
 
     match par_results {
       Ok(par_results) => {
-        object_ids.retain(|oid| !par_results.iter().any(|par_result| par_result.oid == *oid));
+        object_ids.retain(|oid| !par_results.iter().any(|(found, _)| found == oid));
 
-        results.extend(par_results.into_iter().map(|par_result| {
+        results.extend(par_results.into_iter().map(|(oid, blob)| {
           (
-            par_result.oid,
+            oid,
             QueryCollabResult::Success {
-              encode_collab_v1: par_result.blob,
+              encode_collab_v1: blob,
             },
           )
         }));
@@ -348,12 +380,6 @@ pub async fn batch_select_collab_blob(
       Err(err) => error!("Batch get collab errors: {}", err),
     }
   }
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct QueryCollabData {
-  oid: Uuid,
-  blob: RawData,
 }
 
 pub async fn create_snapshot(

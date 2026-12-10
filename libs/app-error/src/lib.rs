@@ -123,7 +123,7 @@ pub enum AppError {
 
   #[cfg(feature = "bincode_error")]
   #[error(transparent)]
-  BincodeError(#[from] bincode::Error),
+  BincodeError(#[from] aprender_legacy_codec::Error),
 
   #[error("{0}")]
   NoRequiredData(String),

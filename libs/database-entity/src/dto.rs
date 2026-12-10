@@ -80,11 +80,11 @@ impl CreateCollabParams {
     )
   }
 
-  pub fn to_bytes(&self) -> Result<Vec<u8>, bincode::Error> {
-    bincode::serialize(self)
+  pub fn to_bytes(&self) -> Result<Vec<u8>, aprender_legacy_codec::Error> {
+    aprender_legacy_codec::serialize(self)
   }
-  pub fn from_bytes(bytes: &[u8]) -> Result<Self, bincode::Error> {
-    bincode::deserialize(bytes)
+  pub fn from_bytes(bytes: &[u8]) -> Result<Self, aprender_legacy_codec::Error> {
+    aprender_legacy_codec::deserialize(bytes)
   }
 }
 
@@ -147,16 +147,16 @@ pub struct CreateCollabData {
 }
 
 impl CreateCollabData {
-  pub fn to_bytes(&self) -> Result<Vec<u8>, bincode::Error> {
-    bincode::serialize(self)
+  pub fn to_bytes(&self) -> Result<Vec<u8>, aprender_legacy_codec::Error> {
+    aprender_legacy_codec::serialize(self)
   }
 
-  pub fn from_bytes(bytes: &[u8]) -> Result<Self, bincode::Error> {
-    match bincode::deserialize(bytes) {
+  pub fn from_bytes(bytes: &[u8]) -> Result<Self, aprender_legacy_codec::Error> {
+    match aprender_legacy_codec::deserialize(bytes) {
       Ok(value) => Ok(value),
       Err(_) => {
         // fallback to deserialize into older version
-        let old: CreateCollabDataV0 = bincode::deserialize(bytes)?;
+        let old: CreateCollabDataV0 = aprender_legacy_codec::deserialize(bytes)?;
         Ok(Self {
           object_id: old.object_id,
           encoded_collab_v1: old.encoded_collab_v1.into(),
@@ -239,12 +239,12 @@ pub struct BatchCreateCollabParams {
 }
 
 impl BatchCreateCollabParams {
-  pub fn to_bytes(&self) -> Result<Vec<u8>, bincode::Error> {
-    bincode::serialize(self)
+  pub fn to_bytes(&self) -> Result<Vec<u8>, aprender_legacy_codec::Error> {
+    aprender_legacy_codec::serialize(self)
   }
 
-  pub fn from_bytes(bytes: &[u8]) -> Result<Self, bincode::Error> {
-    bincode::deserialize(bytes)
+  pub fn from_bytes(bytes: &[u8]) -> Result<Self, aprender_legacy_codec::Error> {
+    aprender_legacy_codec::deserialize(bytes)
   }
 }
 
@@ -1504,6 +1504,38 @@ mod test {
   use uuid::Uuid;
 
   #[test]
+  fn read_legacy_encoded_collab_records_with_or_without_version() {
+    use collab_entity::EncodedCollab;
+
+    // A bincode 1.3.3 state vector and document update, followed by the V1 encoder tag.
+    let record = b"\x01\0\0\0\0\0\0\0\x01\x02\0\0\0\0\0\0\0\x02\x03\0";
+    let expected = EncodedCollab::new_v1(vec![1], vec![2, 3]);
+    let unversioned = &record[..record.len() - 1];
+    assert!(EncodedCollab::decode_from_bytes(unversioned).unwrap() == expected);
+    assert!(EncodedCollab::decode_from_bytes(record).unwrap() == expected);
+    assert_eq!(expected.encode_to_bytes().unwrap(), record);
+  }
+
+  #[test]
+  fn read_legacy_create_collab_fixtures_and_preserve_current_bytes() {
+    // Captured from bincode 1.3.3 with the V0 string UUID and the current binary UUID.
+    let v0 = b"\x24\0\0\0\0\0\0\0\
+      01010101-0101-0101-0101-010101010101\
+      \x02\0\0\0\0\0\0\0\x03\x05\x04\0\0\0";
+    let current = b"\x10\0\0\0\0\0\0\0\
+      \x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\
+      \x02\0\0\0\0\0\0\0\x03\x05\x04\0\0\0";
+    let expected = CreateCollabData {
+      object_id: Uuid::from_bytes([1; 16]),
+      encoded_collab_v1: Bytes::from_static(&[3, 5]),
+      collab_type: CollabType::DatabaseRow,
+    };
+    assert_eq!(CreateCollabData::from_bytes(v0).unwrap(), expected);
+    assert_eq!(CreateCollabData::from_bytes(current).unwrap(), expected);
+    assert_eq!(expected.to_bytes().unwrap(), current);
+  }
+
+  #[test]
   fn collab_params_serialization_from_old_format() {
     let v0 = CreateCollabDataV0 {
       object_id: Uuid::new_v4(),
@@ -1564,7 +1596,7 @@ mod test {
         113, 68, 0, 0,
       ],
     };
-    let data = bincode::serialize(&v0).unwrap();
+    let data = aprender_legacy_codec::serialize(&v0).unwrap();
     let collab_params = CreateCollabData::from_bytes(&data).unwrap();
     assert_eq!(collab_params.object_id, v0.object_id);
     assert_eq!(collab_params.collab_type, v0.collab_type);

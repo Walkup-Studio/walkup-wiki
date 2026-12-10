@@ -6,12 +6,16 @@ on:
     paths:
       - '**/Cargo.toml'
       - '**/Cargo.lock'
+      - 'deny.toml'
+      - 'vendor/**'
 jobs:
   security_audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
-      - uses: taiki-e/install-action@cargo-deny
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: taiki-e/install-action@3d36addfaf2da3693f98adde65f3f040f0bcdf73
+        with:
+          tool: cargo-deny
       - name: Scan for vulnerabilities
         run:
-          cargo deny check advisories
+          cargo deny --locked --workspace --all-features check advisories

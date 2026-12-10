@@ -194,7 +194,7 @@ pub async fn stream_collabs_without_embeddings(
   conn: &mut PoolConnection<Postgres>,
   workspace_id: Uuid,
   limit: i64,
-) -> BoxStream<sqlx::Result<CollabId>> {
+) -> BoxStream<'_, sqlx::Result<CollabId>> {
   sqlx::query!(
     r#"
         SELECT c.workspace_id, c.oid, c.partition_key

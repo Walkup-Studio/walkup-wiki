@@ -1,0 +1,258 @@
+diff --git a/src/application/session/token.ts b/src/application/session/token.ts
+index 73c8482..65260ac 100644
+--- a/src/application/session/token.ts
++++ b/src/application/session/token.ts
+@@ -1,2 +1,76 @@
+ import { emit, EventType } from '@/application/session/event';
++import { getConfigValue } from '@/utils/runtime-config';
++
++let attachmentQueue = Promise.resolve();
++let pendingAttachmentSession: { token: string | null; result: Promise<boolean> } | undefined;
++let confirmedAttachmentToken: string | null | undefined;
++
++async function requestAttachmentSession(url: URL, token: string | null) {
++  const response = await fetch(url, {
++    method: token ? 'POST' : 'DELETE',
++    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
++    credentials: 'same-origin',
++    redirect: 'error',
++    keepalive: true,
++    signal: AbortSignal.timeout(5000),
++  });
++
++  if (response.status !== 204) {
++    throw new Error('The attachment session could not be synchronized.');
++  }
++}
++
++// Images, video and ordinary links cannot add the API's bearer header. Keep the
++// browser's separate, HttpOnly attachment session in step with the API session.
++export function syncAttachmentSession(renew = false): Promise<boolean> {
++  const accessToken = getTokenParsed()?.access_token || null;
++  if (pendingAttachmentSession?.token === accessToken) return pendingAttachmentSession.result;
++  if (!renew && !pendingAttachmentSession && accessToken === confirmedAttachmentToken) {
++    return Promise.resolve(true);
++  }
++
++  const result = attachmentQueue
++    .then(async () => {
++      const baseURL = getConfigValue('APPFLOWY_BASE_URL', window.location.origin).replace(/\/+$/, '');
++      const url = new URL(`${baseURL}/api/file_storage/session`, window.location.origin);
++
++      if (url.origin !== window.location.origin) {
++        throw new Error('The attachment session requires a same-origin API.');
++      }
++
++      const request = async () => {
++        if ((getTokenParsed()?.access_token || null) !== accessToken) return false;
++
++        try {
++          await requestAttachmentSession(url, accessToken);
++        } catch (error) {
++          // Even a transport failure can leave an earlier cookie in the browser.
++          if (accessToken && getTokenParsed()?.access_token === accessToken) {
++            await requestAttachmentSession(url, null).catch(() => undefined);
++          }
++          throw error;
++        }
++
++        if ((getTokenParsed()?.access_token || null) !== accessToken) return false;
++        confirmedAttachmentToken = accessToken;
++        return true;
++      };
++
++      // Serialize cookie changes across open tabs where the browser supports it.
++      if (navigator.locks) {
++        return navigator.locks.request('appflowy-attachment-session', request);
++      }
++      return request();
++    })
++    .catch(() => {
++      confirmedAttachmentToken = undefined;
++      return false;
++    });
++
++  pendingAttachmentSession = { token: accessToken, result };
++  attachmentQueue = result.then(() => {
++    if (pendingAttachmentSession?.result === result) pendingAttachmentSession = undefined;
++  });
++  return result;
++}
+
+@@ -4,2 +78,3 @@ export function refreshToken(token: string) {
+   localStorage.setItem('token', token);
++  void syncAttachmentSession();
+   emit(EventType.SESSION_REFRESH, token);
+@@ -9,3 +84,5 @@ export function invalidToken() {
+   localStorage.removeItem('token');
++  const revoked = syncAttachmentSession(true);
+   emit(EventType.SESSION_INVALID);
++  return revoked;
+ }
+diff --git a/src/components/_shared/more-actions/MoreActionsContent.tsx b/src/components/_shared/more-actions/MoreActionsContent.tsx
+index 218e6c5..f5b9551 100644
+--- a/src/components/_shared/more-actions/MoreActionsContent.tsx
++++ b/src/components/_shared/more-actions/MoreActionsContent.tsx
+@@ -24,5 +24,9 @@ function MoreActionsContent({
+
+-  const handleLogin = useCallback(() => {
+-    invalidToken();
+-    navigate('/login?redirectTo=' + encodeURIComponent(window.location.href));
++  const handleLogin = useCallback(async () => {
++    const redirectTo = encodeURIComponent(window.location.href);
++    if (await invalidToken()) {
++      navigate('/login?redirectTo=' + redirectTo);
++    } else {
++      window.toast?.error('Could not finish signing out. Try again.');
++    }
+   }, [navigate]);
+diff --git a/src/components/app/layers/AppAuthLayer.tsx b/src/components/app/layers/AppAuthLayer.tsx
+index dd848c4..8be8a46 100644
+--- a/src/components/app/layers/AppAuthLayer.tsx
++++ b/src/components/app/layers/AppAuthLayer.tsx
+@@ -1,7 +1,10 @@
+-import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
++import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
++import { useTranslation } from 'react-i18next';
+ import { useNavigate, useParams } from 'react-router-dom';
+
+-import { invalidToken } from '@/application/session/token';
++import { EventType, on } from '@/application/session';
++import { getTokenParsed, invalidToken, syncAttachmentSession } from '@/application/session/token';
+ import { UserWorkspaceInfo } from '@/application/types';
+ import { AFConfigContext, useService } from '@/components/main/app.hooks';
++import { Button } from '@/components/ui/button';
+ import { AuthInternalContext, AuthInternalContextType } from '../contexts/AuthInternalContext';
+@@ -22,2 +25,5 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+   const [userWorkspaceInfo, setUserWorkspaceInfo] = useState<UserWorkspaceInfo | undefined>(undefined);
++  const { t } = useTranslation();
++  const [attachmentState, setAttachmentState] = useState<'pending' | 'ready' | 'failed'>('pending');
++  const attachmentAttempt = useRef(0);
+
+@@ -30,5 +36,13 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+   // Handle user logout
+-  const logout = useCallback(() => {
+-    invalidToken();
+-    navigate(`/login?redirectTo=${encodeURIComponent(window.location.href)}`);
++  const logout = useCallback(async () => {
++    const attempt = ++attachmentAttempt.current;
++    const redirectTo = encodeURIComponent(window.location.href);
++    setAttachmentState('pending');
++    const revoked = await invalidToken();
++    if (attempt !== attachmentAttempt.current) return;
++    if (revoked) {
++      navigate(`/login?redirectTo=${redirectTo}`);
++    } else {
++      setAttachmentState('failed');
++    }
+   }, [navigate]);
+@@ -65,13 +79,52 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+
+-  // If the user is not authenticated, log out the user
++  // Let the normal workspace request refresh an expired API token if needed,
++  // then restore the read-only cookie before its media can mount.
++  const openAttachmentSession = useCallback(async (restore: boolean) => {
++    const attempt = ++attachmentAttempt.current;
++    const token = getTokenParsed();
++    if (restore) setAttachmentState('pending');
++    if (restore || (token && token.expires_at * 1000 <= Date.now())) {
++      await loadUserWorkspaceInfo();
++    }
++    if (attempt !== attachmentAttempt.current) return;
++
++    if (!getTokenParsed()?.access_token) {
++      setAttachmentState('failed');
++      return;
++    }
++
++    const ready = await syncAttachmentSession(!restore);
++    if (attempt === attachmentAttempt.current) setAttachmentState(ready ? 'ready' : 'failed');
++  }, [loadUserWorkspaceInfo]);
++
+   useEffect(() => {
+     if (!isAuthenticated) {
+-      logout();
++      void logout();
++      return () => { attachmentAttempt.current += 1; };
+     }
+-  }, [isAuthenticated, logout]);
+
+-  // Load user workspace info on mount
+-  useEffect(() => {
+-    void loadUserWorkspaceInfo();
+-  }, [loadUserWorkspaceInfo]);
++    void openAttachmentSession(true);
++    const renew = () => {
++      if (document.visibilityState === 'visible') void openAttachmentSession(false);
++    };
++    const updateFromOtherTab = (event: StorageEvent) => {
++      if ((event.key === 'token' || event.key === null) && getTokenParsed()) {
++        setUserWorkspaceInfo(undefined);
++        void openAttachmentSession(true);
++      }
++    };
++    const stopTokenListener = on(EventType.SESSION_REFRESH, () => void openAttachmentSession(false));
++    const timer = window.setInterval(renew, 120_000);
++    window.addEventListener('focus', renew);
++    document.addEventListener('visibilitychange', renew);
++    window.addEventListener('storage', updateFromOtherTab);
++    return () => {
++      attachmentAttempt.current += 1;
++      stopTokenListener();
++      window.clearInterval(timer);
++      window.removeEventListener('focus', renew);
++      document.removeEventListener('visibilitychange', renew);
++      window.removeEventListener('storage', updateFromOtherTab);
++    };
++  }, [isAuthenticated, logout, openAttachmentSession]);
+
+@@ -86,2 +139,14 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+
++  if (attachmentState === 'failed') {
++    return (
++      <div className="flex h-screen flex-col items-center justify-center gap-4" role="alert">
++        <p>{isAuthenticated ? 'Could not open the secure attachment session.' : 'Could not finish signing out.'}</p>
++        <Button onClick={() => void (isAuthenticated ? openAttachmentSession(true) : logout())}>
++          {t('landingPage.error.retry')}
++        </Button>
++      </div>
++    );
++  }
++  if (!isAuthenticated || attachmentState !== 'ready') return null;
++
+   return (
+@@ -91,2 +156,2 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+   );
+-};
+\ No newline at end of file
++};
+diff --git a/src/components/app/workspaces/Workspaces.tsx b/src/components/app/workspaces/Workspaces.tsx
+index ec14853..a4d3b11 100644
+--- a/src/components/app/workspaces/Workspaces.tsx
++++ b/src/components/app/workspaces/Workspaces.tsx
+@@ -55,5 +55,5 @@ export function Workspaces() {
+   const [changeLoading, setChangeLoading] = useState<string | null>(null);
+-  const handleSignOut = useCallback(() => {
+-    invalidToken();
+-    navigate('/login?redirectTo=' + encodeURIComponent(window.location.href));
++  const handleSignOut = useCallback(async () => {
++    const redirectTo = encodeURIComponent(window.location.href);
++    if (await invalidToken()) navigate('/login?redirectTo=' + redirectTo);
+   }, [navigate]);
+diff --git a/src/components/main/AppConfig.tsx b/src/components/main/AppConfig.tsx
+index 247162a..d7ee108 100644
+--- a/src/components/main/AppConfig.tsx
++++ b/src/components/main/AppConfig.tsx
+@@ -8,3 +8,3 @@ import { AFServiceConfig } from '@/application/services/services.type';
+ import { EventType, on } from '@/application/session';
+-import { getTokenParsed, isTokenValid } from '@/application/session/token';
++import { getTokenParsed, isTokenValid, syncAttachmentSession } from '@/application/session/token';
+ import { InfoSnackbarProps } from '@/components/_shared/notify';
+@@ -64,3 +64,6 @@ function AppConfig({ children }: { children: React.ReactNode }) {
+     const handleStorageChange = (event: StorageEvent) => {
+-      if (event.key === 'token') setIsAuthenticated(isTokenValid());
++      if (event.key === 'token' || event.key === null) {
++        void syncAttachmentSession();
++        setIsAuthenticated(isTokenValid());
++      }
+     };

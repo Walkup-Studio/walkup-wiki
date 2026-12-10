@@ -1,0 +1,36 @@
+# Apply after compose.yml. Only the gateway binds a host port, on loopback.
+name: walkup-wiki
+services:
+  gateway:
+    environment:
+      WIKI_ORIGIN: https://wiki.walkup.studio
+    volumes:
+      - ./auth-kit.inc:/etc/nginx/wiki-auth.inc:ro
+  gotrue:
+    environment:
+      API_EXTERNAL_URL: https://wiki.walkup.studio/gotrue
+      GOTRUE_SITE_URL: https://wiki.walkup.studio
+      GOTRUE_URI_ALLOW_LIST: https://wiki.walkup.studio/auth/callback
+      GOTRUE_EXTERNAL_GOOGLE_ENABLED: "true"
+      GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID: ${WIKI_GOOGLE_CLIENT_ID:?Set the internal Google Web client ID}
+      GOTRUE_EXTERNAL_GOOGLE_SECRET: ${WIKI_GOOGLE_CLIENT_SECRET:?Set the internal Google Web client secret}
+      GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI: https://wiki.walkup.studio/gotrue/callback
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "false"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_WIKI_OWNER_ENABLED: "true"
+      GOTRUE_WIKI_OWNER_EMAIL: ${WIKI_ALLOWED_GOOGLE_EMAIL:?Set the single verified Google email}
+      GOTRUE_WIKI_OWNER_SUBJECT: ${WIKI_ALLOWED_GOOGLE_SUBJECT:?Set the single Google OIDC subject}
+      # First sign-in must match both Google identity values before a user is created.
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_ADMIN_EMAIL: ""
+      GOTRUE_ADMIN_PASSWORD: ""
+  appflowy_cloud:
+    environment:
+      APPFLOWY_WEB_URL: https://wiki.walkup.studio
+      APPFLOWY_ENABLE_PUBLIC_FEATURES: "false"
+      APPFLOWY_S3_PRESIGNED_URL_ENDPOINT: https://wiki.walkup.studio/minio-api
+  appflowy_web:
+    environment:
+      APPFLOWY_BASE_URL: https://wiki.walkup.studio
+      APPFLOWY_GOTRUE_BASE_URL: https://wiki.walkup.studio/gotrue
+      APPFLOWY_WS_BASE_URL: wss://wiki.walkup.studio/ws/v2

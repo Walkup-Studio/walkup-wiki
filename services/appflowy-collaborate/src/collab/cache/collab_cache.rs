@@ -1,8 +1,10 @@
 use super::disk_cache::CollabDiskCache;
 use super::mem_cache::{cache_exp_secs_from_collab_type, CollabMemCache, MillisSeconds};
+use super::ObjectParents;
 use crate::collab::cache::DECODE_SPAWN_THRESHOLD;
 use crate::config::get_env_var;
 use crate::CollabMetrics;
+use access_control::act::Action;
 use anyhow::anyhow;
 use app_error::AppError;
 use appflowy_proto::{Rid, TimestampedEncodedCollab, UpdateFlags};
@@ -13,16 +15,16 @@ use collab::core::origin::CollabOrigin;
 use collab::entity::{EncodedCollab, EncoderVersion};
 use collab::preclude::Collab;
 use collab_entity::CollabType;
+use collab_folder::Folder;
 use collab_stream::model::UpdateStreamMessage;
 use dashmap::DashMap;
+use database::collab::partition_key_from_collab_type;
 use database::file::s3_client_impl::AwsS3BucketClientImpl;
 use database_entity::dto::{
-  CollabParams, CollabUpdateData, PendingCollabWrite, QueryCollab, QueryCollabResult,
+  AFRole, CollabParams, CollabUpdateData, PendingCollabWrite, QueryCollab, QueryCollabResult,
 };
 use futures_util::{stream, StreamExt};
 use infra::thread_pool::ThreadPoolNoAbort;
-use itertools::{Either, Itertools};
-use rayon::prelude::*;
 use sqlx::{PgPool, Transaction};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -110,7 +112,9 @@ impl CollabCache {
   pub fn is_dirty_since(&self, object_id: &Uuid, millis_seconds: MillisSeconds) -> bool {
     let millis_secs = millis_seconds.into_inner();
     if let Some(value) = self.dirty_collabs.get(object_id) {
-      let is_dirty = *value > millis_secs;
+      // Cached snapshots preserve milliseconds but can lose the Redis RID
+      // sequence. Replay even when the update shares the snapshot timestamp.
+      let is_dirty = *value >= millis_secs;
       trace!(
         "collab {} is dirty:{}, dirty ts:{}, get ts:{}, ",
         object_id,
@@ -120,10 +124,7 @@ impl CollabCache {
       );
       is_dirty
     } else {
-      // Mark the collab as dirty if it is not found in the cache. Any upcoming read with millis_secs
-      // less than the current timestamp will be considered dirty. When snapshot schedule write a new snapshot.
-      // The snapshot rid will bigger then stored time. then it will return false.
-      self.mark_as_dirty(*object_id, millis_secs.into());
+      // A cold cache has not checked Redis for pending updates yet.
       true
     }
   }
@@ -222,6 +223,9 @@ impl CollabCache {
     workspace_id: &Uuid,
     query: QueryCollab,
   ) -> Result<(Rid, EncodedCollab), AppError> {
+    self
+      .require_object(workspace_id, &query.object_id, Some(query.collab_type))
+      .await?;
     // Attempt to retrieve encoded collab from memory cache, falling back to disk cache if necessary.
     if let Some((rid, encoded_collab)) = self.mem_cache.get_encode_collab(&query.object_id).await {
       debug!(
@@ -259,6 +263,19 @@ impl CollabCache {
     from: Option<StateVector>,
     encoding: EncoderVersion,
   ) -> Result<TimestampedEncodedCollab, AppError> {
+    self
+      .load_full_collab(workspace_id, query, from, encoding, true)
+      .await
+  }
+
+  async fn load_full_collab(
+    &self,
+    workspace_id: &Uuid,
+    query: QueryCollab,
+    from: Option<StateVector>,
+    encoding: EncoderVersion,
+    allow_stream_only: bool,
+  ) -> Result<TimestampedEncodedCollab, AppError> {
     let object_id = query.object_id;
     let collab_type = query.collab_type;
     let (rid, mut encoded_collab) = match self.get_snapshot_collab(workspace_id, query).await {
@@ -269,7 +286,7 @@ impl CollabCache {
         );
         (rid, Some(encoded_collab))
       },
-      Err(AppError::RecordNotFound(_)) => {
+      Err(AppError::RecordNotFound(_)) if allow_stream_only => {
         debug!(
           "Snapshot Collab:{} not found in cache, returning default state",
           object_id
@@ -308,6 +325,19 @@ impl CollabCache {
     let updates = self
       .get_workspace_updates(workspace_id, Some(&object_id), Some(rid), None)
       .await?;
+
+    if let Some(update) = updates.last() {
+      self.mark_as_dirty(
+        object_id,
+        MillisSeconds::from(update.last_message_id.timestamp),
+      );
+    } else {
+      // Remember the completed check without overwriting a concurrent update.
+      self
+        .dirty_collabs
+        .entry(object_id)
+        .or_insert(rid.timestamp.saturating_sub(1));
+    }
 
     let size = encoded_collab
       .as_ref()
@@ -396,6 +426,17 @@ impl CollabCache {
     workspace_id: &Uuid,
     queries: Vec<T>,
   ) -> HashMap<Uuid, QueryCollabResult> {
+    self
+      .batch_get_collab_data(workspace_id, queries, None)
+      .await
+  }
+
+  async fn batch_get_collab_data<T: Into<QueryCollab>>(
+    &self,
+    workspace_id: &Uuid,
+    queries: Vec<T>,
+    current: Option<(Option<StateVector>, EncoderVersion)>,
+  ) -> HashMap<Uuid, QueryCollabResult> {
     let queries = queries.into_iter().map(Into::into).collect::<Vec<_>>();
     let mut results = HashMap::new();
 
@@ -416,7 +457,9 @@ impl CollabCache {
         .parse::<usize>()
         .unwrap_or(50);
       for chunk in db_row_queries.chunks(size) {
-        let batch_results = self.process_query_batch(workspace_id, chunk.to_vec()).await;
+        let batch_results = self
+          .process_query_batch(workspace_id, chunk.to_vec(), current.as_ref())
+          .await;
         results.extend(batch_results);
       }
     }
@@ -427,7 +470,9 @@ impl CollabCache {
         .parse::<usize>()
         .unwrap_or(10);
       for chunk in other_queries.chunks(size) {
-        let batch_results = self.process_query_batch(workspace_id, chunk.to_vec()).await;
+        let batch_results = self
+          .process_query_batch(workspace_id, chunk.to_vec(), current.as_ref())
+          .await;
         results.extend(batch_results);
       }
     }
@@ -439,71 +484,101 @@ impl CollabCache {
     &self,
     workspace_id: &Uuid,
     queries: Vec<QueryCollab>,
+    current: Option<&(Option<StateVector>, EncoderVersion)>,
   ) -> HashMap<Uuid, QueryCollabResult> {
     let mut results = HashMap::new();
     let object_ids: Vec<Uuid> = queries.iter().map(|q| q.object_id).collect();
-    let (disk_queries, values_from_mem_cache) =
-      match self.mem_cache.batch_get_data(&object_ids).await {
-        Ok(mem_cache_results) => {
-          let mem_cache_map: HashMap<Uuid, QueryCollabResult> = mem_cache_results
-            .into_iter()
-            .map(|(object_id, data)| {
-              (
-                object_id,
-                QueryCollabResult::Success {
-                  encode_collab_v1: data,
-                },
-              )
-            })
-            .collect();
-
-          let found_in_cache: std::collections::HashSet<Uuid> =
-            mem_cache_map.keys().copied().collect();
-          let disk_queries: Vec<QueryCollab> = queries
-            .into_iter()
-            .filter(|q| !found_in_cache.contains(&q.object_id))
-            .collect();
-
-          (disk_queries, mem_cache_map)
-        },
-        Err(err) => {
-          error!(
-            "Batch get from memory cache failed: {}, falling back to individual calls",
-            err
-          );
-          let (disk_queries, values_from_mem_cache): (Vec<_>, HashMap<_, _>) =
-            stream::iter(queries)
-              .then(|params| async move {
-                match self
-                  .mem_cache
-                  .get_data_with_timestamp(&params.object_id)
-                  .await
-                {
-                  Ok(Some((_ts, data))) => Either::Right((
-                    params.object_id,
-                    QueryCollabResult::Success {
-                      encode_collab_v1: data,
-                    },
-                  )),
-                  _ => Either::Left(params),
-                }
-              })
-              .collect::<Vec<_>>()
-              .await
-              .into_iter()
-              .partition_map(|either| either);
-          (disk_queries, values_from_mem_cache)
-        },
-      };
-
-    results.extend(values_from_mem_cache);
-
-    // 2. Retrieves remaining values from the disk cache for queries not satisfied by the memory cache.
-    let values_from_disk_cache = self
+    let partitions = self
       .disk_cache
-      .batch_get_collab(workspace_id, disk_queries)
+      .query_partitions(workspace_id, &object_ids)
       .await;
-    results.extend(values_from_disk_cache);
+    let queries: Vec<_> = queries
+      .into_iter()
+      .filter(|query| {
+        let allowed = partitions
+          .as_ref()
+          .ok()
+          .and_then(|partitions| partitions.get(&query.object_id))
+          .is_some_and(|partition| {
+            *partition == partition_key_from_collab_type(&query.collab_type)
+          });
+        if !allowed {
+          results.insert(
+            query.object_id,
+            QueryCollabResult::Failed {
+              error: "Collab access denied".to_string(),
+            },
+          );
+        }
+        allowed
+      })
+      .collect();
+    if queries.is_empty() {
+      return results;
+    }
+    let object_ids: Vec<Uuid> = queries.iter().map(|q| q.object_id).collect();
+    let cache_results = match self
+      .mem_cache
+      .batch_get_data_with_timestamp(&object_ids)
+      .await
+    {
+      Ok(entries) => entries,
+      Err(err) => {
+        error!(
+          "Batch get from memory cache failed: {}, falling back to individual calls",
+          err
+        );
+        stream::iter(&queries)
+          .then(|query| async move {
+            self
+              .mem_cache
+              .get_data_with_timestamp(&query.object_id)
+              .await
+              .ok()
+              .flatten()
+              .map(|(timestamp, data)| (query.object_id, timestamp, data))
+          })
+          .filter_map(futures_util::future::ready)
+          .collect()
+          .await
+      },
+    };
+    let use_snapshot = |object_id: &Uuid, snapshot_ms: u64| match current {
+      None => true,
+      Some((None, EncoderVersion::V1)) => self
+        .dirty_collabs
+        .get(object_id)
+        .is_some_and(|update_ms| *update_ms < snapshot_ms),
+      Some(_) => false,
+    };
+    for (object_id, snapshot_ms, data) in cache_results {
+      if use_snapshot(&object_id, snapshot_ms) {
+        results.insert(
+          object_id,
+          QueryCollabResult::Success {
+            encode_collab_v1: data,
+          },
+        );
+      }
+    }
+    let remaining_queries = queries
+      .into_iter()
+      .filter(|query| !results.contains_key(&query.object_id))
+      .collect::<Vec<_>>();
+    if let Some((from, encoding)) = current {
+      results.extend(
+        self
+          .read_current_collabs(workspace_id, remaining_queries, from, encoding)
+          .await,
+      );
+    } else {
+      results.extend(
+        self
+          .disk_cache
+          .batch_get_collab(workspace_id, remaining_queries)
+          .await,
+      );
+    }
     results
   }
 
@@ -518,72 +593,50 @@ impl CollabCache {
     from: Option<StateVector>,
     encoding: EncoderVersion,
   ) -> HashMap<Uuid, QueryCollabResult> {
-    let queries = queries.into_iter().map(Into::into).collect::<Vec<_>>();
-    let mut results = HashMap::new();
+    self
+      .batch_get_collab_data(workspace_id, queries, Some((from, encoding)))
+      .await
+  }
 
-    // For batch efficiency, separate dirty and clean collabs
-    let mut clean_queries = Vec::new();
-    let mut dirty_queries = Vec::new();
-
-    for query in queries {
-      if self.is_dirty_since(&query.object_id, MillisSeconds::now()) {
-        dirty_queries.push(query);
-      } else {
-        clean_queries.push(query);
-      }
-    }
-
-    debug!(
-      "Batch processing collabs: {} clean, {} dirty",
-      clean_queries.len(),
-      dirty_queries.len()
-    );
-
-    if !clean_queries.is_empty() {
-      let clean_results = self
-        .batch_get_snapshot_collab(workspace_id, clean_queries)
-        .await;
-      results.extend(clean_results);
-    }
-
-    let mut encoded_collab_by_object_id: HashMap<Uuid, EncodedCollab> =
-      HashMap::with_capacity(dirty_queries.len());
-    for query in dirty_queries {
-      let object_id = query.object_id;
-      match self
-        .get_full_collab(workspace_id, query, from.clone(), encoding.clone())
-        .await
-      {
-        Ok(value) => {
-          encoded_collab_by_object_id.insert(object_id, value.encoded_collab);
-        },
-        Err(err) => {
-          results.insert(
-            object_id,
-            QueryCollabResult::Failed {
+  async fn read_current_collabs(
+    &self,
+    workspace_id: &Uuid,
+    queries: Vec<QueryCollab>,
+    from: &Option<StateVector>,
+    encoding: &EncoderVersion,
+  ) -> HashMap<Uuid, QueryCollabResult> {
+    // A completed snapshot may be older than an already acknowledged stream update.
+    // Use the actual snapshot RID for replay, as for a single read.
+    const MAX_CONCURRENT_READS: usize = 10;
+    stream::iter(queries)
+      .map(|query| {
+        let from = from.clone();
+        let encoding = encoding.clone();
+        async move {
+          let object_id = query.object_id;
+          // Require a current scoped snapshot before considering updates. An
+          // old stream entry alone must not make a deleted object readable.
+          let result = self
+            .load_full_collab(workspace_id, query, from, encoding, false)
+            .await
+            .and_then(|value| {
+              value
+                .encoded_collab
+                .encode_to_bytes()
+                .map_err(|err| AppError::Internal(err.into()))
+            });
+          let result = match result {
+            Ok(encode_collab_v1) => QueryCollabResult::Success { encode_collab_v1 },
+            Err(err) => QueryCollabResult::Failed {
               error: err.to_string(),
             },
-          );
-        },
-      }
-    }
-
-    if let Ok(entries) = self.thread_pool.install(|| {
-      encoded_collab_by_object_id
-        .into_par_iter()
-        .map(|(object_id, encoded_collab)| {
-          (
-            object_id,
-            QueryCollabResult::Success {
-              encode_collab_v1: encoded_collab.encode_to_bytes().unwrap(),
-            },
-          )
-        })
-        .collect::<HashMap<_, _>>()
-    }) {
-      results.extend(entries);
-    }
-    results
+          };
+          (object_id, result)
+        }
+      })
+      .buffered(MAX_CONCURRENT_READS)
+      .collect()
+      .await
   }
 
   /// Insert the encoded collab data into the cache.
@@ -596,11 +649,25 @@ impl CollabCache {
     params: CollabParams,
     transaction: &mut Transaction<'_, sqlx::Postgres>,
   ) -> Result<(), AppError> {
+    self
+      .write_encode_collab_data(workspace_id, uid, params, transaction, true)
+      .await
+  }
+
+  #[instrument(level = "trace", skip_all)]
+  pub(crate) async fn write_encode_collab_data(
+    &self,
+    workspace_id: &Uuid,
+    uid: &i64,
+    params: CollabParams,
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    allow_update: bool,
+  ) -> Result<(), AppError> {
     let collab_type = params.collab_type;
     let object_id = params.object_id;
     let encode_collab_data = params.encoded_collab_v1.clone();
     let s3 = self.disk_cache.s3_client();
-    CollabDiskCache::upsert_collab_with_transaction(
+    CollabDiskCache::write_collab_with_transaction(
       workspace_id,
       uid,
       params,
@@ -608,6 +675,7 @@ impl CollabCache {
       s3,
       self.s3_collab_threshold,
       &self.metrics,
+      allow_update,
     )
     .await?;
 
@@ -676,23 +744,98 @@ impl CollabCache {
   }
 
   pub async fn delete_collab(&self, workspace_id: &Uuid, object_id: &Uuid) -> Result<(), AppError> {
-    self.mem_cache.remove_encode_collab(object_id).await?;
     self
       .disk_cache
       .delete_collab(workspace_id, object_id)
       .await?;
+    self.mem_cache.remove_encode_collab(object_id).await?;
     Ok(())
   }
 
-  pub async fn is_exist(&self, workspace_id: &Uuid, oid: &Uuid) -> Result<bool, AppError> {
-    if let Ok(value) = self.mem_cache.is_exist(oid).await {
-      if value {
-        return Ok(value);
-      }
+  pub(super) fn pg_pool(&self) -> &PgPool {
+    self.disk_cache.pg_pool()
+  }
+
+  pub async fn enforce_client_access(
+    &self,
+    workspace_id: &Uuid,
+    uid: i64,
+    object_id: &Uuid,
+    collab_type: Option<CollabType>,
+    action: Action,
+    allow_new: bool,
+  ) -> Result<(), AppError> {
+    let role = self.disk_cache.workspace_role(workspace_id, uid).await?;
+    if (!matches!(action, Action::Read) && !matches!(role, AFRole::Owner | AFRole::Member))
+      || collab_type.is_some_and(|kind| {
+        !matches!(
+          kind,
+          CollabType::Document | CollabType::Database | CollabType::DatabaseRow
+        )
+      })
+    {
+      return Err(AppError::NotEnoughPermissions);
     }
 
-    let is_exist = self.disk_cache.is_exist(workspace_id, oid).await?;
-    Ok(is_exist)
+    let encoded = self
+      .get_full_collab(
+        workspace_id,
+        QueryCollab::new(*workspace_id, CollabType::Folder),
+        None,
+        EncoderVersion::V1,
+      )
+      .await?
+      .encoded_collab;
+    let folder = Folder::from_collab_doc_state(
+      CollabOrigin::Server,
+      encoded.into(),
+      &workspace_id.to_string(),
+      default_client_id(),
+    )
+    .map_err(|err| AppError::Internal(anyhow!("Unable to read workspace folder: {err}")))?;
+    if ObjectParents::new(self, &folder, *workspace_id, uid, &role)
+      .allows_collab(*object_id, collab_type, allow_new)
+      .await?
+    {
+      Ok(())
+    } else {
+      Err(AppError::NotEnoughPermissions)
+    }
+  }
+
+  pub async fn enforce_current_membership(
+    &self,
+    workspace_id: &Uuid,
+    uid: i64,
+    action: Action,
+  ) -> Result<(), AppError> {
+    let role = self.disk_cache.workspace_role(workspace_id, uid).await?;
+    if matches!(action, Action::Read) || matches!(role, AFRole::Owner | AFRole::Member) {
+      Ok(())
+    } else {
+      Err(AppError::NotEnoughPermissions)
+    }
+  }
+
+  pub async fn require_object(
+    &self,
+    workspace_id: &Uuid,
+    object_id: &Uuid,
+    collab_type: Option<CollabType>,
+  ) -> Result<(), AppError> {
+    if self
+      .disk_cache
+      .object_exists(workspace_id, object_id, collab_type)
+      .await?
+    {
+      Ok(())
+    } else {
+      Err(AppError::RecordNotFound("Collab was not found".to_string()))
+    }
+  }
+
+  pub async fn is_exist(&self, workspace_id: &Uuid, oid: &Uuid) -> Result<bool, AppError> {
+    self.disk_cache.object_exists(workspace_id, oid, None).await
   }
 
   #[instrument(level = "debug", skip_all)]
@@ -711,8 +854,11 @@ impl CollabCache {
       })
       .collect();
 
-    self.disk_cache.batch_insert_collab(records).await?;
-    for (oid, data, expire) in mem_cache_params {
+    let persisted = self.disk_cache.batch_insert_collab(records).await?;
+    for (index, (oid, data, expire)) in mem_cache_params.into_iter().enumerate() {
+      if !persisted.contains(&index) {
+        continue;
+      }
       if let Err(err) = self
         .mem_cache
         .insert_encode_collab_data(&oid, &data, MillisSeconds::now(), Some(expire))

@@ -24,9 +24,7 @@ use actix_web::{dev::Server, web, web::Data, App, HttpResponse, HttpServer, Resp
 use anyhow::{Context, Error};
 use aws_sdk_s3::config::{Credentials, Region, SharedCredentialsProvider};
 use aws_sdk_s3::operation::create_bucket::CreateBucketError;
-use aws_sdk_s3::types::{
-  BucketInfo, BucketLocationConstraint, BucketType, CreateBucketConfiguration,
-};
+use aws_sdk_s3::types::{BucketLocationConstraint, CreateBucketConfiguration};
 use mailer::config::MailerSetting;
 use secrecy::ExposeSecret;
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -135,6 +133,10 @@ pub async fn run_actix_server(
   .unwrap();
 
   let realtime_server_actor = Supervisor::start(|_| RealtimeServerActor(realtime_server));
+  let public_features_enabled = get_env_var("APPFLOWY_ENABLE_PUBLIC_FEATURES", "false") == "true";
+  let indexed_search_enabled = get_env_var("APPFLOWY_INDEXER_ENABLED", "true")
+    .parse::<bool>()
+    .unwrap_or(true);
   let mut server = HttpServer::new(move || {
     let app = App::new()
       .wrap(NormalizePath::trim())
@@ -153,18 +155,22 @@ pub async fn run_actix_server(
     app
       .service(server_info_scope())
       .service(user_scope())
-      .service(workspace_scope())
-      .service(invite_code_scope())
+      .service(workspace_scope(public_features_enabled))
+      .service(
+        invite_code_scope().guard(actix_web::guard::fn_guard(move |_| public_features_enabled)),
+      )
       .service(collab_scope())
       .service(ws_scope())
       .service(file_storage_scope())
       .service(chat_scope())
       .service(ai_completion_scope())
       .service(metrics_scope())
-      .service(search_scope())
-      .service(template_scope())
+      .service(search_scope().guard(actix_web::guard::fn_guard(move |_| indexed_search_enabled)))
+      .service(template_scope().guard(actix_web::guard::fn_guard(move |_| public_features_enabled)))
       .service(data_import_scope())
-      .service(access_request_scope())
+      .service(
+        access_request_scope().guard(actix_web::guard::fn_guard(move |_| public_features_enabled)),
+      )
       .service(sharing_scope())
       .route("/health", web::get().to(health_check))
       .app_data(Data::new(state.metrics.registry.clone()))
@@ -359,7 +365,6 @@ pub async fn init_state(config: &Config) -> Result<AppState, Error> {
   );
   let manager = CollabManager::new(
     thread_pool.clone(),
-    collab_access_control.clone(),
     collab_cache.clone(),
     redis_conn_manager.clone(),
     redis_stream_router.clone(),
@@ -475,23 +480,18 @@ async fn create_bucket_if_not_exists(
   client: &aws_sdk_s3::Client,
   s3_setting: &S3Setting,
 ) -> Result<(), Error> {
-  let bucket_cfg = if s3_setting.use_minio {
-    CreateBucketConfiguration::builder()
-      .bucket(BucketInfo::builder().r#type(BucketType::Directory).build())
-      .build()
+  let request = client.create_bucket().bucket(&s3_setting.bucket);
+  let request = if s3_setting.use_minio {
+    request
   } else {
-    CreateBucketConfiguration::builder()
-      .location_constraint(BucketLocationConstraint::from(s3_setting.region.as_str()))
-      .build()
+    request.create_bucket_configuration(
+      CreateBucketConfiguration::builder()
+        .location_constraint(BucketLocationConstraint::from(s3_setting.region.as_str()))
+        .build(),
+    )
   };
 
-  match client
-    .create_bucket()
-    .bucket(&s3_setting.bucket)
-    .create_bucket_configuration(bucket_cfg)
-    .send()
-    .await
-  {
+  match request.send().await {
     Ok(_) => {
       info!(
         "bucket created successfully: {}, region: {}",

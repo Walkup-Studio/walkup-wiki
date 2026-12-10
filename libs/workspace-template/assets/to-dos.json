@@ -111,7 +111,7 @@
           "data": ""
         },
         "4": {
-          "content": "{\"options\":[{\"id\":\"4PDn\",\"name\":\"get things done\",\"color\":\"Purple\"},{\"id\":\"Bpyg\",\"name\":\"self-host\",\"color\":\"Blue\"},{\"id\":\"GOQj\",\"name\":\"open source\",\"color\":\"Aqua\"},{\"id\":\"BD-T\",\"name\":\"looks great\",\"color\":\"Green\"},{\"id\":\"6UxM\",\"name\":\"fast\",\"color\":\"Lime\"},{\"id\":\"g2Uq\",\"name\":\"Claude 3\",\"color\":\"Yellow\"},{\"id\":\"Tt-J\",\"name\":\"GPT-4o\",\"color\":\"Orange\"},{\"id\":\"5QDY\",\"name\":\"Q&A\",\"color\":\"LightPink\"},{\"id\":\"XYUx\",\"name\":\"news\",\"color\":\"Pink\"},{\"id\":\"hoZx\",\"name\":\"social\",\"color\":\"Purple\"}],\"disable_color\":false}"
+          "content": "{\"options\":[{\"id\":\"4PDn\",\"name\":\"Projects\",\"color\":\"Purple\"},{\"id\":\"Bpyg\",\"name\":\"Review\",\"color\":\"Blue\"},{\"id\":\"GOQj\",\"name\":\"Notes\",\"color\":\"Aqua\"},{\"id\":\"BD-T\",\"name\":\"Reference\",\"color\":\"Green\"},{\"id\":\"6UxM\",\"name\":\"Organization\",\"color\":\"Lime\"},{\"id\":\"g2Uq\",\"name\":\"Writing\",\"color\":\"Yellow\"},{\"id\":\"Tt-J\",\"name\":\"Preparation\",\"color\":\"Orange\"},{\"id\":\"5QDY\",\"name\":\"Meetings\",\"color\":\"LightPink\"},{\"id\":\"XYUx\",\"name\":\"Updates\",\"color\":\"Pink\"},{\"id\":\"hoZx\",\"name\":\"Communication\",\"color\":\"Purple\"}],\"disable_color\":false}"
         }
       },
       "is_primary": false
@@ -161,7 +161,7 @@
           "last_modified": 1723792576,
           "field_type": 0,
           "created_at": 1723792501,
-          "data": "Follow us on Twitter @appflowy"
+          "data": "Draft a project update"
         }
       },
       "height": 60,
@@ -179,21 +179,15 @@
           "field_type": 4,
           "created_at": 1723792994
         },
-        "1li9Eo": {
-          "data": "Essayez le Chatbot Intelligence Artificielle 💬,À faire,Q&A,GPT-4o,Claude 3,Créer un chatbot ,Demander une question sur vos pages",
-          "created_at": 1723793216,
-          "field_type": 12,
-          "last_modified": 1723793216
-        },
         "KinVda": {
-          "data": "{\"options\":[{\"id\":\"HJlI\",\"name\":\"Create an AI chat \",\"color\":\"Purple\"},{\"id\":\"4Ik2\",\"name\":\"Ask a question about your pages\",\"color\":\"Purple\"}],\"selected_option_ids\":[\"HJlI\"]}",
+          "data": "{\"options\":[{\"id\":\"HJlI\",\"name\":\"Gather discussion topics\",\"color\":\"Purple\"},{\"id\":\"4Ik2\",\"name\":\"Write the agenda\",\"color\":\"Purple\"}],\"selected_option_ids\":[\"HJlI\"]}",
           "created_at": 1723793102,
           "field_type": 7,
           "last_modified": 1723793133
         },
         "phVRgL": {
           "created_at": 1723792584,
-          "data": "Try out AI Chat 💬",
+          "data": "Prepare a meeting agenda",
           "field_type": 0,
           "last_modified": 1723792781
         },
@@ -218,7 +212,7 @@
           "last_modified": 1723792623,
           "created_at": 1723792611,
           "field_type": 0,
-          "data": "Install AppFlowy Mobile"
+          "data": "Organize shared reference pages"
         },
         "SqwRg1": { "field_type": 3, "data": "CEZD" }
       },
@@ -233,7 +227,7 @@
       "cells": {
         "phVRgL": {
           "last_modified": 1723792862,
-          "data": "Love AppFlowy and open source",
+          "data": "Review team notes",
           "field_type": 0,
           "created_at": 1723792815
         },
@@ -262,7 +256,7 @@
         },
         "phVRgL": {
           "field_type": 0,
-          "data": "Create an AppFlowy Cloud account"
+          "data": "Create a project page"
         },
         "SqwRg1": {
           "created_at": 1723792881,

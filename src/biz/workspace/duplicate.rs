@@ -1,4 +1,6 @@
-use super::page_view::{update_workspace_database_data, update_workspace_folder_data};
+use super::page_view::{
+  check_folder_page_access, update_workspace_database_data, update_workspace_folder_data,
+};
 use crate::biz::collab::utils::get_latest_collab;
 use crate::state::AppState;
 use crate::{
@@ -44,6 +46,7 @@ pub async fn duplicate_view_tree_and_collab(
   let uid = user.uid;
   let client_id = default_client_id();
   let mut folder: Folder = state.ws_server.get_folder(workspace_id).await?;
+  check_folder_page_access(&folder, uid, &workspace_id, &view_id.to_string())?;
   let trash_sections: HashSet<String> = folder
     .get_all_trash_sections(uid)
     .iter()
@@ -52,7 +55,10 @@ pub async fn duplicate_view_tree_and_collab(
   let views: Vec<View> = folder
     .get_view_recursively(&view_id.to_string(), uid)
     .into_iter()
-    .filter(|view| !trash_sections.contains(&view.id))
+    .filter(|view| {
+      !trash_sections.contains(&view.id)
+        && check_folder_page_access(&folder, uid, &workspace_id, &view.id).is_ok()
+    })
     .collect();
   let duplicate_context = duplicate_views(&views, suffix)?;
 

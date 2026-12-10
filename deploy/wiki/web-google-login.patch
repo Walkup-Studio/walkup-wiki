@@ -1,0 +1,96 @@
+diff --git a/index.html b/index.html
+index cbb2c55..3ff8c2e 100644
+--- a/index.html
++++ b/index.html
+@@ -17,3 +17,3 @@
+     >
+-    <title>AppFlowy</title>
++    <title>Walkup Wiki</title>
+     <meta
+diff --git a/src/application/session/sign_in.ts b/src/application/session/sign_in.ts
+index 474175f..473f6fe 100644
+--- a/src/application/session/sign_in.ts
++++ b/src/application/session/sign_in.ts
+@@ -42,2 +42,13 @@ export function withSignIn () {
+
++export function localRedirect(value: string): URL {
++  const fallback = new URL('/app', window.location.origin);
++  try {
++    const target = /^(https?%3a|%2f)/i.test(value) ? decodeURIComponent(value) : value;
++    const url = new URL(target, window.location.origin);
++    return url.origin === window.location.origin && url.protocol === window.location.protocol ? url : fallback;
++  } catch {
++    return fallback;
++  }
++}
++
+ export function afterAuth () {
+@@ -48,3 +59,3 @@ export function afterAuth () {
+   if (redirectTo) {
+-    const url = new URL(decodeURIComponent(redirectTo));
++    const url = localRedirect(redirectTo);
+     const pathname = url.pathname;
+diff --git a/src/components/login/Login.tsx b/src/components/login/Login.tsx
+index 6cc6ae6..4057a46 100644
+--- a/src/components/login/Login.tsx
++++ b/src/components/login/Login.tsx
+@@ -10,2 +10,11 @@ export function Login ({ redirectTo }: { redirectTo: string }) {
+
++  if (window.location.origin === 'https://wiki.walkup.studio') {
++    return (
++      <div className="mx-auto flex h-full w-[320px] flex-col items-center justify-center gap-5">
++        <h1 className="text-xl font-semibold">Walkup Wiki</h1>
++        <LoginProvider redirectTo={redirectTo} googleOnly />
++      </div>
++    );
++  }
++
+   return (
+diff --git a/src/components/login/LoginProvider.tsx b/src/components/login/LoginProvider.tsx
+index 5a9b565..665a0fd 100644
+--- a/src/components/login/LoginProvider.tsx
++++ b/src/components/login/LoginProvider.tsx
+@@ -32,3 +32,3 @@ const moreOptionsVariants = {
+
+-function LoginProvider ({ redirectTo }: { redirectTo: string }) {
++function LoginProvider ({ redirectTo, googleOnly = false }: { redirectTo: string; googleOnly?: boolean }) {
+   const { t } = useTranslation();
+@@ -98,2 +98,6 @@ function LoginProvider ({ redirectTo }: { redirectTo: string }) {
+
++  if (googleOnly) {
++    return renderOption(options[0]);
++  }
++
+   return (
+diff --git a/src/pages/ImportPage.tsx b/src/pages/ImportPage.tsx
+index e70c0a1..bdcdafa 100644
+--- a/src/pages/ImportPage.tsx
++++ b/src/pages/ImportPage.tsx
+@@ -1 +1,2 @@
++import { localRedirect } from '@/application/session/sign_in';
+ import Import from '@/components/_shared/more-actions/importer/Import';
+@@ -12,3 +13,3 @@ function ImportPage() {
+     if (redirectTo) {
+-      window.location.href = redirectTo;
++      window.location.assign(localRedirect(redirectTo).href);
+     }
+diff --git a/src/pages/LoginPage.tsx b/src/pages/LoginPage.tsx
+index 152c912..2fa038f 100644
+--- a/src/pages/LoginPage.tsx
++++ b/src/pages/LoginPage.tsx
+@@ -3,2 +3,3 @@ import { useSearchParams } from 'react-router-dom';
+
++import { localRedirect } from '@/application/session/sign_in';
+ import { Login } from '@/components/login';
+@@ -25,4 +26,5 @@ function LoginPage() {
+
+-    if (isAuthenticated && redirectTo && decodeURIComponent(redirectTo) !== window.location.href) {
+-      window.location.href = decodeURIComponent(redirectTo);
++    if (isAuthenticated && redirectTo) {
++      const target = localRedirect(redirectTo);
++      if (target.href !== window.location.href) window.location.assign(target.href);
+     }
+@@ -31,2 +33,3 @@ function LoginPage() {
+   const renderContent = useMemo(() => {
++    if (window.location.origin === 'https://wiki.walkup.studio') return <Login redirectTo={redirectTo} />;
+     switch (action) {

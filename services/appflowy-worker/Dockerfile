@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM lukemathwalker/cargo-chef:latest-rust-1.86 as chef
+FROM lukemathwalker/cargo-chef:latest-rust-1.94@sha256:d5a1cca12f21de999e5b221b5c6ff5635080f4b8d5e58053241ff169e0fc60f6 AS chef
 
 # Set the initial working directory
 WORKDIR /app
@@ -19,6 +19,8 @@ RUN apt update && apt install -y protobuf-compiler lld clang
 ARG PROFILE="release"
 
 COPY --from=planner /app/recipe.json recipe.json
+# The cargo-chef recipe does not contain the source for local registry patches.
+COPY vendor/ /app/vendor/
 # Build our project dependencies with optimized settings
 ENV CARGO_BUILD_JOBS=4
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
@@ -34,12 +36,13 @@ COPY . .
 
 WORKDIR /app/services/appflowy-worker
 RUN if [ "$PROFILE" = "release" ]; then \
-      cargo build --release --bin appflowy_worker; \
+      cargo build --locked --release --bin appflowy_worker; \
     else \
-      cargo build --bin appflowy_worker; \
+      cargo build --locked --bin appflowy_worker; \
     fi
 
-FROM debian:bookworm-slim AS runtime
+# Match the Debian release used by the Rust builder for libc and OpenSSL.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 WORKDIR /app/services/appflowy-worker
 RUN apt-get update -y \
     && apt-get install -y --no-install-recommends openssl \
@@ -59,6 +62,10 @@ RUN if [ "$PROFILE" = "release" ]; then \
       echo "Using debug worker binary"; \
     fi
 COPY --from=builder /app/target/$PROFILE/appflowy_worker /usr/local/bin/appflowy_worker
+RUN status=0; \
+    output="$(LC_ALL=C ldd /usr/local/bin/appflowy_worker 2>&1)" || status=$?; \
+    printf '%s\n' "$output"; \
+    test "$status" -eq 0 && ! printf '%s\n' "$output" | grep -Fq 'not found'
 ENV APP_ENVIRONMENT production
 ENV RUST_BACKTRACE  1
 CMD ["appflowy_worker"]

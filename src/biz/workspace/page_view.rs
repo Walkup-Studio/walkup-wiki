@@ -52,11 +52,11 @@ use database::collab::{
 use database::publish::select_published_view_ids_for_workspace;
 use database::user::{select_uuid_from_uid, select_web_user_from_uid};
 use database::workspace::{
-  select_workspace_member_uuid_exclude_guest, select_workspace_mentionable_members_or_guests,
-  upsert_page_mention,
+  select_workspace_member, select_workspace_member_uuid_exclude_guest,
+  select_workspace_mentionable_members_or_guests, upsert_page_mention,
 };
 use database_entity::dto::{
-  CollabParams, MentionablePerson, MentionablePersonWithAccess, PageMentionUpdate,
+  AFRole, CollabParams, MentionablePerson, MentionablePersonWithAccess, PageMentionUpdate,
   PublishCollabItem, PublishCollabMetadata, QueryCollab, QueryCollabResult,
 };
 use fancy_regex::Regex;
@@ -77,6 +77,120 @@ use tracing::instrument;
 use uuid::Uuid;
 use workspace_template::document::parser::{JsonToDocumentParser, SerdeBlock};
 use yrs::block::ClientID;
+
+pub(crate) async fn require_current_workspace_member(
+  pg_pool: &PgPool,
+  uid: i64,
+  workspace_id: &Uuid,
+) -> Result<(), AppError> {
+  match select_workspace_member(pg_pool, uid, workspace_id)
+    .await?
+    .map(|member| member.role)
+  {
+    Some(AFRole::Member | AFRole::Owner) => Ok(()),
+    _ => Err(AppError::NotEnoughPermissions),
+  }
+}
+
+pub(crate) async fn enforce_page_access(
+  state: &AppState,
+  uid: i64,
+  workspace_id: Uuid,
+  view_id: &str,
+) -> Result<(), AppError> {
+  require_current_workspace_member(&state.pg_pool, uid, &workspace_id).await?;
+  let folder = state.ws_server.get_folder(workspace_id).await?;
+  check_folder_page_access(&folder, uid, &workspace_id, view_id)
+}
+
+pub(crate) fn check_folder_page_access(
+  folder: &Folder,
+  uid: i64,
+  workspace_id: &Uuid,
+  view_id: &str,
+) -> Result<(), AppError> {
+  check_folder_access(folder, uid, workspace_id, view_id, false)
+}
+
+pub(crate) fn check_folder_own_trash_access(
+  folder: &Folder,
+  uid: i64,
+  workspace_id: &Uuid,
+  view_id: &str,
+) -> Result<(), AppError> {
+  check_folder_access(folder, uid, workspace_id, view_id, true)
+}
+
+fn check_folder_access(
+  folder: &Folder,
+  uid: i64,
+  workspace_id: &Uuid,
+  view_id: &str,
+  allow_own_trash: bool,
+) -> Result<(), AppError> {
+  let own_private_sections: HashSet<_> = folder
+    .get_my_private_sections(uid)
+    .into_iter()
+    .map(|section| section.id.clone())
+    .collect();
+  let other_private_sections: HashSet<_> = folder
+    .get_all_private_sections(uid)
+    .into_iter()
+    .map(|section| section.id.clone())
+    .filter(|id| !own_private_sections.contains(id))
+    .collect();
+  let own_trash = if allow_own_trash {
+    folder
+      .get_my_trash_sections(uid)
+      .iter()
+      .map(|section| section.id.clone())
+      .collect::<HashSet<_>>()
+  } else {
+    HashSet::new()
+  };
+  let restricted_trash: HashSet<_> = folder
+    .get_all_trash_sections(uid)
+    .iter()
+    .map(|section| section.id.clone())
+    .filter(|id| !own_trash.contains(id))
+    .collect();
+  let root = workspace_id.to_string();
+  let mut current_id = view_id.to_owned();
+  let mut visited = HashSet::new();
+  while current_id != root {
+    if other_private_sections.contains(&current_id)
+      || restricted_trash.contains(&current_id)
+      || !visited.insert(current_id.clone())
+    {
+      return Err(AppError::NotEnoughPermissions);
+    }
+    let view = folder
+      .get_view(&current_id, uid)
+      .ok_or(AppError::NotEnoughPermissions)?;
+    let parent = folder
+      .get_view(&view.parent_view_id, uid)
+      .ok_or(AppError::NotEnoughPermissions)?;
+    if !parent.children.iter().any(|child| child.id == current_id) {
+      return Err(AppError::NotEnoughPermissions);
+    }
+    current_id = view.parent_view_id.clone();
+  }
+  Ok(())
+}
+
+fn ensure_unused_folder_view(
+  folder: &Folder,
+  uid: i64,
+  workspace_id: &Uuid,
+  view_id: &Uuid,
+) -> Result<(), AppError> {
+  if view_id == workspace_id || folder.get_view(&view_id.to_string(), uid).is_some() {
+    return Err(AppError::RecordAlreadyExists(
+      "Page ID already exists".into(),
+    ));
+  }
+  Ok(())
+}
 
 #[allow(clippy::too_many_arguments)]
 pub async fn update_space(
@@ -127,6 +241,7 @@ pub async fn create_space(
   let default_document_collab_params =
     prepare_default_document_collab_param(client_id, view_id).await?;
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
+  ensure_unused_folder_view(&folder, user.uid, &workspace_id, &view_id)?;
   let folder_update = add_new_space_to_folder(
     user.uid,
     &workspace_id,
@@ -143,7 +258,7 @@ pub async fn create_space(
   let action = format!("Create new space: {}", view_id);
   state
     .collab_storage
-    .upsert_new_collab_with_transaction(
+    .create_collab_with_transaction(
       workspace_id,
       &user.uid,
       default_document_collab_params,
@@ -179,6 +294,7 @@ pub async fn create_folder_view(
   let view_id = view_id.unwrap_or_else(Uuid::new_v4);
   let collab_origin = GetCollabOrigin::User { uid: user.uid };
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
+  ensure_unused_folder_view(&folder, user.uid, &workspace_id, &view_id)?;
   let folder_update = add_new_view_to_folder(
     user.uid,
     parent_view_id,
@@ -189,6 +305,7 @@ pub async fn create_folder_view(
   )
   .await?;
   let (workspace_database_id, workspace_database_update) = if let Some(database_id) = database_id {
+    let database_id = database_id.to_string();
     let (workspace_database_id, mut workspace_database) = get_latest_workspace_database(
       &state.collab_storage,
       &state.pg_pool,
@@ -196,12 +313,22 @@ pub async fn create_folder_view(
       workspace_id,
     )
     .await?;
-    let workspace_database_update = add_new_database_view_for_workspace_database(
-      &mut workspace_database,
-      &database_id.to_string(),
-      &view_id,
-    )
-    .await?;
+    let meta = workspace_database
+      .get_database_meta(&database_id)
+      .ok_or(AppError::NotEnoughPermissions)?;
+    let mut linked_to_accessible_page = false;
+    for linked_view_id in &meta.linked_views {
+      if folder.get_view(linked_view_id, user.uid).is_some() {
+        check_folder_page_access(&folder, user.uid, &workspace_id, linked_view_id)?;
+        linked_to_accessible_page = true;
+      }
+    }
+    if !linked_to_accessible_page {
+      return Err(AppError::NotEnoughPermissions);
+    }
+    let workspace_database_update =
+      add_new_database_view_for_workspace_database(&mut workspace_database, &database_id, &view_id)
+        .await?;
     (Some(workspace_database_id), Some(workspace_database_update))
   } else {
     (None, None)
@@ -336,7 +463,7 @@ pub async fn create_orphaned_view(
   let mut transaction = pg_pool.begin().await?;
   let action = format!("Create new orphaned view: {}", document_id);
   collab_storage
-    .upsert_new_collab_with_transaction(
+    .create_collab_with_transaction(
       workspace_id,
       &uid,
       default_document_collab_params,
@@ -1039,10 +1166,15 @@ async fn delete_view_from_trash(
   Ok(encoded_update)
 }
 
-async fn delete_all_views_from_trash(folder: &mut Folder, uid: i64) -> Result<Vec<u8>, AppError> {
+async fn delete_all_views_from_trash(
+  folder: &mut Folder,
+  uid: i64,
+  workspace_id: &Uuid,
+) -> Result<Vec<u8>, AppError> {
   let all_trash_ids: Vec<String> = folder
-    .get_all_trash_sections(uid)
+    .get_my_trash_sections(uid)
     .iter()
+    .filter(|section| check_folder_own_trash_access(folder, uid, workspace_id, &section.id).is_ok())
     .map(|s| s.id.clone())
     .collect();
 
@@ -1084,6 +1216,7 @@ async fn create_document_page(
   }?;
   let view_id = view_id_override.unwrap_or(collab_id);
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
+  ensure_unused_folder_view(&folder, user.uid, &workspace_id, &view_id)?;
   let folder_update = add_new_view_to_folder(
     user.uid,
     parent_view_id,
@@ -1098,7 +1231,7 @@ async fn create_document_page(
   let action = format!("Create new collab: {}", view_id);
   state
     .collab_storage
-    .upsert_new_collab_with_transaction(
+    .create_collab_with_transaction(
       workspace_id,
       &user.uid,
       new_document_collab_params,
@@ -1367,6 +1500,11 @@ pub async fn move_page(
   prev_view_id: Option<String>,
 ) -> Result<(), AppError> {
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
+  check_folder_page_access(&folder, user.uid, &workspace_id, view_id)?;
+  check_folder_page_access(&folder, user.uid, &workspace_id, new_parent_view_id)?;
+  if let Some(previous) = &prev_view_id {
+    check_folder_page_access(&folder, user.uid, &workspace_id, previous)?;
+  }
   let folder_update = move_view(
     view_id,
     new_parent_view_id,
@@ -1416,6 +1554,7 @@ pub async fn move_page_to_trash(
 ) -> Result<(), AppError> {
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
   let trash_info = folder.get_my_trash_info(user.uid);
+  check_folder_own_trash_access(&folder, user.uid, &workspace_id, view_id)?;
   if trash_info.into_iter().any(|info| info.id == view_id) {
     return Ok(());
   }
@@ -1438,6 +1577,7 @@ pub async fn restore_page_from_trash(
   view_id: &str,
 ) -> Result<(), AppError> {
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
+  check_folder_own_trash_access(&folder, user.uid, &workspace_id, view_id)?;
   let folder_update = move_view_out_from_trash(view_id, &mut folder, user.uid).await?;
   update_workspace_folder_data(
     &state.metrics.appflowy_web_metrics,
@@ -1457,6 +1597,9 @@ pub async fn add_recent_pages(
   recent_view_ids: Vec<String>,
 ) -> Result<(), AppError> {
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
+  for view_id in &recent_view_ids {
+    check_folder_page_access(&folder, user.uid, &workspace_id, view_id)?;
+  }
   let folder_update = extend_recent_views(&recent_view_ids, &mut folder, user.uid).await?;
   update_workspace_folder_data(
     &state.metrics.appflowy_web_metrics,
@@ -1494,6 +1637,14 @@ pub async fn delete_trash(
   view_id: &str,
 ) -> Result<(), AppError> {
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
+  check_folder_own_trash_access(&folder, user.uid, &workspace_id, view_id)?;
+  if !folder
+    .get_my_trash_sections(user.uid)
+    .iter()
+    .any(|section| section.id == view_id)
+  {
+    return Err(AppError::NotEnoughPermissions);
+  }
   let update = delete_view_from_trash(view_id, &mut folder, user.uid).await?;
   update_workspace_folder_data(
     &state.metrics.appflowy_web_metrics,
@@ -1512,7 +1663,7 @@ pub async fn delete_all_pages_from_trash(
   workspace_id: Uuid,
 ) -> Result<(), AppError> {
   let mut folder = state.ws_server.get_folder(workspace_id).await?;
-  let update = delete_all_views_from_trash(&mut folder, user.uid).await?;
+  let update = delete_all_views_from_trash(&mut folder, user.uid, &workspace_id).await?;
   update_workspace_folder_data(
     &state.metrics.appflowy_web_metrics,
     &state.ws_server,
@@ -1866,9 +2017,14 @@ pub async fn get_page_view_collab(
   workspace_id: Uuid,
   view_id: Uuid,
 ) -> Result<PageCollab, AppError> {
+  require_current_workspace_member(pg_pool, uid, &workspace_id).await?;
   let folder = collab_instance_cache.get_folder(workspace_id).await?;
-  let view = folder.get_view(&view_id.to_string(), uid);
+  let view_id_str = view_id.to_string();
+  let view = folder.get_view(&view_id_str, uid).filter(|view| {
+    view.parent_view_id != view.id || view.layout != collab_folder::ViewLayout::Document
+  });
   if let Some(view) = view {
+    check_folder_page_access(&folder, uid, &workspace_id, &view_id_str)?;
     get_page_view_collab_for_view_with_parent(
       &folder,
       &view,

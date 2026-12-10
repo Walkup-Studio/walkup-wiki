@@ -1,0 +1,208 @@
+name: Walkup Wiki pilot
+
+# Dispatch the full pilot on the exact release candidate, including migration and security checks.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  permissions:
+    runs-on: ubuntu-24.04
+    env:
+      SQLX_OFFLINE: "true"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Test workspace role changes and revocation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y protobuf-compiler
+          cargo test --locked --lib -p access-control workspace_role_replacement_revokes_previous_grants
+          GOTRUE_JWT_AUD=walkup-wiki cargo test --locked --lib -p gotrue-entity -- gotrue_jwt::tests
+
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SQLX_OFFLINE: "true"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install Protobuf compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y protobuf-compiler
+      - name: Check the seeded workspace template
+        run: cargo test --locked --lib -p workspace-template
+      - name: Check archived realtime frames and persisted collaboration records
+        run: cargo test --locked -p collab-rt-entity -p database-entity --lib --test serde_test
+      - name: Verify the Wiki starter workspace
+        run: cargo test --locked --lib -p workspace-template
+      - name: Check PostgreSQL timestamps, imports and time zones
+        run: cargo test --locked -p database --test timestamp_compat
+
+  owner-login:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16-bookworm
+        env:
+          POSTGRES_PASSWORD: root # Disposable upstream GoTrue test fixture.
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify Google owner admission, account denial, and session refresh
+        run: |
+          set -euo pipefail
+          docker build --target base --tag wiki-auth-test docker/gotrue
+          docker run --rm wiki-auth-test cat hack/init_postgres.sql | PGPASSWORD=root psql -v ON_ERROR_STOP=1 -h localhost -U postgres
+          docker run --rm --network host wiki-auth-test sh -ec 'make migrate_dev && go test -count=1 ./internal/api -run "^TestExternal$/^TestWikiSingleOwner$"'
+
+  pilot:
+    needs: [permissions, compatibility, owner-login]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      WIKI_IMAGE_TAG: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Check out compatible AppFlowy Web source
+        run: |
+          web_source="$RUNNER_TEMP/appflowy-web"
+          git init "$web_source"
+          git -C "$web_source" fetch --depth=1 https://github.com/AppFlowy-IO/AppFlowy-Web.git 5ac3ac00efc8576c66d737d0ae10acb4a25f65d9
+          git -C "$web_source" checkout --detach FETCH_HEAD
+          git -C "$web_source" apply --check "$GITHUB_WORKSPACE/deploy/wiki/web-attachment-session.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-attachment-session.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-google-login.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-private-databases.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-logout.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-dependencies.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-branding.patch"
+          echo "APPFLOWY_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
+
+      - name: Set disposable pilot credentials
+        run: |
+          for name in WIKI_POSTGRES_PASSWORD WIKI_STORAGE_PASSWORD WIKI_ADMIN_PASSWORD WIKI_JWT_SECRET; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$name" "$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Validate and build the pilot stack
+        run: |
+          compose=(docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml)
+          "${compose[@]}" config --quiet
+          for service in appflowy_web gotrue appflowy_cloud appflowy_worker; do
+            df -h /
+            "${compose[@]}" build "$service"
+            docker builder prune --force
+          done
+
+      - name: Start the disposable stack
+        id: start_stack
+        run: bash deploy/wiki/ci-start-stack.sh docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml
+
+      - name: Test the starter workspace and public Notion exports
+        run: WIKI_BROWSER_SMOKE=1 node deploy/wiki/smoke.mjs
+
+      - name: Verify the Kit Google-only gateway
+        if: ${{ !cancelled() && steps.start_stack.outcome == 'success' }}
+        env:
+          WIKI_GOOGLE_CLIENT_ID: test.apps.googleusercontent.com
+          WIKI_GOOGLE_CLIENT_SECRET: disposable-fixture
+          WIKI_ALLOWED_GOOGLE_EMAIL: wiki-owner@example.test
+          WIKI_ALLOWED_GOOGLE_SUBJECT: '100000000000000000001'
+        run: |
+          bash deploy/wiki/ci-start-stack.sh docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml -f deploy/wiki/compose.kit.yml
+          node deploy/wiki/smoke-google.mjs
+
+      - name: Package the verified Kit images
+        run: |
+          mkdir -p "$RUNNER_TEMP/wiki-kit"
+          images=()
+          for service in appflowy_cloud appflowy_worker gotrue appflowy_web; do
+            images+=("walkup-wiki/$service:$WIKI_IMAGE_TAG")
+          done
+          set -o pipefail
+          archive="$RUNNER_TEMP/wiki-kit"
+          echo 'services:' > "$archive/compose.runtime.yml"
+          for service in gateway postgres redis minio; do
+            container=$(docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml ps -q "$service")
+            image_id=$(docker inspect --format '{{.Image}}' "$container")
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image_id")
+            [[ "$digest" =~ ^[a-zA-Z0-9._:/-]+@sha256:[a-f0-9]{64}$ ]]
+            printf '  %s:\n    image: %s\n' "$service" "$digest" >> "$archive/compose.runtime.yml"
+          done
+          for service in appflowy_cloud appflowy_worker gotrue appflowy_web; do
+            printf '  %s:\n    build: !reset null\n    pull_policy: never\n' "$service" >> "$archive/compose.runtime.yml"
+          done
+          docker save "${images[@]}" | gzip -1 > "$archive/images.tar.gz"
+          cp deploy/wiki/{compose.yml,compose.kit.yml,nginx.conf,auth-pilot.inc,auth-kit.inc} "$RUNNER_TEMP/wiki-kit/"
+          cd "$RUNNER_TEMP/wiki-kit"
+          echo "$WIKI_IMAGE_TAG" > REVISION
+          sha256sum REVISION *.yml *.inc *.conf images.tar.gz > SHA256SUMS
+
+      - name: Boot the packaged Kit release with fresh volumes
+        env:
+          WIKI_GOOGLE_CLIENT_ID: test.apps.googleusercontent.com
+          WIKI_GOOGLE_CLIENT_SECRET: disposable-fixture
+          WIKI_ALLOWED_GOOGLE_EMAIL: wiki-owner@example.test
+          WIKI_ALLOWED_GOOGLE_SUBJECT: '100000000000000000001'
+        run: |
+          docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example -f deploy/wiki/compose.yml down --volumes
+          cd "$RUNNER_TEMP/wiki-kit"
+          sha256sum --check SHA256SUMS
+          [[ "$(cat REVISION)" == "$WIKI_IMAGE_TAG" ]]
+          kit=(docker compose --project-name wiki-kit-verify -f compose.yml -f compose.kit.yml -f compose.runtime.yml)
+          trap '"${kit[@]}" down --volumes' EXIT
+          "${kit[@]}" config --quiet
+          docker load --input images.tar.gz
+          bash "$GITHUB_WORKSPACE/deploy/wiki/ci-start-stack.sh" "${kit[@]}"
+          node "$GITHUB_WORKSPACE/deploy/wiki/smoke-google.mjs"
+
+      - name: Check the production web lockfile against npm advisories
+        run: npm exec --yes --package=pnpm@10.9.0 -- pnpm --dir "$APPFLOWY_WEB_SOURCE" audit --prod --registry=https://registry.npmjs.org
+
+      - name: Install the dependency scanner
+        uses: taiki-e/install-action@3d36addfaf2da3693f98adde65f3f040f0bcdf73 # cargo-deny installer
+        with:
+          tool: cargo-deny
+
+      - name: Check the release lockfile against RustSec advisories
+        run: |
+          cargo deny --locked --workspace --all-features check advisories
+          python3 deploy/wiki/audit-timestamp-sources.py
+          git diff --exit-code -- Cargo.lock
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: walkup-wiki-kit-${{ env.WIKI_IMAGE_TAG }}
+          path: ${{ runner.temp }}/wiki-kit/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Stop the disposable stack
+        if: ${{ always() && env.APPFLOWY_WEB_SOURCE != '' }}
+        run: docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml down --volumes

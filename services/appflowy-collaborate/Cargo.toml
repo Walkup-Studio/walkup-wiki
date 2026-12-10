@@ -54,12 +54,13 @@ collab = { workspace = true }
 collab-entity = { workspace = true }
 collab-folder = { workspace = true }
 collab-document = { workspace = true }
+collab-database = { workspace = true }
 collab-stream = { workspace = true }
 database.workspace = true
 database-entity.workspace = true
 governor = { version = "0.6.3" }
 yrs.workspace = true
-chrono = "0.4.31"
+chrono = { workspace = true, features = ["default"] }
 collab-rt-entity = { workspace = true, features = ["actix_message"] }
 collab-rt-protocol.workspace = true
 uuid = { version = "1", features = ["v4"] }

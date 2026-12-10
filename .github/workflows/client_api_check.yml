@@ -37,29 +37,20 @@ jobs:
 
     steps:
       - uses: actions/checkout@v3
-      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            AppFlowy-Cloud
-
-      - name: Install cargo-tree
-        run: cargo install cargo-tree
-
-      - name: Install wasm-pack
-        run: cargo install wasm-pack --locked --version 0.13.1
 
       - name: install prerequisites
         run: |
           sudo apt-get update
           sudo apt-get install protobuf-compiler
+          rustup component add rustfmt
 
       - name: Build ClientAPI
         working-directory: ./libs/client-api
         env:
-          # RocksDB 8 uses fixed-width integer types without including <cstdint>; newer GCC rejects that.
+          # RocksDB 8 references fixed-width integer types without including their header.
           CXXFLAGS: "-include cstdint"
-        run: cargo build --features "enable_brotli"
+        run: cargo build --locked --features "enable_brotli"
 
       - name: Check ClientAPI Dependencies
         working-directory: ./libs/client-api

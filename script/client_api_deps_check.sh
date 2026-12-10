@@ -1,10 +1,9 @@
 #!/bin/bash
 
-# Generate the current dependency list
-cargo tree > current_deps.txt
+set -euo pipefail
 
 BASELINE_COUNT=847
-CURRENT_COUNT=$(cat current_deps.txt | wc -l)
+CURRENT_COUNT=$(cargo tree --locked -p client-api | wc -l)
 
 echo "Expected dependency count (baseline): $BASELINE_COUNT"
 echo "Current dependency count: $CURRENT_COUNT"

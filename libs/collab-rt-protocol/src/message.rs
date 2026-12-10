@@ -140,12 +140,12 @@ pub struct SyncMeta {
 
 impl SyncMeta {
   pub fn to_vec(&self) -> Vec<u8> {
-    bincode::serialize(self).unwrap()
+    aprender_legacy_codec::serialize(self).unwrap()
   }
 
   pub fn from_vec(data: &[u8]) -> Result<Self, yrs::encoding::read::Error> {
-    let meta =
-      bincode::deserialize(data).map_err(|_| yrs::encoding::read::Error::UnexpectedValue)?;
+    let meta = aprender_legacy_codec::deserialize(data)
+      .map_err(|_| yrs::encoding::read::Error::UnexpectedValue)?;
     Ok(meta)
   }
 }
@@ -252,7 +252,7 @@ pub enum RTProtocolError {
   YrsEncodeState(String),
 
   #[error(transparent)]
-  BinCodeSerde(#[from] bincode::Error),
+  BinCodeSerde(#[from] aprender_legacy_codec::Error),
 
   #[error("Missing Updates")]
   MissUpdates {

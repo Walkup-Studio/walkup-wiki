@@ -345,10 +345,11 @@ pub async fn accept_workspace_invite(
   let invited_uid = inv
     .invitee_uid
     .ok_or_else(|| AppError::Internal(anyhow::anyhow!("Invitee uid is missing for {:?}", inv)))?;
-  workspace_access_control
-    .insert_role(&invited_uid, &inv.workspace_id, inv.role)
-    .await?;
+  let persisted_role = select_user_role(txn.deref_mut(), &invited_uid, &inv.workspace_id).await?;
   txn.commit().await?;
+  workspace_access_control
+    .insert_role(&invited_uid, &inv.workspace_id, persisted_role)
+    .await?;
   Ok(())
 }
 
@@ -595,6 +596,20 @@ pub async fn get_workspace_member(
   Ok(member)
 }
 
+pub(crate) async fn require_current_workspace_owner(
+  pg_pool: &PgPool,
+  uid: i64,
+  workspace_id: &Uuid,
+) -> Result<(), AppError> {
+  match select_workspace_member(pg_pool, uid, workspace_id)
+    .await?
+    .map(|member| member.role)
+  {
+    Some(AFRole::Owner) => Ok(()),
+    _ => Err(AppError::NotEnoughPermissions),
+  }
+}
+
 pub async fn get_workspace_owner(
   pg_pool: &PgPool,
   workspace_id: &Uuid,
@@ -618,7 +633,13 @@ pub async fn update_workspace_member(
   workspace_access_control: Arc<dyn WorkspaceAccessControl>,
 ) -> Result<(), AppError> {
   if let Some(role) = &changeset.role {
-    upsert_workspace_member(pg_pool, workspace_id, &changeset.email, role.clone()).await?;
+    let updated =
+      upsert_workspace_member(pg_pool, workspace_id, &changeset.email, role.clone()).await?;
+    if !updated {
+      return Err(AppError::RecordNotFound(
+        "The user is not a member of this workspace".into(),
+      ));
+    }
     workspace_access_control
       .insert_role(uid, workspace_id, role.clone())
       .await?;

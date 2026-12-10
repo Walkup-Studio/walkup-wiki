@@ -51,3 +51,6 @@ pub(crate) async fn encode_collab_from_bytes_with_thread_pool(
       })?
   }
 }
+
+mod object_parents;
+pub use object_parents::ObjectParents;
