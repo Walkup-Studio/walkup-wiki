@@ -9,7 +9,7 @@ fn plain_text_1_test() {
   let test = DocumentTest::new(1, doc_id);
   let mut document = test.document;
   let paragraphs = vec![
-    "Welcome to AppFlowy!".to_string(),
+    "Welcome to Walkup Wiki!".to_string(),
     "Here are the basics".to_string(),
     "Click anywhere and just start typing.".to_string(),
     "Highlight any text, and use the editing menu to _style_ **your** <u>writing</u> `however` you ~~like.~~".to_string(),

@@ -385,7 +385,7 @@ impl ExportLinks {
             link.layout,
             LinkLayout::Standalone | LinkLayout::CodePreview(_)
           ) {
-            let marker = format!("appflowy-import-{}", uuid::Uuid::new_v4());
+            let marker = format!("wiki-import-{}", uuid::Uuid::new_v4());
             markers.insert(
               marker.clone(),
               (url, name.to_string(), link.image && image_path(asset)),

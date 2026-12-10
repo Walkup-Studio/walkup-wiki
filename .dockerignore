@@ -3,7 +3,10 @@
 spec.yaml
 **/target
 target/
-deploy/
+deploy/*
+!deploy/wiki/
+deploy/wiki/*
+!deploy/wiki/studio-templates.json
 tests/
 docker/Dockerfile
 scripts/

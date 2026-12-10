@@ -8,7 +8,7 @@
   "children": [
     {
       "type": "heading",
-      "data": { "delta": [{ "insert": "Welcome to AppFlowy!" }], "level": 1 }
+      "data": { "delta": [{ "insert": "Welcome to Walkup Wiki!" }], "level": 1 }
     },
     {
       "type": "heading",
@@ -129,7 +129,7 @@
           { "insert": "Keyboard shortcuts " },
           {
             "attributes": {
-              "href": "https://appflowy.gitbook.io/docs/essential-documentation/shortcuts"
+              "href": "https://example.com/reference/shortcuts"
             },
             "insert": "guide"
           }
@@ -143,7 +143,7 @@
           { "insert": "Markdown " },
           {
             "attributes": {
-              "href": "https://appflowy.gitbook.io/docs/essential-documentation/markdown"
+              "href": "https://example.com/reference/markdown"
             },
             "insert": "reference"
           }
@@ -194,22 +194,22 @@
       "type": "callout",
       "data": {
         "delta": [
-          { "insert": "\nLike AppFlowy? Follow us:\n" },
+          { "insert": "\nReference materials:\n" },
           {
             "attributes": {
-              "href": "https://github.com/AppFlowy-IO/AppFlowy"
+              "href": "https://example.com/reference/handbook"
             },
-            "insert": "GitHub"
+            "insert": "Handbook"
           },
           { "insert": "\n" },
           {
-            "attributes": { "href": "https://twitter.com/appflowy" },
-            "insert": "Twitter"
+            "attributes": { "href": "https://example.com/reference/guidelines" },
+            "insert": "Guidelines"
           },
-          { "insert": ": @appflowy\n" },
+          { "insert": ": example\n" },
           {
-            "attributes": { "href": "https://blog-appflowy.ghost.io/" },
-            "insert": "Newsletter"
+            "attributes": { "href": "https://example.com/reference/updates" },
+            "insert": "Updates"
           },
           { "insert": "\n" }
         ],

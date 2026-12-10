@@ -191,9 +191,7 @@ async fn process_upcoming_tasks(
       Err(err) => {
         error!("Failed to read tasks from Redis stream: {:?}", err);
 
-        // Use command:
-        // docker exec -it appflowy-cloud-redis-1 redis-cli FLUSHDB to generate the error
-        // NOGROUP: No such key 'import_task_stream' or consumer group 'import_task_group' in XREADGROUP with GROUP option
+        // Redis returns NOGROUP when the stream or consumer group is missing.
         if let Some(code) = err.code() {
           if code == "NOGROUP" {
             if let Err(err) = ensure_consumer_group(stream_name, GROUP_NAME, redis_client).await {

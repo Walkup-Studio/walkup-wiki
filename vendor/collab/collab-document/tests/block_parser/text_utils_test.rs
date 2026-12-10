@@ -23,10 +23,10 @@ fn test_format_text_with_attributes() {
   let mut attrs = Attrs::new();
   attrs.insert(
     Arc::from("href"),
-    Any::String(Arc::from("https://appflowy.io")),
+    Any::String(Arc::from("https://example.com")),
   );
   let result = format_text_with_attributes("test", &attrs);
-  assert_eq!(result, "[test](https://appflowy.io)");
+  assert_eq!(result, "[test](https://example.com)");
 
   let mut attrs = Attrs::new();
   attrs.insert(Arc::from("code"), Any::Bool(true));
@@ -36,11 +36,11 @@ fn test_format_text_with_attributes() {
 
 #[test]
 fn test_text_extractor_basic() {
-  let delta_json = r#"[{"insert": "Hello AppFlowy"}]"#;
+  let delta_json = r#"[{"insert": "Hello team"}]"#;
   let result = DefaultDocumentTextExtractor
     .extract_plain_text_from_delta_with_context(delta_json, None)
     .unwrap();
-  assert_eq!(result, "Hello AppFlowy");
+  assert_eq!(result, "Hello team");
 }
 
 #[test]
@@ -48,18 +48,18 @@ fn test_text_extractor_delta_parsing() {
   let delta_json = r#"[
     {"insert": "Hello", "attributes": {"bold": true}},
     {"insert": " "},
-    {"insert": "AppFlowy", "attributes": {"italic": true}}
+    {"insert": "team", "attributes": {"italic": true}}
   ]"#;
 
   let plain_result = DefaultDocumentTextExtractor
     .extract_plain_text_from_delta_with_context(delta_json, None)
     .unwrap();
-  assert_eq!(plain_result, "Hello AppFlowy");
+  assert_eq!(plain_result, "Hello team");
 
   let markdown_result = DefaultDocumentTextExtractor
     .extract_markdown_text_from_delta_with_context(delta_json, None)
     .unwrap();
-  assert_eq!(markdown_result, "**Hello** *AppFlowy*");
+  assert_eq!(markdown_result, "**Hello** *team*");
 }
 
 #[test]

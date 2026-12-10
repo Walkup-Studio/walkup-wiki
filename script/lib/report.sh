@@ -150,9 +150,9 @@ generate_recommendations() {
 
         if echo "$issue" | grep -qi "SMTP Configuration Incomplete"; then
             echo "Priority 1 (CRITICAL): SMTP Configuration for Workspace Sharing"
-            echo "  - Issue: GOTRUE_SMTP configured but APPFLOWY_MAILER_SMTP is missing"
+            echo "  - Issue: GoTrue SMTP is configured but the Wiki mailer SMTP settings are missing"
             echo "  - Impact: Users CANNOT share workspaces or send invitations"
-            echo "  - Common mistake: Configuring only GOTRUE_SMTP (for auth) but forgetting APPFLOWY_MAILER_SMTP (for invitations)"
+            echo "  - Common mistake: GoTrue SMTP handles authentication email. Workspace invitations use the Wiki mailer."
             echo "  - Fix: Both SMTP configurations are required:"
             echo "    - GOTRUE_SMTP_* for authentication emails (signup, password reset)"
             echo "    - APPFLOWY_MAILER_SMTP_* for workspace invitations and sharing"
