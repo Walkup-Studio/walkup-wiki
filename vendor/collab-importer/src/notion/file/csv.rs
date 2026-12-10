@@ -3,6 +3,8 @@ use super::render::blob_url;
 use crate::error::ImporterError;
 use crate::notion::hierarchy::database_id;
 use crate::notion::page::CollabResource;
+use crate::notion::restore_views::RestoreView;
+use anyhow::{Context, ensure};
 use collab_database::entity::FieldType;
 use collab_database::fields::TypeOptionCellReader;
 use collab_database::fields::media_type_option::{
@@ -89,6 +91,58 @@ fn text_field_type(cells: &[String]) -> FieldType {
   }
 }
 
+fn restored_select_columns(
+  headers: &csv::StringRecord,
+  views: &[RestoreView],
+) -> anyhow::Result<HashMap<usize, FieldType>> {
+  let mut columns = HashMap::new();
+  for rule in views.iter().flat_map(|view| &view.filters) {
+    let mut matching = headers
+      .iter()
+      .enumerate()
+      .filter(|(_, name)| *name == rule.field);
+    let (index, _) = matching
+      .next()
+      .with_context(|| format!("Restored select field {:?} is absent", rule.field))?;
+    ensure!(
+      index != 0 && matching.next().is_none(),
+      "Restored select field {:?} must refer to one non-title column",
+      rule.field
+    );
+    let field_type = rule.operator.field_type();
+    ensure!(
+      columns
+        .insert(index, field_type)
+        .is_none_or(|old| old == field_type),
+      "Conflicting restored select types for {:?}",
+      rule.field
+    );
+    ensure!(
+      rule.values.iter().all(|label| !label.contains(',')),
+      "Restored select options for {:?} contain the native selection separator",
+      rule.field
+    );
+  }
+  Ok(columns)
+}
+
+fn select_value_round_trips(value: &str, field_type: FieldType) -> bool {
+  if value.is_empty() {
+    return true;
+  }
+  let valid_label =
+    |label: &str| !label.is_empty() && label.trim() == label && !label.contains(',');
+  if field_type == FieldType::SingleSelect {
+    return valid_label(value);
+  }
+  // The native builder trims comma-delimited input and the reader joins labels
+  // with a comma and space. Only accept a source value in that exact form.
+  let mut labels = HashSet::new();
+  value
+    .split(", ")
+    .all(|label| valid_label(label) && labels.insert(label))
+}
+
 impl ExportLinks {
   pub(crate) async fn csv_template(
     &self,
@@ -119,13 +173,30 @@ impl ExportLinks {
     let mut urls = HashMap::<PathBuf, String>::new();
     let mut media_columns = Vec::new();
     let file_columns = self.csv_file_columns(source, &headers, &records);
+    let restored_selects = self
+      .restored
+      .get(source)
+      .map(|entry| restored_select_columns(&headers, &entry.views))
+      .transpose()?
+      .unwrap_or_default();
     for (index, name) in headers.iter().enumerate() {
+      let restored_type = restored_selects.get(&index).copied();
       let mut cell_text = Vec::with_capacity(records.len());
       let mut media_data = Vec::with_capacity(records.len());
       let mut all_media = true;
       let mut has_media = false;
       for record in &records {
         let value = record.get(index).ok_or(ImporterError::InvalidPathFormat)?;
+        if let Some(field_type) = restored_type {
+          if !select_value_round_trips(value, field_type) {
+            return Err(ImporterError::InvalidFileType(format!(
+              "Restored select field {name:?} cannot retain an original cell exactly"
+            )));
+          }
+          // Verified option labels are literal even when they resemble links or assets.
+          cell_text.push(value.to_owned());
+          continue;
+        }
         self.check_csv_links(source, value, file_columns[index])?;
         let mut media = Vec::new();
         if let Some(paths) = self.csv_assets(source, value) {
@@ -179,11 +250,13 @@ impl ExportLinks {
         }
         media_data.push(MediaCellData { files: media });
       }
-      let field_type = if index == 0 || has_media {
-        FieldType::RichText
-      } else {
-        text_field_type(&cell_text)
-      };
+      let field_type = restored_type.unwrap_or_else(|| {
+        if index == 0 || has_media {
+          FieldType::RichText
+        } else {
+          text_field_type(&cell_text)
+        }
+      });
       builder = builder
         .create_field(
           &None,

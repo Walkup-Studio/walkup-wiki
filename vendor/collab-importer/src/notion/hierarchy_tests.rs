@@ -65,6 +65,73 @@ fn duplicate_titles_match_only_by_discriminating_evidence() {
   }
 }
 
+#[tokio::test]
+async fn verified_view_filters_import_sparse_select_columns_without_changing_cell_values() {
+  use crate::notion::restore_views::RestoreView;
+  use collab::util::AnyMapExt;
+  use collab_database::entity::FieldType;
+  use collab_database::template::entity::CELL_DATA;
+
+  let temp = tempfile::tempdir().unwrap();
+  let root = temp.path();
+  let csv = b"Name,Status,Empty,Repeated,Labels,Notes\nFirst,Open,,Waiting,\"Blue, Green\",draft\nSecond,Done,,Waiting,Orange,approved\n";
+  fs::write(root.join(format!("Reviews {DB}_all.csv")), csv).unwrap();
+  let digest = hex::encode(Sha256::digest(csv));
+  add_map(root, json!([null, null]), digest.clone());
+  let view: RestoreView = serde_json::from_value(json!({
+    "key": "verified", "name": "Verified reviews", "conditions": [], "filters": [
+      {"field": "Status", "operator": "select_is_any", "values": ["Open"]},
+      {"field": "Empty", "operator": "select_is_any", "values": ["Blocked"], "hydrate_values": ["Blocked"]},
+      {"field": "Repeated", "operator": "select_is_any", "values": ["Waiting"]},
+      {"field": "Labels", "operator": "select_contains_any", "values": ["Green"]}
+    ]
+  })).unwrap();
+  fs::write(
+    root.join(crate::notion::restore::SIDECAR),
+    json!({"version": 1, "tables": [{
+      "notion_id": DB, "csv_sha256": digest, "row_pages": [null, null],
+      "dates": [], "people": {"columns": []}, "views": [&view], "exported_rules": []
+    }]})
+    .to_string(),
+  )
+  .unwrap();
+
+  let roots = discover(root, "http://localhost", "workspace").unwrap();
+  let page = roots
+    .iter()
+    .find(|page| page.notion_id.as_deref() == Some(DB))
+    .unwrap();
+  let database = page.as_database().await.unwrap().database;
+  let base = database.get_view(&page.view_id).unwrap();
+  let restored = database.get_view(&view.id(&page.view_id)).unwrap();
+  assert!(base.filters.is_empty());
+  assert_eq!(restored.filters.len(), 4);
+  assert_eq!(restored.row_orders, base.row_orders);
+  let rows = &base.row_orders;
+  assert_eq!(rows.len(), 2);
+  for (name, field_type, cells) in [
+    ("Status", FieldType::SingleSelect, ["Open", "Done"]),
+    ("Empty", FieldType::SingleSelect, ["", ""]),
+    ("Repeated", FieldType::SingleSelect, ["Waiting", "Waiting"]),
+    ("Labels", FieldType::MultiSelect, ["Blue, Green", "Orange"]),
+    ("Notes", FieldType::RichText, ["draft", "approved"]),
+  ] {
+    let field = database
+      .get_all_fields()
+      .into_iter()
+      .find(|field| field.name == name)
+      .unwrap();
+    assert_eq!(FieldType::from(field.field_type), field_type);
+    let reader = database.get_cell_reader(&field.id).unwrap();
+    for (row, expected) in rows.iter().zip(cells) {
+      let row = database.get_row(&row.id).await;
+      let cell = row.cells.get(&field.id).unwrap();
+      let encoded = cell.get_as::<String>(CELL_DATA).unwrap();
+      assert_eq!(reader.convert_raw_cell_data(&encoded), expected, "{name}");
+    }
+  }
+}
+
 #[test]
 fn ambiguous_duplicates_require_verified_manifest() {
   let fixture = fixture(false);

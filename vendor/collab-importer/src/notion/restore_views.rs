@@ -51,6 +51,15 @@ pub enum RestoreFilterOperator {
   SelectContainsAny,
 }
 
+impl RestoreFilterOperator {
+  pub(super) fn field_type(self) -> FieldType {
+    match self {
+      Self::SelectIsAny => FieldType::SingleSelect,
+      Self::SelectContainsAny => FieldType::MultiSelect,
+    }
+  }
+}
+
 /// The web client represents a flat conjunction of independent data filters.
 /// One select filter already matches any listed option, so this also represents
 /// verified same-field OR expressions without rewriting broader groups.
@@ -61,10 +70,13 @@ fn build_filter(
   id: String,
 ) -> Result<(FilterMap, bool)> {
   let field_type = FieldType::from(field.field_type);
-  let condition = match (rule.operator, field_type) {
-    (RestoreFilterOperator::SelectIsAny, FieldType::SingleSelect) => 0_i64,
-    (RestoreFilterOperator::SelectContainsAny, FieldType::MultiSelect) => 2_i64,
-    _ => bail!("Restored view filter is incompatible with the imported field type"),
+  ensure!(
+    field_type == rule.operator.field_type(),
+    "Restored view filter is incompatible with the imported field type"
+  );
+  let condition = match rule.operator {
+    RestoreFilterOperator::SelectIsAny => 0_i64,
+    RestoreFilterOperator::SelectContainsAny => 2_i64,
   };
   let labels: HashSet<_> = rule.values.iter().map(String::as_str).collect();
   let hydratable: HashSet<_> = rule.hydrate_values.iter().map(String::as_str).collect();
