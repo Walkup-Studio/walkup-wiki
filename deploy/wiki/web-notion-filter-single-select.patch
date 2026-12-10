@@ -1,0 +1,62 @@
+diff --git a/src/application/database-yjs/__tests__/select-filter-fill.test.ts b/src/application/database-yjs/__tests__/select-filter-fill.test.ts
+new file mode 100644
+index 0000000..03386a6
+--- /dev/null
++++ b/src/application/database-yjs/__tests__/select-filter-fill.test.ts
+@@ -0,0 +1,35 @@
++import * as Y from 'yjs';
++
++import { FieldType } from '@/application/database-yjs/database.type';
++import { SelectOptionFilterCondition } from '@/application/database-yjs/fields/select-option/select_option.type';
++import { filterFillData } from '@/application/database-yjs/filter';
++import { YDatabaseField, YDatabaseFilter, YjsDatabaseKey } from '@/application/types';
++
++jest.mock('@/utils/runtime-config', () => ({
++  getConfigValue: (_key: string, fallback: string) => fallback,
++}));
++
++it('creates a valid single-select value from a restored any-of filter', () => {
++  const doc = new Y.Doc();
++  const field = doc.getMap('field') as YDatabaseField;
++  const filter = doc.getMap('filter') as YDatabaseFilter;
++  const allowed = 'to-do,in-progress';
++
++  field.set(YjsDatabaseKey.type, FieldType.SingleSelect);
++  filter.set(YjsDatabaseKey.condition, SelectOptionFilterCondition.OptionIs);
++  filter.set(YjsDatabaseKey.content, allowed);
++  filter.set('notion_restored_select', true);
++
++  const newValue = filterFillData(filter, field);
++
++  expect(newValue).toBe('to-do');
++
++  filter.delete('notion_restored_select');
++  expect(filterFillData(filter, field)).toBe(allowed);
++
++  field.set(YjsDatabaseKey.type, FieldType.MultiSelect);
++  filter.set('notion_restored_select', true);
++  filter.set(YjsDatabaseKey.condition, SelectOptionFilterCondition.OptionContains);
++  expect(filterFillData(filter, field)).toBe(allowed);
++  doc.destroy();
++});
+diff --git a/src/application/database-yjs/filter.ts b/src/application/database-yjs/filter.ts
+index 40f083f..d95a02a 100644
+--- a/src/application/database-yjs/filter.ts
++++ b/src/application/database-yjs/filter.ts
+@@ -581,8 +581,14 @@ export function filterFillData(filter: YDatabaseFilter, field: YDatabaseField) {
+     case FieldType.Checkbox:
+       return checkboxFilterFillData(condition);
+     case FieldType.SingleSelect:
+-    case FieldType.MultiSelect:
+-      return selectOptionFilterFillData(content, condition);
++    case FieldType.MultiSelect: {
++      const value = selectOptionFilterFillData(content, condition);
++
++      // A restored status group can match many options, but a new single-select cell holds one.
++      return fieldType === FieldType.SingleSelect && filter.has('notion_restored_select')
++        ? value?.split(',', 1)[0] ?? ''
++        : value;
++    }
+     case FieldType.Checklist:
+       return checklistFilterFillData(content, condition);
+     default:

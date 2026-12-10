@@ -278,6 +278,26 @@ async fn convert_notion_page_to_parent_child(
       .await;
   }
 
+  if let Some(file) = notion_page.notion_file.file_path()
+    && let Some(entry) = notion_page
+      .csv_relation
+      .links
+      .get()
+      .and_then(|links| links.restored.get(file))
+  {
+    for saved in &entry.views {
+      view_builder = view_builder
+        .with_child_view_builder(|child| async move {
+          child
+            .with_name(&saved.name)
+            .with_layout(ViewLayout::Grid)
+            .with_view_id(&saved.id(&notion_page.view_id))
+            .build()
+        })
+        .await;
+    }
+  }
+
   view_builder.build()
 }
 

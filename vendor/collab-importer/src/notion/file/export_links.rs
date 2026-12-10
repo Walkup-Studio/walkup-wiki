@@ -21,6 +21,7 @@ impl ImportTarget {
 
 #[derive(Debug)]
 pub(crate) struct ExportLinks {
+  pub(crate) restored: HashMap<PathBuf, crate::notion::restore::TableRestore>,
   require_local_targets: bool,
   source_root: PathBuf,
   root: PathBuf,
@@ -112,6 +113,7 @@ impl ExportLinks {
       safe_assets.insert(full);
     }
     Ok(Self {
+      restored: HashMap::new(),
       require_local_targets: false,
       source_root,
       root,

@@ -46,6 +46,8 @@ jobs:
         run: cargo test --locked -p collab-rt-entity -p database-entity --lib --test serde_test
       - name: Verify the Wiki starter workspace
         run: cargo test --locked --lib -p workspace-template
+      - name: Verify Notion property preparation and view matching
+        run: python3 -m unittest discover -s script/notion_restore
       - name: Verify Notion conversion and attachment readback
         run: |
           cargo test --locked -p collab-importer --lib --test nested_document
@@ -105,6 +107,8 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-deep-link-startup.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-readable-paths.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-translation-copy.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-calendar-dates.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-notion-filter-single-select.patch"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
