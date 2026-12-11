@@ -1,0 +1,1655 @@
+[
+  {
+    "id": "project-kickoff-brief",
+    "title": "Project kickoff brief",
+    "category": "Project planning",
+    "description": "Agree on the outcome, scope and approval owner before work starts.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "What changes for the audience?"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example brief · Night Market is a fictional evening pop-up. Help people arriving by train find the entrance and reserve a tasting slot."
+      },
+      {
+        "type": "bullet",
+        "text": "Success measure — 120 completed reservations by opening night. The client lead owns the booking count."
+      },
+      {
+        "type": "heading",
+        "text": "Work we are agreeing to"
+      },
+      {
+        "type": "bullet",
+        "text": "Deliver one mobile booking page, one wayfinding card and three vertical clips."
+      },
+      {
+        "type": "bullet",
+        "text": "The venue team supplies the route map. Ticketing changes need a separate estimate."
+      },
+      {
+        "type": "heading",
+        "text": "First decision"
+      },
+      {
+        "type": "paragraph",
+        "text": "Choose the entrance shown on every asset by Tuesday. If the east gate is unavailable, switch all route references to the station steps."
+      },
+      {
+        "type": "todo",
+        "text": "Name the person who can approve the route and the person who can approve extra spend."
+      },
+      {
+        "type": "todo",
+        "text": "Record the approved scope and book the first creative review."
+      }
+    ]
+  },
+  {
+    "id": "milestone-map",
+    "title": "Milestone map",
+    "category": "Project planning",
+    "description": "Track what must be true before the next team can start.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Milestone",
+        "type": "text"
+      },
+      {
+        "name": "Proof of completion",
+        "type": "text"
+      },
+      {
+        "name": "Depends on",
+        "type": "text"
+      },
+      {
+        "name": "Owner",
+        "type": "text"
+      },
+      {
+        "name": "Stage",
+        "type": "select",
+        "options": [
+          "Planned",
+          "Ready",
+          "At risk",
+          "Accepted"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Route confirmed",
+        "Venue signs off the station-to-door map",
+        "Venue walkthrough",
+        "Producer",
+        "Accepted"
+      ],
+      [
+        "Location shoot",
+        "Entrance and backup route captured",
+        "Route confirmed",
+        "Director",
+        "Ready"
+      ],
+      [
+        "Booking page release",
+        "Reservation succeeds on a phone",
+        "Final route footage and booking link",
+        "Web lead",
+        "Planned"
+      ]
+    ]
+  },
+  {
+    "id": "risk-and-contingency-register",
+    "title": "Risk and contingency register",
+    "category": "Project planning",
+    "description": "Document the trigger, fallback and decision owner for each risk.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Risk",
+        "type": "text"
+      },
+      {
+        "name": "Watch for",
+        "type": "text"
+      },
+      {
+        "name": "Fallback",
+        "type": "text"
+      },
+      {
+        "name": "Decision owner",
+        "type": "text"
+      },
+      {
+        "name": "State",
+        "type": "select",
+        "options": [
+          "Watching",
+          "Triggered",
+          "Mitigated",
+          "Closed"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Exterior audio unusable",
+        "Sound check picks up passing trains",
+        "Record a clean voice track indoors",
+        "Sound lead",
+        "Watching"
+      ],
+      [
+        "Access window shortened",
+        "Venue can offer less than an hour",
+        "Shoot entrance sequence first and move inserts indoors",
+        "Producer",
+        "Triggered"
+      ],
+      [
+        "Booking link changes",
+        "Redirect fails the final device check",
+        "Use the verified short URL on removable signage",
+        "Account lead",
+        "Mitigated"
+      ]
+    ]
+  },
+  {
+    "id": "scope-change-request",
+    "title": "Scope change request",
+    "category": "Project planning",
+    "description": "Price a proposed change and capture an explicit decision.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Request"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · The client wants a second language version of the wayfinding card after copy lock. Requested by [name] on [date]."
+      },
+      {
+        "type": "heading",
+        "text": "Impact on the existing promise"
+      },
+      {
+        "type": "bullet",
+        "text": "Add a translator and a second proof. Example estimate is 4 hours of design and 2 hours of review."
+      },
+      {
+        "type": "bullet",
+        "text": "The original print slot holds until Thursday noon. A later decision moves delivery to the next run."
+      },
+      {
+        "type": "heading",
+        "text": "Choices for the approver"
+      },
+      {
+        "type": "bullet",
+        "text": "Add the translated card now and authorize [incremental cost]."
+      },
+      {
+        "type": "bullet",
+        "text": "Keep the print slot and deliver a translated digital card on [date]."
+      },
+      {
+        "type": "heading",
+        "text": "Decision record"
+      },
+      {
+        "type": "todo",
+        "text": "Record the selected option, approver, date and revised delivery promise."
+      },
+      {
+        "type": "todo",
+        "text": "Update the estimate and notify print production before releasing files."
+      }
+    ]
+  },
+  {
+    "id": "budget-working-sheet",
+    "title": "Budget working sheet",
+    "category": "Project planning",
+    "description": "Compare the approved allowance and working estimate for each cost.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Cost item",
+        "type": "text"
+      },
+      {
+        "name": "Basis of estimate",
+        "type": "text"
+      },
+      {
+        "name": "Allowance USD",
+        "type": "number"
+      },
+      {
+        "name": "Forecast USD",
+        "type": "number"
+      },
+      {
+        "name": "Owner",
+        "type": "text"
+      },
+      {
+        "name": "Cost status",
+        "type": "select",
+        "options": [
+          "Allowance",
+          "Quoted",
+          "Committed",
+          "Settled"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Location sound",
+        "One field recordist for shoot day",
+        "650",
+        "600",
+        "Producer",
+        "Quoted"
+      ],
+      [
+        "Caption finishing",
+        "Three clips and a second proof",
+        "300",
+        "360",
+        "Post lead",
+        "Committed"
+      ],
+      [
+        "Wayfinding proof",
+        "One print and one courier",
+        "90",
+        "75",
+        "Designer",
+        "Settled"
+      ]
+    ]
+  },
+  {
+    "id": "launch-readiness-review",
+    "title": "Launch readiness review",
+    "category": "Project planning",
+    "description": "Make a go or hold decision with evidence and a fallback.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Release window"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · Open Night Market reservations at 10 a.m. local time. The account lead calls go or hold while the web lead operates the booking page."
+      },
+      {
+        "type": "heading",
+        "text": "Checks at the decision meeting"
+      },
+      {
+        "type": "todo",
+        "text": "Complete one reservation on a phone and attach the confirmation reference."
+      },
+      {
+        "type": "todo",
+        "text": "Read the entrance directions against the venue-approved map."
+      },
+      {
+        "type": "todo",
+        "text": "Confirm the person on support duty can see new reservations."
+      },
+      {
+        "type": "heading",
+        "text": "Hold conditions"
+      },
+      {
+        "type": "bullet",
+        "text": "Hold if bookings fail or the map sends visitors to a closed gate. Log the failure, owner and next decision time."
+      },
+      {
+        "type": "heading",
+        "text": "Decision and first check"
+      },
+      {
+        "type": "paragraph",
+        "text": "Record [go or hold], [decision maker] and [time]. On go, recheck the first public booking. On hold, publish the approved holding copy."
+      }
+    ]
+  },
+  {
+    "id": "creative-treatment",
+    "title": "Creative treatment",
+    "category": "Creative production",
+    "description": "Turn an audience insight into a shootable creative direction.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "The idea in one scene"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · A visitor follows the sound of a ladle hitting a pot from the station steps to the first stall. The audience should feel they could find the market without a map."
+      },
+      {
+        "type": "heading",
+        "text": "Visual and sound rules"
+      },
+      {
+        "type": "bullet",
+        "text": "Stay at walking height. Repeat the yellow awning at each turn so the route reads on a small screen."
+      },
+      {
+        "type": "bullet",
+        "text": "Record the ladle, footsteps and crowd separately. Leave a beat of quiet before the reveal."
+      },
+      {
+        "type": "heading",
+        "text": "What must survive the cut"
+      },
+      {
+        "type": "bullet",
+        "text": "Open with a recognizable station exit. End on the actual entrance and a legible booking instruction."
+      },
+      {
+        "type": "heading",
+        "text": "Review question"
+      },
+      {
+        "type": "todo",
+        "text": "Ask the client to choose between the walk-through opening and the stall-first opening."
+      },
+      {
+        "type": "todo",
+        "text": "Record which route, sound cue and final frame the director should protect."
+      }
+    ]
+  },
+  {
+    "id": "shot-list",
+    "title": "Shot list",
+    "category": "Creative production",
+    "description": "Plan the coverage, setup and handoff for each shot.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Shot",
+        "type": "text"
+      },
+      {
+        "name": "Framing and action",
+        "type": "text"
+      },
+      {
+        "name": "Setup",
+        "type": "text"
+      },
+      {
+        "name": "Needed for",
+        "type": "text"
+      },
+      {
+        "name": "Capture state",
+        "type": "select",
+        "options": [
+          "Planned",
+          "Set",
+          "Captured",
+          "Pickup"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Station exit reveal",
+        "Wide vertical frame follows a hand pointing left",
+        "Exterior at dusk",
+        "Opening geography",
+        "Planned"
+      ],
+      [
+        "Awning match cut",
+        "Locked close-up of yellow fabric in motion",
+        "Market entrance",
+        "Transition",
+        "Set"
+      ],
+      [
+        "Ticket scan insert",
+        "Over-shoulder frame with readable confirmation",
+        "Indoor counter",
+        "Booking explainer",
+        "Pickup"
+      ]
+    ]
+  },
+  {
+    "id": "shoot-day-call-sheet",
+    "title": "Shoot day call sheet",
+    "category": "Creative production",
+    "description": "Give the crew a runnable day with access, timings and handoffs.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Arrival"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example day · Crew call 15:00 local time at the station-side gate. Replace the sample times and add the confirmed address, access contact and meeting point."
+      },
+      {
+        "type": "heading",
+        "text": "Run of day"
+      },
+      {
+        "type": "bullet",
+        "text": "15:15 · Producer leads the venue walk. Sound records ambient noise before traders open."
+      },
+      {
+        "type": "bullet",
+        "text": "16:00 · Camera captures the route in walking order while daylight holds."
+      },
+      {
+        "type": "bullet",
+        "text": "17:30 · Food inserts at stall two. Media lead makes the first verified copy before wrap."
+      },
+      {
+        "type": "heading",
+        "text": "If the venue changes"
+      },
+      {
+        "type": "paragraph",
+        "text": "The producer confirms the covered entrance with the venue and sends one revised meeting point to the crew."
+      },
+      {
+        "type": "heading",
+        "text": "Before release"
+      },
+      {
+        "type": "todo",
+        "text": "Fill in the on-site lead, venue contact, nearest staffed help point and wrap time."
+      },
+      {
+        "type": "todo",
+        "text": "Confirm each department has acknowledged its call and the media handoff."
+      }
+    ]
+  },
+  {
+    "id": "edit-notes-log",
+    "title": "Edit notes log",
+    "category": "Creative production",
+    "description": "Turn timecoded review comments into verifiable edit decisions.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Timecode and cut",
+        "type": "text"
+      },
+      {
+        "name": "Observation",
+        "type": "text"
+      },
+      {
+        "name": "Change requested",
+        "type": "text"
+      },
+      {
+        "name": "Cut owner",
+        "type": "text"
+      },
+      {
+        "name": "Review state",
+        "type": "select",
+        "options": [
+          "New",
+          "Agreed",
+          "In cut",
+          "Verified"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "00:02 · rough cut 1",
+        "Entrance is hidden by the crowd",
+        "Use the clear station exit take",
+        "Editor",
+        "Agreed"
+      ],
+      [
+        "00:09 · rough cut 1",
+        "Caption obscures the ticket scanner",
+        "Move the caption above the device",
+        "Motion designer",
+        "In cut"
+      ],
+      [
+        "00:16 · rough cut 2",
+        "Booking card disappears too quickly",
+        "Hold the final frame for two beats",
+        "Editor",
+        "New"
+      ]
+    ]
+  },
+  {
+    "id": "asset-delivery-manifest",
+    "title": "Asset delivery manifest",
+    "category": "Creative production",
+    "description": "Check every export against its destination and acceptance criteria.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Deliverable",
+        "type": "text"
+      },
+      {
+        "name": "Destination",
+        "type": "text"
+      },
+      {
+        "name": "Export spec",
+        "type": "text"
+      },
+      {
+        "name": "Acceptance check",
+        "type": "text"
+      },
+      {
+        "name": "Handoff",
+        "type": "select",
+        "options": [
+          "In progress",
+          "Ready to check",
+          "Delivered",
+          "Accepted"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Route teaser",
+        "Organic social",
+        "1080 × 1920 MP4 with captions",
+        "All directions readable with sound off",
+        "Ready to check"
+      ],
+      [
+        "Venue card",
+        "Print vendor",
+        "A6 press PDF with vendor bleed",
+        "Approved arrow and proof size match",
+        "In progress"
+      ],
+      [
+        "Booking still",
+        "Client homepage",
+        "1600 × 900 JPEG",
+        "Mobile crop keeps the entrance visible",
+        "Delivered"
+      ]
+    ]
+  },
+  {
+    "id": "sound-and-music-brief",
+    "title": "Sound and music brief",
+    "category": "Creative production",
+    "description": "Specify cues, recording needs and clearance evidence for the mix.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Listening brief"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · Build the route using real market sound. The opening should work over phone speakers before the crowd gets loud."
+      },
+      {
+        "type": "heading",
+        "text": "Cue map"
+      },
+      {
+        "type": "bullet",
+        "text": "Station exit · A single ladle tap leads into footsteps. Record a clean version away from the crowd."
+      },
+      {
+        "type": "bullet",
+        "text": "At the awning · Fade in stall voices under the route narration. Keep directions intelligible."
+      },
+      {
+        "type": "heading",
+        "text": "Sources and permission"
+      },
+      {
+        "type": "paragraph",
+        "text": "For each music or library cue, enter [source], [approved use], [term] and [evidence link]. Mark unresolved cues for replacement before delivery."
+      },
+      {
+        "type": "heading",
+        "text": "Mix handoff"
+      },
+      {
+        "type": "todo",
+        "text": "Deliver narration, ambience and music stems alongside the full mix."
+      },
+      {
+        "type": "todo",
+        "text": "Play the vertical cut through a phone speaker and note any words that disappear."
+      }
+    ]
+  },
+  {
+    "id": "casting-shortlist",
+    "title": "Casting shortlist",
+    "category": "Creator and talent operations",
+    "description": "Compare creative fit, availability and the next casting decision.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Creator alias",
+        "type": "text"
+      },
+      {
+        "name": "Reason to cast",
+        "type": "text"
+      },
+      {
+        "name": "Availability",
+        "type": "text"
+      },
+      {
+        "name": "Open question",
+        "type": "text"
+      },
+      {
+        "name": "Casting stage",
+        "type": "select",
+        "options": [
+          "Research",
+          "Shortlist",
+          "Hold",
+          "Selected",
+          "Passed"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Sample creator A",
+        "Makes station-to-venue walks easy to follow",
+        "Evenings after 17:00",
+        "Can they film on the agreed route?",
+        "Shortlist"
+      ],
+      [
+        "Sample creator B",
+        "Records excellent close-up kitchen sound",
+        "Shoot day only",
+        "Can the venue support a quiet take?",
+        "Hold"
+      ],
+      [
+        "Sample creator C",
+        "Hosts short interviews with local traders",
+        "Weekend window",
+        "Who can approve the trader list?",
+        "Research"
+      ]
+    ]
+  },
+  {
+    "id": "talent-outreach-queue",
+    "title": "Talent outreach queue",
+    "category": "Creator and talent operations",
+    "description": "Keep a single next move and owner for each conversation.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Conversation",
+        "type": "text"
+      },
+      {
+        "name": "Pitch angle",
+        "type": "text"
+      },
+      {
+        "name": "Last touch",
+        "type": "text"
+      },
+      {
+        "name": "Next move",
+        "type": "text"
+      },
+      {
+        "name": "Owner",
+        "type": "text"
+      },
+      {
+        "name": "Outreach stage",
+        "type": "select",
+        "options": [
+          "Draft",
+          "Sent",
+          "In conversation",
+          "Booked",
+          "Closed"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Creator A · route walk",
+        "First-person journey from the station",
+        "Intro sent Monday",
+        "Follow up Thursday with the route sketch",
+        "Talent lead",
+        "Sent"
+      ],
+      [
+        "Creator B · kitchen sound",
+        "Sound-led stall portrait",
+        "Asked about recording access",
+        "Confirm stall access before quoting dates",
+        "Producer",
+        "In conversation"
+      ],
+      [
+        "Creator C · trader Q&A",
+        "Meet three makers in one minute",
+        "Introduction pending",
+        "Send the interview premise and response window",
+        "Coordinator",
+        "Draft"
+      ]
+    ]
+  },
+  {
+    "id": "creator-assignment-brief",
+    "title": "Creator assignment brief",
+    "category": "Creator and talent operations",
+    "description": "Give a creator a clear deliverable, room to interpret it and an approval route.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Assignment"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · Film the walk from the station to Night Market in your own voice. Someone visiting for the first time should recognize the gate and know how to reserve."
+      },
+      {
+        "type": "heading",
+        "text": "Deliverables and boundaries"
+      },
+      {
+        "type": "bullet",
+        "text": "One 25–35 second vertical master plus a caption draft. Include the confirmed entrance and an accurate booking instruction."
+      },
+      {
+        "type": "bullet",
+        "text": "Choose the opening line and a favorite stall. Confirm permission before featuring an identifiable guest."
+      },
+      {
+        "type": "heading",
+        "text": "Review path"
+      },
+      {
+        "type": "bullet",
+        "text": "Send an outline on [date]. The talent lead returns one consolidated set of notes on [date]. Record final client approval before scheduling."
+      },
+      {
+        "type": "heading",
+        "text": "Before you post"
+      },
+      {
+        "type": "todo",
+        "text": "Replace the sample deadline, agreed usage, disclosure wording and posting account with the approved details."
+      },
+      {
+        "type": "todo",
+        "text": "Return the live URL, posting time and first reporting window to the talent lead."
+      }
+    ]
+  },
+  {
+    "id": "usage-rights-register",
+    "title": "Usage rights register",
+    "category": "Creator and talent operations",
+    "description": "Log granted uses, evidence and the action due before a term ends.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Asset and creator",
+        "type": "text"
+      },
+      {
+        "name": "Allowed channels",
+        "type": "text"
+      },
+      {
+        "name": "Territory and term",
+        "type": "text"
+      },
+      {
+        "name": "Evidence to attach",
+        "type": "text"
+      },
+      {
+        "name": "Rights state",
+        "type": "select",
+        "options": [
+          "Awaiting evidence",
+          "Cleared",
+          "Review due",
+          "Expired"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Route walk · Creator A",
+        "Brand organic social only",
+        "US · 30 days from first post",
+        "Attach signed usage schedule and first-post date",
+        "Awaiting evidence"
+      ],
+      [
+        "Kitchen portrait · Creator B",
+        "Event landing page",
+        "US · event weekend only",
+        "Attach approval for web placement",
+        "Review due"
+      ],
+      [
+        "Trader interview · Creator C",
+        "Creator channel only",
+        "Original post remains live",
+        "Attach signed creator-only use clause",
+        "Cleared"
+      ]
+    ]
+  },
+  {
+    "id": "talent-negotiation-memo",
+    "title": "Talent negotiation memo",
+    "category": "Creator and talent operations",
+    "description": "Prepare a counteroffer and record exactly which terms still need agreement.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Offer on the table"
+      },
+      {
+        "type": "paragraph",
+        "text": "Fictional example · Creator B proposes $1,400 for a sound-led stall portrait. Their quote includes one revision and a post on their own channel."
+      },
+      {
+        "type": "heading",
+        "text": "What the studio needs"
+      },
+      {
+        "type": "bullet",
+        "text": "Delivery · One captioned vertical master and a clean file by [date]."
+      },
+      {
+        "type": "bullet",
+        "text": "Usage · A separate price for 30 days of brand organic use. Ask for the start date and where the asset may appear."
+      },
+      {
+        "type": "heading",
+        "text": "Counteroffer"
+      },
+      {
+        "type": "paragraph",
+        "text": "Offer [fee] for [deliverables]. If the fee ceiling holds, drop the clean cut before reducing the review window. The producer confirms which trade is acceptable."
+      },
+      {
+        "type": "heading",
+        "text": "Close the conversation"
+      },
+      {
+        "type": "todo",
+        "text": "Record accepted terms, outstanding items and the internal approver."
+      },
+      {
+        "type": "todo",
+        "text": "Route the agreed summary for contracting before confirming the booking."
+      }
+    ]
+  },
+  {
+    "id": "creator-posting-handoff",
+    "title": "Creator posting handoff",
+    "category": "Creator and talent operations",
+    "description": "Move an approved post from the talent team to publishing and measurement.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Approved post"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · Creator A’s station walk is cleared for their vertical feed on opening morning. Replace this example with the approved asset version, caption and approval record."
+      },
+      {
+        "type": "heading",
+        "text": "Publisher checks"
+      },
+      {
+        "type": "todo",
+        "text": "Match the export and caption to the approval record."
+      },
+      {
+        "type": "todo",
+        "text": "Confirm platform, local posting time, disclosure and destination link with the creator."
+      },
+      {
+        "type": "heading",
+        "text": "First hour"
+      },
+      {
+        "type": "bullet",
+        "text": "Talent lead checks the live link and caption. If the booking link is wrong, contact the creator and record the correction time."
+      },
+      {
+        "type": "heading",
+        "text": "Evidence for reporting"
+      },
+      {
+        "type": "todo",
+        "text": "Save the live URL and timestamp. Assign the person collecting reach and saves at the agreed cutoff."
+      },
+      {
+        "type": "todo",
+        "text": "Hand the results and any placement limitations to the reporting owner."
+      }
+    ]
+  },
+  {
+    "id": "weekly-client-update",
+    "title": "Weekly client update",
+    "category": "Client reporting",
+    "description": "Give a client the week’s outcome, next milestone and one clear ask.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "This week"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · The mobile booking page passed device review, and two of three clips have approved captions. The third clip is waiting on a revised entrance shot."
+      },
+      {
+        "type": "heading",
+        "text": "What changed for the plan"
+      },
+      {
+        "type": "bullet",
+        "text": "The pickup moves the final clip into Friday’s delivery. The booking launch can still proceed on Thursday."
+      },
+      {
+        "type": "heading",
+        "text": "Decision requested"
+      },
+      {
+        "type": "paragraph",
+        "text": "Please choose the station or awning opening by 14:00 Thursday. The editor recommends the station opening because viewers can recognize the first turn."
+      },
+      {
+        "type": "heading",
+        "text": "Next check-in"
+      },
+      {
+        "type": "todo",
+        "text": "Add the evidence link for each completed deliverable."
+      },
+      {
+        "type": "todo",
+        "text": "Name the owner and due time for the pickup, then replace the example with this week’s facts."
+      }
+    ]
+  },
+  {
+    "id": "measurement-plan",
+    "title": "Measurement plan",
+    "category": "Client reporting",
+    "description": "Agree on definitions, sources and collection windows before reporting.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Metric",
+        "type": "text"
+      },
+      {
+        "name": "Definition",
+        "type": "text"
+      },
+      {
+        "name": "Source",
+        "type": "text"
+      },
+      {
+        "name": "Collection window",
+        "type": "text"
+      },
+      {
+        "name": "Reporting owner",
+        "type": "text"
+      },
+      {
+        "name": "Readiness",
+        "type": "select",
+        "options": [
+          "Proposed",
+          "Agreed",
+          "Instrumented",
+          "Validated"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Completed reservations",
+        "Unique confirmed bookings excluding test orders",
+        "Booking export",
+        "Launch through last admission",
+        "Client analyst",
+        "Agreed"
+      ],
+      [
+        "Route completion rate",
+        "Completed video plays divided by video starts",
+        "Channel insights",
+        "First 7 days per post",
+        "Social lead",
+        "Instrumented"
+      ],
+      [
+        "Entrance questions",
+        "Messages asking how to find the venue",
+        "Support tag report",
+        "Event weekend",
+        "Account lead",
+        "Proposed"
+      ]
+    ]
+  },
+  {
+    "id": "performance-scorecard",
+    "title": "Performance scorecard",
+    "category": "Client reporting",
+    "description": "Compare actuals to targets over the same window and explain the gap.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Metric and unit",
+        "type": "text"
+      },
+      {
+        "name": "Window",
+        "type": "text"
+      },
+      {
+        "name": "Target",
+        "type": "number"
+      },
+      {
+        "name": "Actual",
+        "type": "number"
+      },
+      {
+        "name": "Source and exclusions",
+        "type": "text"
+      },
+      {
+        "name": "Interpretation",
+        "type": "text"
+      }
+    ],
+    "rows": [
+      [
+        "Reservations · bookings",
+        "Launch week",
+        "120",
+        "108",
+        "Booking export without test orders",
+        "Twelve below plan. Check remaining session availability."
+      ],
+      [
+        "Completed plays · percent",
+        "First seven days",
+        "35",
+        "41",
+        "Native video insights for the route clip",
+        "The cut held attention past the final turn."
+      ],
+      [
+        "Entrance queries · messages",
+        "Event weekend",
+        "15",
+        "9",
+        "Support inbox tagged directions",
+        "Below the maximum of fifteen. Check whether untagged questions were missed."
+      ]
+    ]
+  },
+  {
+    "id": "campaign-readout",
+    "title": "Campaign readout",
+    "category": "Client reporting",
+    "description": "Connect the client’s original question to evidence and a next decision.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Question we agreed to answer"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · Did the route clips help first-time visitors find Night Market and reserve?"
+      },
+      {
+        "type": "heading",
+        "text": "What happened"
+      },
+      {
+        "type": "bullet",
+        "text": "Example results · 108 reservations against a target of 120. Nine entrance questions came through support. Link the dated exports and define the reporting window."
+      },
+      {
+        "type": "heading",
+        "text": "What the evidence supports"
+      },
+      {
+        "type": "paragraph",
+        "text": "Support questions point to confusion at the second turn. Bookings include direct traffic, so the total alone cannot identify the effect of the clips."
+      },
+      {
+        "type": "heading",
+        "text": "Next decision"
+      },
+      {
+        "type": "todo",
+        "text": "Choose whether to fund a clearer second-turn shot for the next event."
+      },
+      {
+        "type": "todo",
+        "text": "Assign an owner to tag route traffic and record the comparison window before the next release."
+      }
+    ]
+  },
+  {
+    "id": "experiment-log",
+    "title": "Experiment log",
+    "category": "Client reporting",
+    "description": "Record the hypothesis, comparison rule and resulting production decision.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Experiment",
+        "type": "text"
+      },
+      {
+        "name": "Hypothesis",
+        "type": "text"
+      },
+      {
+        "name": "Primary measure",
+        "type": "text"
+      },
+      {
+        "name": "Decision rule",
+        "type": "text"
+      },
+      {
+        "name": "Result or next step",
+        "type": "text"
+      },
+      {
+        "name": "Stage",
+        "type": "select",
+        "options": [
+          "Designed",
+          "Running",
+          "Read out",
+          "Inconclusive"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Station versus stall opener",
+        "A recognizable station keeps more viewers through the first turn",
+        "Three-second retention",
+        "Compare equal windows on the same channel",
+        "Collect both cuts over the first weekend",
+        "Running"
+      ],
+      [
+        "Spoken versus written directions",
+        "Spoken directions reduce repeat entrance questions",
+        "Tagged questions per 100 bookings",
+        "Hold route and posting time fixed",
+        "Agree support tagging before launch",
+        "Designed"
+      ],
+      [
+        "Short versus long end card",
+        "A longer hold increases booking taps",
+        "Tracked taps per completed play",
+        "Review only if both links were instrumented",
+        "One link was untagged. Repeat with validated links.",
+        "Inconclusive"
+      ]
+    ]
+  },
+  {
+    "id": "client-decision-recap",
+    "title": "Client decision recap",
+    "category": "Client reporting",
+    "description": "Create a record of what the client approved and what the team owes next.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Decision requested"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · Choose the end frame for the route clip so the finishing team can deliver tomorrow."
+      },
+      {
+        "type": "heading",
+        "text": "Record of approval"
+      },
+      {
+        "type": "bullet",
+        "text": "Selected option · Yellow awning with the short booking URL."
+      },
+      {
+        "type": "bullet",
+        "text": "Rationale · It matches the physical entrance and leaves room for captions."
+      },
+      {
+        "type": "bullet",
+        "text": "Confirm [approver], [decision date], [asset version] and [link to approval]."
+      },
+      {
+        "type": "heading",
+        "text": "Consequences"
+      },
+      {
+        "type": "paragraph",
+        "text": "The editor can finish the route clip. The producer still needs venue confirmation for the print card, which uses a different crop."
+      },
+      {
+        "type": "todo",
+        "text": "Send the approved frame to finishing and log its delivery owner."
+      },
+      {
+        "type": "todo",
+        "text": "Set a follow-up for each item the decision leaves open."
+      }
+    ]
+  },
+  {
+    "id": "studio-weekly-huddle",
+    "title": "Studio weekly huddle",
+    "category": "Team operations",
+    "description": "Use the team meeting to resolve cross-project decisions and assign follow-through.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Before the meeting"
+      },
+      {
+        "type": "todo",
+        "text": "Each project lead adds one decision they need and the date it becomes urgent."
+      },
+      {
+        "type": "heading",
+        "text": "Decisions on the floor"
+      },
+      {
+        "type": "bullet",
+        "text": "Example · Two shoots need the same sound kit on Thursday. The producers can stagger calls or rent a second kit."
+      },
+      {
+        "type": "bullet",
+        "text": "Record the chosen option, who owns it and who needs the answer before work continues."
+      },
+      {
+        "type": "heading",
+        "text": "Capacity check"
+      },
+      {
+        "type": "paragraph",
+        "text": "Ask who has a delivery inside the next two working days and which handoff still lacks an owner."
+      },
+      {
+        "type": "heading",
+        "text": "Close"
+      },
+      {
+        "type": "todo",
+        "text": "Read back decisions and owners. Set a check-in for any unresolved conflict."
+      },
+      {
+        "type": "todo",
+        "text": "Carry forward only items with a named next action."
+      }
+    ]
+  },
+  {
+    "id": "capacity-planner",
+    "title": "Capacity planner",
+    "category": "Team operations",
+    "description": "Compare available hours with committed work and agree a relief plan.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Role and week",
+        "type": "text"
+      },
+      {
+        "name": "Available hours",
+        "type": "number"
+      },
+      {
+        "name": "Booked hours",
+        "type": "number"
+      },
+      {
+        "name": "Largest commitment",
+        "type": "text"
+      },
+      {
+        "name": "Adjustment",
+        "type": "text"
+      },
+      {
+        "name": "Load",
+        "type": "select",
+        "options": [
+          "Open",
+          "Balanced",
+          "Overbooked"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Editor · launch week",
+        "32",
+        "38",
+        "Route clip and two cutdowns",
+        "Move one cutdown to the assistant editor",
+        "Overbooked"
+      ],
+      [
+        "Producer · launch week",
+        "30",
+        "30",
+        "Shoot and venue coordination",
+        "Protect the two-hour handoff window",
+        "Balanced"
+      ],
+      [
+        "Designer · launch week",
+        "28",
+        "22",
+        "Wayfinding proof",
+        "Offer six hours for booking-page exports",
+        "Open"
+      ]
+    ]
+  },
+  {
+    "id": "new-teammate-first-week",
+    "title": "New teammate first week",
+    "category": "Team operations",
+    "description": "Give a new teammate a first assignment, a buddy and a way to check progress.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Welcome and context"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · A production coordinator joins during prep. Their first assignment is to assemble the route-shoot handoff with the producer."
+      },
+      {
+        "type": "heading",
+        "text": "First day with the buddy"
+      },
+      {
+        "type": "todo",
+        "text": "Add the buddy, project lead and check-in times. Ask the teammate to find the current brief and explain the next decision."
+      },
+      {
+        "type": "todo",
+        "text": "Confirm access to the project space and required tools through the normal owner."
+      },
+      {
+        "type": "heading",
+        "text": "First independent task"
+      },
+      {
+        "type": "bullet",
+        "text": "Build the handoff with the approved route, call time and delivery owner. The buddy reviews it before it reaches the crew."
+      },
+      {
+        "type": "heading",
+        "text": "End-of-week conversation"
+      },
+      {
+        "type": "paragraph",
+        "text": "What took the longest to find? Which decision could you now make on your own? Give each unresolved question an owner and date."
+      }
+    ]
+  },
+  {
+    "id": "vendor-booking-desk",
+    "title": "Vendor booking desk",
+    "category": "Team operations",
+    "description": "Take a vendor from availability check through delivery and reconciliation.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Booking",
+        "type": "text"
+      },
+      {
+        "name": "Scope to confirm",
+        "type": "text"
+      },
+      {
+        "name": "Quote USD",
+        "type": "number"
+      },
+      {
+        "name": "Proof needed",
+        "type": "text"
+      },
+      {
+        "name": "Owner",
+        "type": "text"
+      },
+      {
+        "name": "Booking stage",
+        "type": "select",
+        "options": [
+          "Sourcing",
+          "On hold",
+          "Confirmed",
+          "Delivered",
+          "Reconciled"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Field recorder",
+        "Half-day kit and operator",
+        "600",
+        "Written hold and cancellation deadline",
+        "Producer",
+        "On hold"
+      ],
+      [
+        "Proof printer",
+        "Two A6 proofs and local courier",
+        "75",
+        "Approved paper swatch and delivery time",
+        "Design lead",
+        "Confirmed"
+      ],
+      [
+        "Caption reviewer",
+        "Proofread three vertical clips",
+        "180",
+        "Timed caption files and final invoice",
+        "Post lead",
+        "Delivered"
+      ]
+    ]
+  },
+  {
+    "id": "studio-request-triage",
+    "title": "Studio request triage",
+    "category": "Team operations",
+    "description": "Route incoming requests by impact, owner and the next decision.",
+    "layout": "grid",
+    "fields": [
+      {
+        "name": "Request",
+        "type": "text"
+      },
+      {
+        "name": "Requester role",
+        "type": "text"
+      },
+      {
+        "name": "Impact if delayed",
+        "type": "text"
+      },
+      {
+        "name": "Routing owner",
+        "type": "text"
+      },
+      {
+        "name": "Next action",
+        "type": "text"
+      },
+      {
+        "name": "Queue",
+        "type": "select",
+        "options": [
+          "New",
+          "Needs detail",
+          "Scheduled",
+          "Resolved"
+        ]
+      }
+    ],
+    "rows": [
+      [
+        "Replace route map in brief",
+        "Producer",
+        "Crew could use an obsolete entrance",
+        "Project lead",
+        "Confirm venue revision and link the new master",
+        "New"
+      ],
+      [
+        "Add an extra language proof",
+        "Account lead",
+        "Print cutoff may move",
+        "Studio manager",
+        "Ask for decision deadline and budget owner",
+        "Needs detail"
+      ],
+      [
+        "Recover missing caption export",
+        "Editor",
+        "Delivery package is incomplete",
+        "Post lead",
+        "Re-export from the approved timeline",
+        "Scheduled"
+      ]
+    ]
+  },
+  {
+    "id": "project-retrospective",
+    "title": "Project retrospective",
+    "category": "Team operations",
+    "description": "Capture a repeatable improvement and assign someone to test it on the next job.",
+    "layout": "document",
+    "blocks": [
+      {
+        "type": "heading",
+        "text": "Reconstruct one moment"
+      },
+      {
+        "type": "paragraph",
+        "text": "Example · On shoot day the crew discovered the station exit was closed. The revised route arrived after the first camera setup."
+      },
+      {
+        "type": "heading",
+        "text": "What helped and what cost time"
+      },
+      {
+        "type": "bullet",
+        "text": "Helped · The venue lead could approve a new meeting point on site."
+      },
+      {
+        "type": "bullet",
+        "text": "Cost time · The call sheet and shot list pointed to different versions of the route."
+      },
+      {
+        "type": "heading",
+        "text": "Change to test"
+      },
+      {
+        "type": "paragraph",
+        "text": "Add a single route-version reference to the pre-call check. The next producer tests it on one shoot and records whether every department opened the same map."
+      },
+      {
+        "type": "heading",
+        "text": "Follow-through"
+      },
+      {
+        "type": "todo",
+        "text": "Name the experiment owner and the next job where they will test it."
+      },
+      {
+        "type": "todo",
+        "text": "Set a review date and decide what would justify adopting the change studio-wide."
+      }
+    ]
+  }
+]

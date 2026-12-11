@@ -369,7 +369,10 @@ where
             && last.message().payload_size() < self.config.maximum_payload_size
             && last.mergeable()
             && next.mergeable()
-            && last.merge(&next, &self.config.maximum_payload_size).is_ok();
+            && matches!(
+              last.merge(&next, &self.config.maximum_payload_size),
+              Ok(true)
+            );
           if can_merge {
             merged_ids
               .entry(last.msg_id())
@@ -684,5 +687,73 @@ where
 {
   fn cmp(&self, other: &Self) -> std::cmp::Ordering {
     self.inner.cmp(&other.inner)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use client_api_entity::CollabType;
+  use collab_rt_entity::UpdateSync;
+  use collab_rt_protocol::{Message, SyncMessage};
+  use uuid::Uuid;
+  use yrs::updates::encoder::Encode;
+  use yrs::{Doc, ReadTxn, StateVector, Text, Transact};
+
+  #[tokio::test]
+  async fn keeps_local_update_when_periodic_state_check_cannot_merge() {
+    let device_id = "stress-test-device";
+    let origin = CollabOrigin::Client(CollabClient {
+      uid: 1,
+      device_id: device_id.to_string(),
+    });
+    let object = SyncObject::new(
+      Uuid::new_v4(),
+      Uuid::new_v4(),
+      CollabType::Document,
+      device_id,
+    );
+    let object_id = object.object_id.to_string();
+    let (notifier, _receiver) = watch::channel(SinkSignal::Proceed);
+    let (sync_state, _sync_receiver) = broadcast::channel(2);
+    let sink = CollabSink::new(
+      1,
+      object,
+      futures_util::sink::drain(),
+      notifier,
+      sync_state,
+      SinkConfig::default(),
+    );
+
+    let doc = Doc::new();
+    let text = doc.get_or_insert_text("text-id");
+    text.insert(&mut doc.transact_mut(), 0, "keep this edit");
+    let update = doc
+      .transact()
+      .encode_state_as_update_v1(&StateVector::default());
+    let state_check = Message::Sync(SyncMessage::SyncStep1(StateVector::default())).encode_v1();
+    let local_edit = Message::Sync(SyncMessage::Update(update)).encode_v1();
+
+    for payload in [&state_check, &local_edit] {
+      sink.queue_msg(|msg_id| {
+        ClientCollabMessage::new_update_sync(UpdateSync::new(
+          origin.clone(),
+          object_id.clone(),
+          payload.to_vec(),
+          msg_id,
+        ))
+      });
+    }
+
+    let mut queue = sink.message_queue.lock();
+    assert_eq!(queue.len(), 2);
+    assert_eq!(
+      queue.pop().unwrap().message().payload().as_ref(),
+      state_check
+    );
+    assert_eq!(
+      queue.pop().unwrap().message().payload().as_ref(),
+      local_edit
+    );
   }
 }
