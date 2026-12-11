@@ -502,6 +502,18 @@ export async function verifyImportedRowInBrowser({
       await session('POST', '/back', {});
       await expectBrowserUrl(session, documentUrl, 'Back from the projected sidebar did not restore the original Index URL');
 
+      const callout = `#editor-${browser.viewId} [data-block-type="callout"]`;
+      await findVisibleText(session, `${callout} [data-testid="callout-icon-button"]`, '🧭',
+        'The imported callout did not render its source emoji');
+      await findVisibleText(session, `${callout} [data-slate-string]`, 'Quick links',
+        'The imported callout did not display its heading');
+      const calloutLink = await findVisibleText(session,
+        `${callout} [data-block-type="paragraph"] [data-slate-string]`, 'Open Reviews from callout',
+        'The imported callout did not display its nested Reviews link');
+      await followBrowserLink(session, calloutLink, new URL(canonicalDatabasePath, browser.origin),
+        'The imported callout link did not open the readable Reviews URL');
+      await session('POST', '/url', { url: documentUrl.href });
+
       await session('POST', '/goog/cdp/execute', {
         cmd: 'Browser.setDownloadBehavior', params: { behavior: 'allow', downloadPath: downloads },
       });

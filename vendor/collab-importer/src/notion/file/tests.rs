@@ -469,6 +469,211 @@ fn files_only_in_mixed_text_cells_get_a_native_download_on_the_attachment_page()
 }
 
 #[tokio::test]
+async fn emoji_aside_becomes_an_editable_callout_with_scoped_database_links() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let file = root.join("Index.md");
+  let tables = root.join("Company Home");
+  fs::create_dir(&tables).unwrap();
+  let first = tables.join("Candidates 123456781234123412341234567890ab_all.csv");
+  let second = tables.join("Jobs 123456781234123412341234567890cd_all.csv");
+  for table in [&first, &second] {
+    fs::write(table, "Name\nA row").unwrap();
+  }
+  let links = ExportLinks::new(
+    root,
+    HashMap::from([
+      (first, ImportTarget::Page("candidates".into())),
+      (second, ImportTarget::Page("jobs".into())),
+    ]),
+    HashSet::new(),
+  )
+  .unwrap()
+  .require_local_targets(true);
+  let md = "# Subject\n\n<aside>\n📌 QUICK LINKS\n\n[Candidates](Company%20Home/Candidates%20123456781234123412341234567890ab_all.csv)\n\n[Jobs](Company%20Home/Jobs%20123456781234123412341234567890cd_all.csv)\n\n</aside>\n\nOutside the callout.";
+  let (doc, resources) = links
+    .render_markdown(&file, md, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  assert!(resources.files.is_empty());
+  let data = doc.get_document_data().unwrap();
+  let root = &data.blocks[&data.page_id];
+  let [before, callout, after] = data.meta.children_map[&root.children].as_slice() else {
+    panic!("expected exactly the heading, a native callout, and the trailing paragraph");
+  };
+  let callout = &data.blocks[callout];
+  let texts = data.meta.text_map.as_ref().unwrap();
+  let delta = |block: &collab_document::blocks::Block| {
+    serde_json::from_str::<serde_json::Value>(&texts[block.external_id.as_ref().unwrap()]).unwrap()
+  };
+  assert_eq!(delta(&data.blocks[before])[0]["insert"], "Subject");
+  assert_eq!(callout.ty, "callout");
+  assert_eq!(callout.data["icon"], "📌");
+  assert_eq!(
+    delta(callout),
+    serde_json::json!([{"insert": "QUICK LINKS"}])
+  );
+  let children = &data.meta.children_map[&callout.children];
+  assert_eq!(children.len(), 2);
+  for (id, (title, href)) in children.iter().zip([
+    ("Candidates", "https://wiki.example/app/w/candidates"),
+    ("Jobs", "https://wiki.example/app/w/jobs"),
+  ]) {
+    let block = &data.blocks[id];
+    assert_eq!(block.parent, callout.id);
+    assert_eq!(block.ty, "paragraph");
+    let text = delta(block);
+    assert_eq!(text[0]["insert"], title);
+    assert_eq!(text[0]["attributes"]["href"], href);
+  }
+  assert_eq!(
+    delta(&data.blocks[after])[0]["insert"],
+    "Outside the callout."
+  );
+  let all_text = texts.values().cloned().collect::<Vec<_>>().join(" ");
+  assert!(!all_text.contains("<aside>"));
+  assert!(!all_text.contains("</aside>"));
+}
+
+#[tokio::test]
+async fn emoji_callout_retains_a_native_protected_attachment() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let file = root.join("Index.md");
+  let image = root.join("photo.png");
+  fs::write(&image, b"test attachment").unwrap();
+  let md = "<aside>\n🧭 **Orientation**\n\n![Annotated map](photo.png)\n\n</aside>";
+  fs::write(&file, md).unwrap();
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::from([image.clone()]))
+    .unwrap()
+    .require_local_targets(true);
+  assert!(
+    links
+      .unreferenced(std::slice::from_ref(&file))
+      .unwrap()
+      .is_empty()
+  );
+  let (doc, resources) = links
+    .render_markdown(&file, md, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  assert_eq!(resources.files, vec![image.to_str().unwrap()]);
+  let data = doc.get_document_data().unwrap();
+  let callout = data
+    .blocks
+    .values()
+    .find(|block| block.ty == "callout")
+    .unwrap();
+  assert_eq!(callout.data["icon"], "🧭");
+  let title = &data.meta.text_map.as_ref().unwrap()[callout.external_id.as_ref().unwrap()];
+  let delta: Vec<serde_json::Value> = serde_json::from_str(title).unwrap();
+  assert_eq!(
+    delta,
+    vec![serde_json::json!({"insert": "Orientation", "attributes": {"bold": true}})]
+  );
+  let [attachment] = data.meta.children_map[&callout.children].as_slice() else {
+    panic!("expected one native attachment in the callout");
+  };
+  let block = &data.blocks[attachment];
+  assert_eq!(block.ty, "image");
+  assert_eq!(block.parent, callout.id);
+  assert_eq!(block.data["alt"], "Annotated map");
+  assert_eq!(block.data["image_type"], 1);
+  assert_eq!(
+    block.data["url"],
+    format!(
+      "https://wiki.example/api/file_storage/w/v1/blob/doc/{}",
+      FileId::from_bytes(b"test attachment", "png".into()),
+    )
+  );
+}
+
+#[tokio::test]
+async fn single_line_literal_aside_does_not_hide_the_following_emoji_callout() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let file = root.join("Index.md");
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::new()).unwrap();
+  let md = "<aside>ordinary</aside>\n\n<aside>\n📌 Native heading\n\n</aside>";
+  let (doc, _) = links
+    .render_markdown(&file, md, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  let data = doc.get_document_data().unwrap();
+  let page = &data.blocks[&data.page_id];
+  let [literal, callout] = data.meta.children_map[&page.children].as_slice() else {
+    panic!("expected one literal block followed by one native callout");
+  };
+  let text = data.meta.text_map.as_ref().unwrap();
+  let literal = &data.blocks[literal];
+  let callout = &data.blocks[callout];
+  assert_eq!(literal.ty, "paragraph");
+  assert!(text[literal.external_id.as_ref().unwrap()].contains("<aside>ordinary</aside>"));
+  assert_eq!(callout.ty, "callout");
+  assert_eq!(callout.data["icon"], "📌");
+  assert!(text[callout.external_id.as_ref().unwrap()].contains("Native heading"));
+}
+
+#[tokio::test]
+async fn emoji_aside_closing_line_keeps_trailing_prose_and_the_next_callout() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let file = root.join("Index.md");
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::new()).unwrap();
+  let md = "<aside>\n📌 First heading\n\n</aside>\nOutside prose.\n\n<aside>\n🧭 Second heading\n\n</aside>";
+  let (doc, _) = links
+    .render_markdown(&file, md, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  let data = doc.get_document_data().unwrap();
+  let page = &data.blocks[&data.page_id];
+  let [first, prose, second] = data.meta.children_map[&page.children].as_slice() else {
+    panic!("expected two sibling callouts with an outside paragraph in between");
+  };
+  let text = data.meta.text_map.as_ref().unwrap();
+  for (id, icon, heading) in [
+    (first, "📌", "First heading"),
+    (second, "🧭", "Second heading"),
+  ] {
+    let block = &data.blocks[id];
+    assert_eq!(block.ty, "callout");
+    assert_eq!(block.data["icon"], icon);
+    assert!(text[block.external_id.as_ref().unwrap()].contains(heading));
+  }
+  let prose = &data.blocks[prose];
+  assert_eq!(prose.ty, "paragraph");
+  let delta: Vec<serde_json::Value> =
+    serde_json::from_str(&text[prose.external_id.as_ref().unwrap()]).unwrap();
+  assert_eq!(delta, vec![serde_json::json!({"insert": "Outside prose."})]);
+}
+
+#[tokio::test]
+async fn emoji_aside_in_code_or_unknown_html_stays_literal() {
+  let stage = tempdir().unwrap();
+  let root = stage.path().canonicalize().unwrap();
+  let file = root.join("Index.md");
+  let links = ExportLinks::new(root, HashMap::new(), HashSet::new()).unwrap();
+  let md = "```html\n<aside>\n📌 Code sample\n\n</aside>\n```\n\n<aside data-kind=\"example\">\n📌 Unknown HTML\n\n</aside>\n\n<aside>\nOrdinary aside text\n\n</aside>\n\n<aside>\n📌 Missing closing tag";
+  let (doc, _) = links
+    .render_markdown(&file, md, "https://wiki.example", "w", "doc")
+    .await
+    .unwrap();
+  let data = doc.get_document_data().unwrap();
+  assert!(!data.blocks.values().any(|b| b.ty == "callout"));
+  let contents = data
+    .meta
+    .text_map
+    .unwrap()
+    .into_values()
+    .collect::<Vec<_>>()
+    .join(" ");
+  assert!(contents.contains("<aside>\\n📌 Code sample\\n\\n</aside>"));
+  assert!(contents.contains("<aside data-kind=\\\"example\\\">"));
+  assert!(contents.contains("Ordinary aside text"));
+  assert!(contents.contains("Missing closing tag"));
+}
+
+#[tokio::test]
 async fn callout_image_is_a_passive_external_link_with_its_neighboring_prose() {
   let stage = tempdir().unwrap();
   let root = stage.path().canonicalize().unwrap();

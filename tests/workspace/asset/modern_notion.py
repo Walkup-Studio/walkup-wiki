@@ -20,7 +20,12 @@ for position, code, notion_id in [(71, "First", FIRST), (77, "Second", SECOND)]:
 CSV = ("Name,Code\n" + "\n".join(records) + "\n").encode()
 CHILD_CSV = b"Name,Code\nChecklist,Child\n"
 entries = {
-    f"Index {HOME}.md": f"# Index\n\n[First record](Reviews/Review%20{FIRST}.md)\n\n[Second record](Reviews/Review%20{SECOND}.md)\n",
+    f"Index {HOME}.md": (
+        f"# Index\n\n[First record](Reviews/Review%20{FIRST}.md)\n\n"
+        f"[Second record](Reviews/Review%20{SECOND}.md)\n\n"
+        "<aside>\n🧭 Quick links\n\n"
+        f"[Open Reviews from callout](Reviews%20{TABLE}_all.csv)\n\n</aside>\n"
+    ),
     f"Reviews {TABLE}_all.csv": CSV,
     f"Reviews/Review {FIRST}.md": "# Review\n\nCode: First\n\nBody of the first record.\n\n[First file](Files/First%20file.pdf)\n",
     f"Reviews/Review {SECOND}.md": (

@@ -7,9 +7,10 @@ use collab_document::blocks::{Block, BlockType, DocumentData};
 use collab_document::document::Document;
 use collab_document::document_data::generate_id;
 use collab_document::importer::md_importer::MDImporter;
+use fancy_regex::Regex;
 use markdown::{mdast::Node, to_mdast};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
-use serde_json::json;
+use serde_json::{Value, json};
 
 // A blob key includes the source extension. Encode URL delimiters within it
 // while retaining the padded base64 used by the storage key.
@@ -26,6 +27,7 @@ const BLOB_SEGMENT: &AsciiSet = &CONTROLS
   .add(b'{')
   .add(b'}')
   .add(b'\\');
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -55,7 +57,111 @@ fn notion_markdown() -> MDImporter {
   importer
 }
 
+const CALLOUT_MARKER: &str = "wiki-import-callout-";
+
+fn prepare_emoji_callouts(
+  text: &str,
+) -> Result<(Cow<'_, str>, HashMap<String, String>), ImporterError> {
+  let mut markers = HashMap::new();
+  if !text.contains("<aside>") || !text.contains("</aside>") {
+    return Ok((Cow::Borrowed(text), markers));
+  }
+  static OPEN_ASIDE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^<aside[ \t>]").unwrap());
+  static EMOJI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+      r"\A(?:\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?",
+      r"(?:\u200D\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?)*",
+      r"|\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3)\z"
+    ))
+    .unwrap()
+  });
+  let ast =
+    to_mdast(text, &notion_markdown().parse_options).map_err(ImporterError::ParseMarkdownError)?;
+  let Node::Root(root) = ast else {
+    return Ok((Cow::Borrowed(text), markers));
+  };
+  let mut rewritten = String::new();
+  let mut cursor = 0;
+  let mut depth = 0usize;
+  let mut open = None;
+
+  for node in root.children {
+    let Node::Html(html) = node else { continue };
+    let Some(pos) = html.position else { continue };
+    let raw = &text[pos.start.offset..pos.end.offset];
+    let mut lines = raw.lines();
+    let first = lines.next().unwrap_or("").trim_end();
+    if OPEN_ASIDE.is_match(first).unwrap_or(false) {
+      open = None;
+      if first.to_ascii_lowercase().ends_with("</aside>")
+        || lines
+          .clone()
+          .any(|line| line.trim().eq_ignore_ascii_case("</aside>"))
+      {
+        continue;
+      }
+      depth += 1;
+      if depth == 1
+        && first == "<aside>"
+        && let (Some(title), None) = (lines.next(), lines.next())
+      {
+        let (icon, heading) = title.split_once(char::is_whitespace).unwrap_or((title, ""));
+        if EMOJI.is_match(icon).unwrap_or(false) {
+          open = Some((pos.start.offset..pos.end.offset, icon, heading.trim_start()));
+        }
+      }
+    } else if first.eq_ignore_ascii_case("</aside>") {
+      depth = depth.saturating_sub(1);
+      if depth == 0
+        && first == "</aside>"
+        && let Some((span, icon, heading)) = open.take()
+      {
+        let marker = format!("{CALLOUT_MARKER}{}", uuid::Uuid::new_v4());
+        rewritten.push_str(&text[cursor..span.start]);
+        // Use the existing Markdown container parser for the callout's rich
+        // text and children, then materialize it as a native block.
+        rewritten.push_str("\n\n> ");
+        rewritten.push_str(&marker);
+        if !heading.is_empty() {
+          rewritten.push(' ');
+          rewritten.push_str(heading);
+        }
+        rewritten.push('\n');
+        for line in text[span.end..pos.start.offset].lines().skip(1) {
+          rewritten.push_str("> ");
+          rewritten.push_str(line);
+          rewritten.push('\n');
+        }
+        rewritten.push('\n');
+        markers.insert(marker, icon.to_owned());
+        // CommonMark may include the following prose in this HTML node.
+        cursor = pos.start.offset + first.len();
+      } else {
+        open = None;
+      }
+    } else {
+      // Only the exact wrapper belongs to this conversion. Other raw
+      // HTML inside the pair remains on the existing literal path.
+      open = None;
+    }
+  }
+
+  if markers.is_empty() {
+    return Ok((Cow::Borrowed(text), markers));
+  }
+  rewritten.push_str(&text[cursor..]);
+  Ok((Cow::Owned(rewritten), markers))
+}
+
 pub(super) fn markdown_links(
+  text: &str,
+  is_local_image: impl Fn(&str) -> bool,
+) -> Result<Vec<MdLink>, ImporterError> {
+  let (text, _) = prepare_emoji_callouts(text)?;
+  collect_markdown_links(&text, is_local_image)
+}
+
+fn collect_markdown_links(
   text: &str,
   is_local_image: impl Fn(&str) -> bool,
 ) -> Result<Vec<MdLink>, ImporterError> {
@@ -197,7 +303,6 @@ pub(super) fn markdown_links(
 // Notion can start a callout with a raw <aside><img> followed by prose. Keep
 // unknown HTML inert. Only the image's HTTP(S) address becomes a user-opened link.
 fn callout_image(html: &str, offset: usize) -> Option<MdLink> {
-  use fancy_regex::Regex;
   static TAG: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)^<aside>\s*<img((?:\s+[a-z][a-z0-9_-]*\s*=\s*(?:"[^"]*"|'[^']*'))+)\s*/?>"#)
       .unwrap()
@@ -312,6 +417,51 @@ fn materialize(block: &mut Block, url: &str, name: &str, image_alt: Option<&str>
   }
 }
 
+fn materialize_emoji_callouts(
+  data: &mut DocumentData,
+  mut markers: HashMap<String, String>,
+) -> Result<(), ImporterError> {
+  if markers.is_empty() {
+    return Ok(());
+  }
+  let quote = BlockType::Quote.to_string();
+  let callout = BlockType::Callout.to_string();
+  for block in data.blocks.values_mut().filter(|block| block.ty == quote) {
+    let Some(delta) = block
+      .external_id
+      .as_ref()
+      .and_then(|id| data.meta.text_map.as_mut()?.get_mut(id))
+    else {
+      continue;
+    };
+    if !delta.contains(CALLOUT_MARKER) {
+      continue;
+    }
+    let mut ops: Vec<Value> = serde_json::from_str(delta).map_err(anyhow::Error::from)?;
+    let Some(first) = ops.first().and_then(|op| op["insert"].as_str()) else {
+      continue;
+    };
+    let (marker, heading) = first.split_once(' ').unwrap_or((first, ""));
+    let Some(icon) = markers.remove(marker) else {
+      continue;
+    };
+    if heading.is_empty() {
+      ops.remove(0);
+    } else {
+      ops[0]["insert"] = json!(heading);
+    }
+    *delta = serde_json::to_string(&ops).map_err(anyhow::Error::from)?;
+    block.ty = callout.clone();
+    block.data.insert("icon".into(), json!(icon));
+  }
+  if !markers.is_empty() {
+    return Err(ImporterError::InvalidFileType(
+      "Markdown callout did not produce a document block".into(),
+    ));
+  }
+  Ok(())
+}
+
 fn finish(
   owner: &str,
   data: DocumentData,
@@ -348,9 +498,14 @@ impl ExportLinks {
     let mut files = BTreeSet::new();
     let mut urls = HashMap::<PathBuf, String>::new();
     let mut markers = HashMap::new();
+    let (content, callouts) = prepare_emoji_callouts(content)?;
+    let content = content.as_ref();
     let mut rewritten = String::with_capacity(content.len());
     let mut cursor = 0;
-    for link in self.markdown_links(path, content)? {
+    for link in collect_markdown_links(
+      content,
+      |url| matches!(self.resolve(path, url), Destination::Asset(path) if image_path(path)),
+    )? {
       if link.span.start < cursor
         || !content.is_char_boundary(link.span.start)
         || !content.is_char_boundary(link.span.end)
@@ -431,6 +586,7 @@ impl ExportLinks {
     let mut importer = notion_markdown();
     importer.parse_options.constructs.gfm_autolink_literal = false;
     let mut data = importer.import(owner, rewritten)?;
+    materialize_emoji_callouts(&mut data, callouts)?;
     for block in data.blocks.values_mut() {
       if block.ty == BlockType::Image.to_string()
         && let Some(marker) = block.data.get("url").and_then(|v| v.as_str())
