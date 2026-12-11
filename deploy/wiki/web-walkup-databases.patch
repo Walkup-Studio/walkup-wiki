@@ -1,60 +1,15 @@
-From a2e46a0b4be1bad56ad158ae107f5e4292aaa526 Mon Sep 17 00:00:00 2001
-From: Walkup Studio <44300246+walkupstudio@users.noreply.github.com>
-Date: Thu, 10 Dec 2026 23:15:31 +0000
-Subject: [PATCH] Walkup design: databases
+Walkup restyle of AppFlowy Web, part 2 of 2: databases.
 
-Restyle AppFlowy Web's databases in the Walkup look:
-
-- Single-select fields are called Status and show a small square in the
-  option's tone next to a plain label: in cells, grouped grid and list
-  headers, the group visibility menu and board column heads.
-- Multi-select fields are called Tags and show outlined mono capital tags.
-- Options have five tones (Plain, Grey, Green, Rust, Black) picked from a
-  short list. They are stored as AppFlowy colours the server already knows,
-  so nothing changes on the server or for desktop users.
-- Board columns get a 2px rule in the status tone, a light lane behind the
-  cards, mono counts, and cards whose properties run in one wrapped row.
-- Numbers are right-aligned mono, dates are mono, and the name column is
-  medium weight.
-
-Two tests that checked AppFlowy's rounded, colour-filled tags now check for
-the Walkup tone instead.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01D5rR7raYpq4xuFN3YDxUah
----
- src/@types/translations/en.json               |  11 +-
- .../fields/select-option/index.ts             |   1 +
- .../fields/select-option/utils.ts             |  22 +-
- .../fields/select-option/walkup-tone.ts       |  86 ++++++
- src/components/_shared/tag/Tag.tsx            |  42 ++-
- .../components/board/card/CardPrimitive.tsx   |   2 +-
- .../components/board/column/CardList.tsx      |  17 +-
- .../board/column/ColumnHeaderPrimitive.tsx    |   3 +-
- .../board/column/useRenderColumn.tsx          |  14 +-
- .../components/cell/date/DateTimeCell.tsx     |   2 +
- .../components/cell/number/NumberCell.tsx     |   4 +-
- .../cell/select-option/SelectOptionCell.tsx   |   5 +-
- .../cell/select-option/TagsInput.tsx          |  32 +--
- .../grid/grid-group/GridGroupHeader.tsx       |   7 +-
- .../__tests__/GridGroupHeader.test.tsx        |   8 +-
- .../components/property/select/OptionMenu.tsx | 179 +++----------
- .../components/settings/GridSettingGroup.tsx  |  15 +-
- .../__tests__/GridSettingGroup.test.tsx       |   3 +-
- src/components/database/list/ListGroup.tsx    |  20 +-
- src/styles/walkup/database.css                | 251 ++++++++++++++++++
- src/styles/walkup/index.css                   |   1 +
- 21 files changed, 491 insertions(+), 234 deletions(-)
- create mode 100644 src/application/database-yjs/fields/select-option/walkup-tone.ts
- create mode 100644 src/styles/walkup/database.css
+Status and Tags fields, five option tones, board columns and cards, and mono
+numbers and dates. Applies after web-walkup-shell.patch.
 
 diff --git a/src/@types/translations/en.json b/src/@types/translations/en.json
-index 3cd805a..050e733 100644
+index 9082f7f..c595c26 100644
 --- a/src/@types/translations/en.json
 +++ b/src/@types/translations/en.json
-@@ -2073,8 +2073,8 @@
-       "createdByFieldName": "Created by",
-       "lastEditedByFieldName": "Last edited by",
+@@ -1522,8 +1522,8 @@
+       "updatedAtFieldName": "Last modified",
+       "createdAtFieldName": "Created at",
        "numberFieldName": "Numbers",
 -      "singleSelectFieldName": "Select",
 -      "multiSelectFieldName": "Multiselect",
@@ -63,10 +18,10 @@ index 3cd805a..050e733 100644
        "urlFieldName": "URL",
        "checklistFieldName": "Checklist",
        "relationFieldName": "Relation",
-@@ -5690,5 +5690,12 @@
-   },
-   "walkupShell": {
-     "openDesktopApp": "Open in the desktop app"
+@@ -3304,5 +3304,12 @@
+   "walkupPageMeta": {
+     "updated": "Updated {{date}}",
+     "minRead": "{{count}} min read"
 +  },
 +  "walkupDatabase": {
 +    "tonePlain": "Plain",
@@ -77,27 +32,27 @@ index 3cd805a..050e733 100644
    }
  }
 diff --git a/src/application/database-yjs/fields/select-option/index.ts b/src/application/database-yjs/fields/select-option/index.ts
-index 0991177..544f12a 100644
+index a569b2c..3a780bd 100644
 --- a/src/application/database-yjs/fields/select-option/index.ts
 +++ b/src/application/database-yjs/fields/select-option/index.ts
-@@ -1,3 +1,4 @@
+@@ -1,2 +1,3 @@
  export * from './select_option.type';
  export * from './parse';
- export * from './utils';
 +export * from './walkup-tone';
 diff --git a/src/application/database-yjs/fields/select-option/utils.ts b/src/application/database-yjs/fields/select-option/utils.ts
-index 03ccc56..fe3adf9 100644
+index 9b8d353..cdecad1 100644
 --- a/src/application/database-yjs/fields/select-option/utils.ts
 +++ b/src/application/database-yjs/fields/select-option/utils.ts
-@@ -5,6 +5,7 @@ import { FieldType } from '@/application/database-yjs/database.type';
- import { YDatabaseCell, YjsDatabaseKey } from '@/application/types';
+@@ -3,6 +3,8 @@ import { YDatabaseCell, YjsDatabaseKey } from '@/application/types';
+ import { nanoid } from 'nanoid';
+ import * as Y from 'yjs';
  
- import { SelectOption, SelectOptionColor } from './select_option.type';
 +import { nextWalkupToneColor } from './walkup-tone';
- 
++
  export function createSelectOptionCell (fieldId: string, type: FieldType, data: string) {
    const cell = new Y.Map() as YDatabaseCell;
-@@ -23,23 +24,6 @@ export function generateOptionId () {
+ 
+@@ -20,23 +22,6 @@ export function generateOptionId () {
  }
  
  export function getColorByOption (options: SelectOption[]): SelectOptionColor {
@@ -280,10 +235,10 @@ index 85f4628..322e2bf 100644
        {badge && (
          <CircleIcon
 diff --git a/src/components/database/components/board/card/CardPrimitive.tsx b/src/components/database/components/board/card/CardPrimitive.tsx
-index a059001..6820934 100644
+index 062808a..5405baa 100644
 --- a/src/components/database/components/board/card/CardPrimitive.tsx
 +++ b/src/components/database/components/board/card/CardPrimitive.tsx
-@@ -184,7 +184,7 @@ const CardBody = forwardRef<HTMLDivElement, CardProps & { fields: CardFieldInfo[
+@@ -144,7 +144,7 @@ export const CardPrimitive = forwardRef<HTMLDivElement, CardProps>(
          )}
        >
          {cover && <div className={'h-[100px] w-full bg-cover bg-center'}>{renderCoverImage(cover)}</div>}
@@ -293,26 +248,27 @@ index a059001..6820934 100644
              return (
                <CardField
 diff --git a/src/components/database/components/board/column/CardList.tsx b/src/components/database/components/board/column/CardList.tsx
-index 4e98476..fb4efbe 100644
+index 5693d73..68f8ad7 100644
 --- a/src/components/database/components/board/column/CardList.tsx
 +++ b/src/components/database/components/board/column/CardList.tsx
 @@ -1,5 +1,5 @@
- import { useVirtualizer, VirtualItem, Virtualizer } from '@tanstack/react-virtual';
--import { createContext, memo, useCallback, useContext, useMemo, useRef } from 'react';
-+import { createContext, CSSProperties, memo, useCallback, useContext, useMemo, useRef } from 'react';
+ import { useVirtualizer } from '@tanstack/react-virtual';
+-import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
++import { CSSProperties, memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
  
  import { PADDING_END } from '@/application/database-yjs';
- import { useBoardActions, useBoardSelection } from '@/components/database/board/BoardProvider';
-@@ -161,11 +161,16 @@ function CardList({
-       style={onScreen ? CARD_LIST_STYLE : OFFSCREEN_CARD_LIST_STYLE}
+ import { useBoardContext } from '@/components/database/board/BoardProvider';
+@@ -84,12 +84,17 @@ function CardList({
+         overflowY: 'auto',
+       }}
      >
++      {/* Walkup: the lane behind a column's cards stops above the end padding. */}
        <div
 -        style={{
 -          height: virtualizer.getTotalSize(),
 -          width: '100%',
 -          position: 'relative',
 -        }}
-+        // Walkup: the lane behind a column's cards stops above the end padding.
 +        className='wk-board-lane'
 +        style={
 +          {
@@ -323,22 +279,21 @@ index 4e98476..fb4efbe 100644
 +          } as CSSProperties
 +        }
        >
-         {awaitingMeasurement && (
-           <div
+         {items.map((virtualRow) => {
+           const row = data[virtualRow.index];
 diff --git a/src/components/database/components/board/column/ColumnHeaderPrimitive.tsx b/src/components/database/components/board/column/ColumnHeaderPrimitive.tsx
-index 98074df..372c198 100644
+index fe54382..2721382 100644
 --- a/src/components/database/components/board/column/ColumnHeaderPrimitive.tsx
 +++ b/src/components/database/components/board/column/ColumnHeaderPrimitive.tsx
-@@ -33,7 +33,7 @@ function ColumnHeaderPrimitive(
+@@ -30,13 +30,14 @@ function ColumnHeaderPrimitive(
    } & React.HTMLAttributes<HTMLDivElement>,
    ref: React.Ref<HTMLDivElement>
  ) {
--  const { header, tint, renameEnabled, deleteEnabled, hideEnabled } = useRenderColumn(id, fieldId);
-+  const { header, tint, tone, renameEnabled, deleteEnabled, hideEnabled } = useRenderColumn(id, fieldId);
+-  const { header, renameEnabled, deleteEnabled, hideEnabled } = useRenderColumn(id, fieldId);
++  const { header, tone, renameEnabled, deleteEnabled, hideEnabled } = useRenderColumn(id, fieldId);
    const { t } = useTranslation();
    const readOnly = useReadOnly();
-   const { pendingColumnId } = useBoardSelection();
-@@ -42,6 +42,7 @@ function ColumnHeaderPrimitive(
+ 
    return (
      <div
        ref={ref}
@@ -346,8 +301,17 @@ index 98074df..372c198 100644
        className={cn(
          'column-header relative flex h-[26px] w-[240px] select-none items-center justify-start gap-2 overflow-hidden whitespace-nowrap text-sm font-medium leading-[16px]',
          className
+@@ -45,7 +46,7 @@ function ColumnHeaderPrimitive(
+     >
+       <div className={'flex flex-1 items-center gap-2'}>
+         <div className={'w-auto max-w-[170px] overflow-hidden'}>{header}</div>
+-        <span className={'text-xs text-text-secondary'}>{rowCount}</span>
++        <span className={'wk-column-count text-xs text-text-secondary'}>{rowCount}</span>
+       </div>
+       {!readOnly && (
+         <div className={'flex items-center'}>
 diff --git a/src/components/database/components/board/column/useRenderColumn.tsx b/src/components/database/components/board/column/useRenderColumn.tsx
-index 141c0bd..45c9eeb 100644
+index 942aa26..e70b0f7 100644
 --- a/src/components/database/components/board/column/useRenderColumn.tsx
 +++ b/src/components/database/components/board/column/useRenderColumn.tsx
 @@ -2,7 +2,7 @@ import { Tooltip } from '@mui/material';
@@ -356,47 +320,60 @@ index 141c0bd..45c9eeb 100644
  
 -import { FieldType, parseSelectOptionTypeOptions, useFieldSelector } from '@/application/database-yjs';
 +import { FieldType, parseSelectOptionTypeOptions, useFieldSelector, walkupTone } from '@/application/database-yjs';
- import { type BoardColumnTint, resolveBoardColumnTint } from '@/application/database-yjs/board-column-color';
  import { getChecked } from '@/application/database-yjs/fields/checkbox/utils';
  import { YjsDatabaseKey } from '@/application/types';
-@@ -37,6 +37,15 @@ export function useRenderColumn(id: string, fieldId: string) {
+ import { ReactComponent as CheckboxCheckSvg } from '@/assets/icons/check_filled.svg';
+@@ -15,6 +15,15 @@ export function useRenderColumn(id: string, fieldId: string) {
+   const fieldType = Number(field?.get(YjsDatabaseKey.type)) as FieldType;
    const fieldName = field?.get(YjsDatabaseKey.name) || '';
    const { t } = useTranslation();
-   const tint = useBoardColumnTint(id, fieldId);
 +  // Walkup: an option column's tone colours the rule under its header.
 +  const tone = useMemo(() => {
 +    void clock;
-+    if (!field || tint) return undefined;
++    if (!field) return undefined;
 +    if (fieldType !== FieldType.SingleSelect && fieldType !== FieldType.MultiSelect) return undefined;
 +    const option = parseSelectOptionTypeOptions(field)?.options.find((item) => item?.id === id);
 +
 +    return walkupTone(option?.color);
-+  }, [clock, field, fieldType, id, tint]);
++  }, [clock, field, fieldType, id]);
    const header = useMemo(() => {
      if (!field) return null;
      if (fieldType === FieldType.Checkbox)
-@@ -66,6 +75,8 @@ export function useRenderColumn(id: string, fieldId: string) {
+@@ -44,6 +53,8 @@ export function useRenderColumn(id: string, fieldId: string) {
            <span>
              <Tag
                label={label}
 +              // Walkup: a Status (single-select) column is headed by its square and name.
-+              variant={fieldType === FieldType.SingleSelect && !tint ? 'status' : 'tag'}
-               // `Tag` takes CSS variable names: a tinted column's tag uses the block border and text colours.
-               textColor={
-                 tint
-@@ -106,6 +117,7 @@ export function useRenderColumn(id: string, fieldId: string) {
++              variant={fieldType === FieldType.SingleSelect ? 'status' : 'tag'}
+               textColor={option?.color ? SelectOptionFgColorMap[option?.color] : 'text-text-primary'}
+               bgColor={option?.color ? SelectOptionColorMap[option?.color] : 'transparent'}
+             />
+@@ -70,6 +81,7 @@ export function useRenderColumn(id: string, fieldId: string) {
+ 
    return {
      header,
-     tint,
 +    tone,
      renameEnabled,
      deleteEnabled,
      hideEnabled,
+diff --git a/src/components/database/components/cell/created-modified/RowCreateModifiedTime.tsx b/src/components/database/components/cell/created-modified/RowCreateModifiedTime.tsx
+index 2966c09..ee5e8fa 100644
+--- a/src/components/database/components/cell/created-modified/RowCreateModifiedTime.tsx
++++ b/src/components/database/components/cell/created-modified/RowCreateModifiedTime.tsx
+@@ -42,7 +42,7 @@ export function RowCreateModifiedTime({
+   return (
+     <div
+       style={style}
+-      className={cn('flex w-full cursor-text select-text', wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-nowrap')}
++      className={cn('wk-cell-date flex w-full cursor-text select-text', wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-nowrap')}
+     >
+       {time}
+       {isHovering && (
 diff --git a/src/components/database/components/cell/date/DateTimeCell.tsx b/src/components/database/components/cell/date/DateTimeCell.tsx
-index aad2b91..6d811d2 100644
+index bad7734..f0ef324 100644
 --- a/src/components/database/components/cell/date/DateTimeCell.tsx
 +++ b/src/components/database/components/cell/date/DateTimeCell.tsx
-@@ -77,6 +77,8 @@ export function DateTimeCell({
+@@ -48,6 +48,8 @@ export function DateTimeCell({
        className={cn(
          'flex gap-1',
          !cell?.data && 'text-text-tertiary',
@@ -406,10 +383,10 @@ index aad2b91..6d811d2 100644
          wrap ? 'flex-wrap whitespace-pre-wrap break-words' : 'flex-nowrap'
        )}
 diff --git a/src/components/database/components/cell/number/NumberCell.tsx b/src/components/database/components/cell/number/NumberCell.tsx
-index 915c769..a0754aa 100644
+index c6bcada..5b2df56 100644
 --- a/src/components/database/components/cell/number/NumberCell.tsx
 +++ b/src/components/database/components/cell/number/NumberCell.tsx
-@@ -47,7 +47,9 @@ export function NumberCell({
+@@ -46,7 +46,9 @@ export function NumberCell({
          'w-full select-text',
          readOnly ? 'cursor-text' : 'cursor-pointer',
          undefinedValue && placeholder ? 'text-text-tertiary' : '',
@@ -421,10 +398,10 @@ index 915c769..a0754aa 100644
      >
        {undefinedValue ? (
 diff --git a/src/components/database/components/cell/select-option/SelectOptionCell.tsx b/src/components/database/components/cell/select-option/SelectOptionCell.tsx
-index 1ee5060..b666a03 100644
+index 8c9babe..a09ec70 100644
 --- a/src/components/database/components/cell/select-option/SelectOptionCell.tsx
 +++ b/src/components/database/components/cell/select-option/SelectOptionCell.tsx
-@@ -27,6 +27,8 @@ export function SelectOptionCell({
+@@ -26,6 +26,8 @@ export function SelectOptionCell({
  
      return options.slice(0, 1);
    }, [cell]);
@@ -433,7 +410,7 @@ index 1ee5060..b666a03 100644
    const { field, clock } = useFieldSelector(fieldId);
    const typeOption = useMemo(() => {
      if (!field) return null;
-@@ -46,11 +48,12 @@ export function SelectOptionCell({
+@@ -45,11 +47,12 @@ export function SelectOptionCell({
                bgColor={SelectOptionColorMap[option.color]}
                textColor={SelectOptionFgColorMap[option.color]}
                label={option.name}
@@ -500,68 +477,32 @@ index 6ad67c0..b9c5ea7 100644
        <button
          type='button'
          tabIndex={-1}
-diff --git a/src/components/database/components/grid/grid-group/GridGroupHeader.tsx b/src/components/database/components/grid/grid-group/GridGroupHeader.tsx
-index 12f1cb0..b357779 100644
---- a/src/components/database/components/grid/grid-group/GridGroupHeader.tsx
-+++ b/src/components/database/components/grid/grid-group/GridGroupHeader.tsx
-@@ -80,7 +80,12 @@ function GridGroupHeader({ data }: { data: RenderRow }) {
-           data-testid='grid-group-option-tag'
-           data-text-color-token={optionTextToken}
-         >
--          <Tag bgColor={optionBackgroundToken} label={data.groupOption.name} textColor={optionTextToken} />
-+          <Tag
-+            bgColor={optionBackgroundToken}
-+            label={data.groupOption.name}
-+            textColor={optionTextToken}
-+            variant={data.groupFieldType === FieldType.SingleSelect ? 'status' : 'tag'}
-+          />
-         </div>
-       ) : isCheckbox ? (
-         /* Desktop GroupHeader: an 18px RowSelectionCheckbox, HSpace(spacing.xs), then the field name. */
-diff --git a/src/components/database/components/grid/grid-group/__tests__/GridGroupHeader.test.tsx b/src/components/database/components/grid/grid-group/__tests__/GridGroupHeader.test.tsx
-index 0622b5f..5729380 100644
---- a/src/components/database/components/grid/grid-group/__tests__/GridGroupHeader.test.tsx
-+++ b/src/components/database/components/grid/grid-group/__tests__/GridGroupHeader.test.tsx
-@@ -234,9 +234,11 @@ describe('GridGroupHeader desktop color parity', () => {
-     const backgroundToken = SelectOptionColorMap[SelectOptionColor.OptionColor4];
-     const textToken = SelectOptionFgColorMap[SelectOptionColor.OptionColor4];
- 
--    expect(getTagRoot('To do')).toBeTruthy();
--    expect(markup).toContain(`background-color:var(${backgroundToken})`);
--    expect(markup).toContain(`color:var(${textToken})`);
-+    // Walkup: a Status group shows a square mark in the option's tone, not a filled tag.
-+    expect(getTagRoot('To do').className).toContain('wk-status');
-+    expect(markup).toContain('wk-tone-rust');
-+    expect(markup).toContain(`data-background-color-token="${backgroundToken}"`);
-+    expect(markup).toContain(`data-text-color-token="${textToken}"`);
-     expect(readCssVariable(lightThemeCss, backgroundToken)).toBeDefined();
-     expect(readCssVariable(lightThemeCss, textToken)).toBeDefined();
-   });
 diff --git a/src/components/database/components/property/select/OptionMenu.tsx b/src/components/database/components/property/select/OptionMenu.tsx
-index ff630ad..52ec512 100644
+index 5f99df4..52ec512 100644
 --- a/src/components/database/components/property/select/OptionMenu.tsx
 +++ b/src/components/database/components/property/select/OptionMenu.tsx
 @@ -1,23 +1,21 @@
--import { useEffect, useMemo, useRef, useState } from 'react';
+-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 +import { useEffect, useRef, useState } from 'react';
  import { useTranslation } from 'react-i18next';
  
 -import { SelectOption, SelectOptionColor, useDatabaseContext } from '@/application/database-yjs';
 +import { SelectOption, WALKUP_TONES, walkupTone } from '@/application/database-yjs';
  import { useDeleteSelectOption, useUpdateSelectOption } from '@/application/database-yjs/dispatch';
+-import { SubscriptionPlan } from '@/application/types';
  import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 -import { ColorTile } from '@/components/_shared/color-picker';
--import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 -import { SelectOptionColorMap } from '@/components/database/components/cell/cell.const';
  import {
    DropdownMenu,
-   DropdownMenuContent,
++  DropdownMenuContent,
    DropdownMenuGroup,
    DropdownMenuItem,
 +  DropdownMenuItemTick,
    DropdownMenuLabel,
    DropdownMenuSeparator,
    DropdownMenuTrigger,
+-  DropdownMenuContent,
  } from '@/components/ui/dropdown-menu';
  import { Input } from '@/components/ui/input';
 -import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -569,7 +510,7 @@ index ff630ad..52ec512 100644
  
  function OptionMenu({
    open,
-@@ -30,125 +28,20 @@ function OptionMenu({
+@@ -30,148 +28,20 @@ function OptionMenu({
    option: SelectOption;
    fieldId: string;
  }) {
@@ -579,7 +520,30 @@ index ff630ad..52ec512 100644
    const onDelete = useDeleteSelectOption(fieldId);
    const onUpdate = useUpdateSelectOption(fieldId);
  
--  const { isPro } = useSubscriptionPlan(getSubscriptions);
+-  const [activeSubscriptionPlan, setActiveSubscriptionPlan] = useState<SubscriptionPlan | null>(null);
+-  const isPro = activeSubscriptionPlan === SubscriptionPlan.Pro;
+-
+-  const loadSubscription = useCallback(async () => {
+-    try {
+-      const subscriptions = await getSubscriptions?.();
+-
+-      if (!subscriptions || subscriptions.length === 0) {
+-        setActiveSubscriptionPlan(SubscriptionPlan.Free);
+-        return;
+-      }
+-
+-      const subscription = subscriptions[0];
+-
+-      setActiveSubscriptionPlan(subscription?.plan || SubscriptionPlan.Free);
+-    } catch (e) {
+-      setActiveSubscriptionPlan(SubscriptionPlan.Free);
+-      console.error(e);
+-    }
+-  }, [getSubscriptions]);
+-
+-  useEffect(() => {
+-    void loadSubscription();
+-  }, [loadSubscription]);
 -
 -  const colors = useMemo(() => {
 -    const baseColors = [
@@ -704,7 +668,7 @@ index ff630ad..52ec512 100644
  
    const [value, setValue] = useState<string>(option.name);
    const [editing, setEditing] = useState(false);
-@@ -221,30 +114,28 @@ function OptionMenu({
+@@ -244,30 +114,28 @@ function OptionMenu({
  
          <DropdownMenuGroup>
            <DropdownMenuLabel className='mx-1.5'>{t('grid.selectOption.colorPanelTitle')}</DropdownMenuLabel>
@@ -757,116 +721,27 @@ index ff630ad..52ec512 100644
          </DropdownMenuGroup>
  
          <DropdownMenuSeparator className='my-2' />
-diff --git a/src/components/database/components/settings/GridSettingGroup.tsx b/src/components/database/components/settings/GridSettingGroup.tsx
-index ea77757..b9e2299 100644
---- a/src/components/database/components/settings/GridSettingGroup.tsx
-+++ b/src/components/database/components/settings/GridSettingGroup.tsx
-@@ -145,9 +145,11 @@ function keepSubmenuOpenOnPointerLeave(contentRef: RefObject<HTMLDivElement | nu
- }
- 
- function GridGroupVisibilityLabel({
-+  fieldType,
-   group,
-   testIdPrefix,
- }: {
-+  fieldType?: FieldType;
-   group: DatabaseSettingGroupVisibilityGroup;
-   testIdPrefix: string;
- }) {
-@@ -163,16 +165,24 @@ function GridGroupVisibilityLabel({
-       data-testid={`${testIdPrefix}-group-visibility-option-tag-${group.id}`}
-       data-text-color-token={textToken}
-     >
--      <Tag bgColor={backgroundToken} label={group.option.name} textColor={textToken} />
-+      <Tag
-+        bgColor={backgroundToken}
-+        label={group.option.name}
-+        textColor={textToken}
-+        variant={fieldType === FieldType.SingleSelect ? 'status' : 'tag'}
-+      />
-     </div>
-   );
- }
- 
- export function GridGroupVisibilityList({
-+  fieldType,
-   groups,
-   setVisibility,
-   testIdPrefix = 'grid',
- }: {
-+  /** Walkup: a Status (single-select) field shows its groups as status marks. */
-+  fieldType?: FieldType;
-   groups: DatabaseSettingGroupVisibilityGroup[];
-   setVisibility: (groupId: string, visible: boolean) => void;
-   testIdPrefix?: string;
-@@ -253,7 +263,7 @@ export function GridGroupVisibilityList({
-           }}
-           role='menuitemcheckbox'
+@@ -280,10 +148,10 @@ function OptionMenu({
+           className='mx-1.5 mb-1.5'
+           {...(editing
+             ? {
+-                onPointerMove: (e) => e.preventDefault(),
+-                onPointerEnter: (e) => e.preventDefault(),
+-                onPointerLeave: (e) => e.preventDefault(),
+-              }
++              onPointerMove: (e) => e.preventDefault(),
++              onPointerEnter: (e) => e.preventDefault(),
++              onPointerLeave: (e) => e.preventDefault(),
++            }
+             : undefined)}
          >
--          <GridGroupVisibilityLabel group={group} testIdPrefix={testIdPrefix} />
-+          <GridGroupVisibilityLabel fieldType={fieldType} group={group} testIdPrefix={testIdPrefix} />
-           {/* Desktop _GroupVisibilityRow: show_s in icon-secondary while visible, hide_m in icon-tertiary while hidden. */}
-           {group.visible ? (
-             <ShowIcon
-@@ -500,6 +510,7 @@ export function DatabaseSettingGroup({
- 
-               <DropdownMenuLabel>{t('board.groups', 'Groups')}</DropdownMenuLabel>
-               <GridGroupVisibilityList
-+                fieldType={grouping.fieldType}
-                 groups={grouping.groups}
-                 key={grouping.fieldId}
-                 setVisibility={setVisibility}
-diff --git a/src/components/database/components/settings/__tests__/GridSettingGroup.test.tsx b/src/components/database/components/settings/__tests__/GridSettingGroup.test.tsx
-index 26ce1d0..2fba8ea 100644
---- a/src/components/database/components/settings/__tests__/GridSettingGroup.test.tsx
-+++ b/src/components/database/components/settings/__tests__/GridSettingGroup.test.tsx
-@@ -662,7 +662,8 @@ describe('GridGroupVisibilityList', () => {
-     expect(item.getAttribute('aria-checked')).toBe('true');
-     expect(tag.getAttribute('data-background-color-token')).toBe(SelectOptionColorMap[SelectOptionColor.OptionColor4]);
-     expect(tag.getAttribute('data-text-color-token')).toBe(SelectOptionFgColorMap[SelectOptionColor.OptionColor4]);
--    expect(screen.getByText('To do').parentElement?.className).toContain('rounded-[6px]');
-+    // Walkup: option tags are square, outlined tags in the option's tone.
-+    expect(screen.getByText('To do').parentElement?.className).toContain('wk-tone-rust');
-   });
- 
-   it('refreshes a mounted select-option tag when its Yjs color changes', async () => {
-diff --git a/src/components/database/list/ListGroup.tsx b/src/components/database/list/ListGroup.tsx
-index 6777aa0..1e39774 100644
---- a/src/components/database/list/ListGroup.tsx
-+++ b/src/components/database/list/ListGroup.tsx
-@@ -132,19 +132,13 @@ export function ListGroupHeader({
-           data-testid='list-group-option-tag'
-           data-text-color-token={optionTextToken}
-         >
--          {isGallery ? (
--            <span
--              className='block max-w-[360px] truncate rounded-[6px] px-2 py-px text-sm font-medium leading-5'
--              style={{
--                backgroundColor: optionBackgroundToken ? `var(${optionBackgroundToken})` : undefined,
--                color: `var(${optionTextToken || '--text-primary'})`,
--              }}
--            >
--              {group.option.name}
--            </span>
--          ) : (
--            <Tag bgColor={optionBackgroundToken} label={group.option.name} textColor={optionTextToken} />
--          )}
-+          {/* Walkup: gallery and list group headers use the same status mark or tag as the cells. */}
-+          <Tag
-+            bgColor={optionBackgroundToken}
-+            label={group.option.name}
-+            textColor={optionTextToken}
-+            variant={fieldType === FieldType.SingleSelect ? 'status' : 'tag'}
-+          />
-         </div>
-       ) : isCheckbox ? (
-         <div className='flex min-w-0 items-center gap-1'>
+           <DeleteIcon />
 diff --git a/src/styles/walkup/database.css b/src/styles/walkup/database.css
 new file mode 100644
-index 0000000..f84c029
+index 0000000..7bdc5ae
 --- /dev/null
 +++ b/src/styles/walkup/database.css
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,247 @@
 +/*
 + * Walkup Studio theme for AppFlowy Web: databases.
 + *
@@ -1033,7 +908,7 @@ index 0000000..f84c029
 +  color: var(--wk-ink2);
 +}
 +
-+#body [data-testid^='grid-row-'] .primary-cell {
++#body .grid-row-cell[data-is-primary='true'] .primary-cell {
 +  font-weight: 500;
 +}
 +
@@ -1105,16 +980,12 @@ index 0000000..f84c029
 +  font-weight: 500;
 +}
 +
-+#body .wk-card-body > .primary-cell .text-cell {
-+  font-size: inherit;
-+}
-+
 +#body .wk-card-body > .wk-cell-date {
 +  color: var(--wk-ink2);
 +}
 +
 +/* Column counts and sums are small mono figures. */
-+#body [data-testid='board-column-aggregate'] {
++#body .wk-column-count {
 +  font: 400 11px/1 var(--wk-mono);
 +  color: var(--wk-faint);
 +}
@@ -1127,6 +998,3 @@ index 4408e0d..f03cb34 100644
  @import "./page-header.css";
  @import "./sidebar.css";
 +@import "./database.css";
--- 
-2.43.0
-
