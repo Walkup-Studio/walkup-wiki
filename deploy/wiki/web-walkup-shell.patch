@@ -1,0 +1,2211 @@
+Walkup restyle of AppFlowy Web, part 1 of 2: foundations and shell.
+
+Colours, type, square corners and dark mode in the Walkup studio style; the
+sidebar, top bar, page header (eyebrow, serif title, byline) and account
+block. Applies after web-branding.patch; see .github/workflows/walkup-wiki.yml.
+
+diff --git a/src/@types/translations/en.json b/src/@types/translations/en.json
+index 722bbf5..9082f7f 100644
+--- a/src/@types/translations/en.json
++++ b/src/@types/translations/en.json
+@@ -3300,5 +3300,9 @@
+   "other_users": "Other users ({{count}})",
+   "connecting": "Connecting...",
+   "disconnected": "Disconnected from cloud. Reconnect to sync changes.",
+-  "reconnect": "Reconnect"
++  "reconnect": "Reconnect",
++  "walkupPageMeta": {
++    "updated": "Updated {{date}}",
++    "minRead": "{{count}} min read"
++  }
+ }
+diff --git a/src/assets/icons/add_new_page.svg b/src/assets/icons/add_new_page.svg
+index e1fd9f3..1881315 100644
+--- a/src/assets/icons/add_new_page.svg
++++ b/src/assets/icons/add_new_page.svg
+@@ -1,4 +1,3 @@
+ <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+-<path fill-rule="evenodd" clip-rule="evenodd" d="M14.9497 14.9497C17.6834 12.2161 17.6834 7.78392 14.9497 5.05025C12.2161 2.31658 7.78392 2.31658 5.05025 5.05025C2.31658 7.78392 2.31658 12.2161 5.05025 14.9497C7.78392 17.6834 12.2161 17.6834 14.9497 14.9497Z" fill="#00B5FF"/>
+-<path d="M13.5 10C13.5 10.2929 13.2626 10.5303 12.9697 10.5303H10.5303L10.5303 12.9697C10.5303 13.2626 10.2929 13.5 10 13.5C9.70712 13.5 9.4697 13.2626 9.4697 12.9697V10.5303L7.0303 10.5303C6.73742 10.5303 6.5 10.2929 6.5 10C6.5 9.70712 6.73742 9.4697 7.0303 9.4697H9.4697V7.0303C9.4697 6.73743 9.70712 6.5 10 6.5C10.2929 6.5 10.5303 6.73742 10.5303 7.0303V9.4697H12.9697C13.2626 9.4697 13.5 9.70712 13.5 10Z" fill="white"/>
++<path d="M10 5V15M5 10H15" stroke="currentColor" stroke-width="1.25"/>
+ </svg>
+diff --git a/src/assets/icons/bulleted_1.svg b/src/assets/icons/bulleted_1.svg
+index c202253..3881501 100644
+--- a/src/assets/icons/bulleted_1.svg
++++ b/src/assets/icons/bulleted_1.svg
+@@ -1,3 +1,3 @@
+ <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+-<path d="M10 13C11.6569 13 13 11.6569 13 10C13 8.34315 11.6569 7 10 7C8.34315 7 7 8.34315 7 10C7 11.6569 8.34315 13 10 13Z" fill="currentColor"/>
++<path d="M12.5 7.5H7.5V12.5H12.5V7.5Z" fill="currentColor"/>
+ </svg>
+diff --git a/src/assets/icons/bulleted_2.svg b/src/assets/icons/bulleted_2.svg
+index 19541a4..acd29fb 100644
+--- a/src/assets/icons/bulleted_2.svg
++++ b/src/assets/icons/bulleted_2.svg
+@@ -1,3 +1,3 @@
+ <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+-<path d="M10 13C11.6569 13 13 11.6569 13 10C13 8.34315 11.6569 7 10 7C8.34315 7 7 8.34315 7 10C7 11.6569 8.34315 13 10 13Z" stroke="currentColor"/>
++<path d="M12 8H8V12H12V8Z" stroke="currentColor"/>
+ </svg>
+diff --git a/src/assets/icons/bulleted_3.svg b/src/assets/icons/bulleted_3.svg
+index 917925c..d1c7570 100644
+--- a/src/assets/icons/bulleted_3.svg
++++ b/src/assets/icons/bulleted_3.svg
+@@ -1,3 +1,3 @@
+ <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+-<path d="M13 7H7V13H13V7Z" fill="currentColor"/>
++<path d="M11.5 8.5H8.5V11.5H11.5V8.5Z" fill="currentColor"/>
+ </svg>
+diff --git a/src/assets/icons/check_filled.svg b/src/assets/icons/check_filled.svg
+index a18cc5e..f342c14 100644
+--- a/src/assets/icons/check_filled.svg
++++ b/src/assets/icons/check_filled.svg
+@@ -1,4 +1,4 @@
+ <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+-    <rect x="2" y="2" width="12" height="12" rx="4" fill="var(--fill-theme-thick)"/>
+-    <path d="M6 8L7.61538 9.5L10.5 6.5" stroke="white" stroke-linecap="round" stroke-linejoin="round"/>
+-</svg>
+\ No newline at end of file
++    <rect x="2" y="2" width="12" height="12" fill="var(--fill-theme-thick)"/>
++    <path d="M5.5 8.25L7.25 10L10.75 6" stroke="var(--icon-on-fill, #fff)" stroke-width="1.25" stroke-linecap="square"/>
++</svg>
+diff --git a/src/assets/icons/filled_star.svg b/src/assets/icons/filled_star.svg
+index 577ca6f..792a83a 100644
+--- a/src/assets/icons/filled_star.svg
++++ b/src/assets/icons/filled_star.svg
+@@ -1,3 +1,3 @@
+ <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+-<path d="M8.00721 5.38587C8.89385 3.79529 9.33716 3 9.99999 3C10.6628 3 11.1061 3.79529 11.9928 5.38586L12.2221 5.79737C12.4741 6.24936 12.6001 6.47536 12.7966 6.62447C12.993 6.77359 13.2376 6.82894 13.7269 6.93964L14.1723 7.04043C15.8941 7.43 16.755 7.62478 16.9598 8.28342C17.1646 8.94203 16.5777 9.62838 15.4039 11.0009L15.1003 11.3561C14.7667 11.7461 14.5999 11.9411 14.5249 12.1824C14.4499 12.4237 14.4751 12.6839 14.5255 13.2043L14.5714 13.6781C14.7489 15.5094 14.8376 16.4251 14.3014 16.8322C13.7651 17.2392 12.9591 16.8681 11.347 16.1259L10.9299 15.9338C10.4719 15.7229 10.2428 15.6174 9.99999 15.6174C9.75716 15.6174 9.52812 15.7229 9.07004 15.9338L8.65298 16.1259C7.04087 16.8681 6.23482 17.2392 5.6986 16.8322C5.16238 16.4251 5.25111 15.5094 5.42858 13.6781L5.47448 13.2043C5.52492 12.6839 5.55013 12.4237 5.4751 12.1824C5.40007 11.9411 5.2333 11.7461 4.89974 11.3561L4.59607 11.0009C3.42228 9.62838 2.83538 8.94203 3.0402 8.28342C3.24502 7.62478 4.1059 7.43 5.82768 7.04043L6.27312 6.93964C6.76239 6.82894 7.00703 6.77359 7.20345 6.62447C7.39988 6.47536 7.52587 6.24936 7.77782 5.79737L8.00721 5.38587Z" fill="#FFCE00"/>
++<path d="M8.00721 5.38587C8.89385 3.79529 9.33716 3 9.99999 3C10.6628 3 11.1061 3.79529 11.9928 5.38586L12.2221 5.79737C12.4741 6.24936 12.6001 6.47536 12.7966 6.62447C12.993 6.77359 13.2376 6.82894 13.7269 6.93964L14.1723 7.04043C15.8941 7.43 16.755 7.62478 16.9598 8.28342C17.1646 8.94203 16.5777 9.62838 15.4039 11.0009L15.1003 11.3561C14.7667 11.7461 14.5999 11.9411 14.5249 12.1824C14.4499 12.4237 14.4751 12.6839 14.5255 13.2043L14.5714 13.6781C14.7489 15.5094 14.8376 16.4251 14.3014 16.8322C13.7651 17.2392 12.9591 16.8681 11.347 16.1259L10.9299 15.9338C10.4719 15.7229 10.2428 15.6174 9.99999 15.6174C9.75716 15.6174 9.52812 15.7229 9.07004 15.9338L8.65298 16.1259C7.04087 16.8681 6.23482 17.2392 5.6986 16.8322C5.16238 16.4251 5.25111 15.5094 5.42858 13.6781L5.47448 13.2043C5.52492 12.6839 5.55013 12.4237 5.4751 12.1824C5.40007 11.9411 5.2333 11.7461 4.89974 11.3561L4.59607 11.0009C3.42228 9.62838 2.83538 8.94203 3.0402 8.28342C3.24502 7.62478 4.1059 7.43 5.82768 7.04043L6.27312 6.93964C6.76239 6.82894 7.00703 6.77359 7.20345 6.62447C7.39988 6.47536 7.52587 6.24936 7.77782 5.79737L8.00721 5.38587Z" fill="currentColor"/>
+ </svg>
+diff --git a/src/assets/icons/uncheck.svg b/src/assets/icons/uncheck.svg
+index bab69aa..3e580fa 100644
+--- a/src/assets/icons/uncheck.svg
++++ b/src/assets/icons/uncheck.svg
+@@ -1,3 +1,3 @@
+ <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+-    <rect x="2.5" y="2.5" width="11" height="11" rx="3.5" stroke="currentColor" />
+-</svg>
+\ No newline at end of file
++    <rect x="2.5" y="2.5" width="11" height="11" stroke="currentColor" />
++</svg>
+diff --git a/src/assets/icons/up_down.svg b/src/assets/icons/up_down.svg
+new file mode 100644
+index 0000000..5481bcc
+--- /dev/null
++++ b/src/assets/icons/up_down.svg
+@@ -0,0 +1,3 @@
++<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
++<path d="M7 8L10 5L13 8M7 12L10 15L13 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>
++</svg>
+diff --git a/src/components/_shared/breadcrumb/Breadcrumb.tsx b/src/components/_shared/breadcrumb/Breadcrumb.tsx
+index 1dbbe1d..db39225 100644
+--- a/src/components/_shared/breadcrumb/Breadcrumb.tsx
++++ b/src/components/_shared/breadcrumb/Breadcrumb.tsx
+@@ -26,7 +26,7 @@ export function Breadcrumb({ crumbs, toView, variant }: BreadcrumbProps) {
+         <>
+           <div className={'flex min-w-0 max-w-[160px] items-center gap-2 truncate text-text-primary'}>
+             <BreadcrumbItem variant={variant} toView={toView} crumb={firstCrumb} disableClick={true} />
+-            <RightIcon className={'h-5 w-5 shrink-0'} />
++            <RightIcon className={'h-3.5 w-3.5 shrink-0 text-text-tertiary'} />
+           </div>
+           <div className={'flex min-w-0 max-w-[160px] shrink-0 items-center gap-2 truncate text-text-primary'}>
+             <IconButton
+@@ -37,7 +37,7 @@ export function Breadcrumb({ crumbs, toView, variant }: BreadcrumbProps) {
+               <MoreIcon className={'h-5 w-5 shrink-0'} />
+             </IconButton>
+ 
+-            <RightIcon className={'h-5 w-5 shrink-0'} />
++            <RightIcon className={'h-3.5 w-3.5 shrink-0 text-text-tertiary'} />
+           </div>
+           {lastCrumbs.map((crumb, index) => {
+             const key = `${crumb.view_id}-${index}`;
+@@ -50,7 +50,7 @@ export function Breadcrumb({ crumbs, toView, variant }: BreadcrumbProps) {
+                   crumb={crumb}
+                   disableClick={index === lastCrumbs.length - 1}
+                 />
+-                {index === lastCrumbs.length - 1 ? null : <RightIcon className={'h-5 w-5 shrink-0'} />}
++                {index === lastCrumbs.length - 1 ? null : <RightIcon className={'h-3.5 w-3.5 shrink-0 text-text-tertiary'} />}
+               </div>
+             );
+           })}
+@@ -65,12 +65,12 @@ export function Breadcrumb({ crumbs, toView, variant }: BreadcrumbProps) {
+       return (
+         <div
+           className={`${
+-            isLast ? 'text-text-primary' : 'text-text-secondary'
++            isLast ? 'font-medium text-text-primary' : 'text-text-secondary'
+           } flex min-w-0 max-w-[160px] items-center gap-2 truncate`}
+           key={key}
+         >
+           <BreadcrumbItem variant={variant} toView={toView} crumb={crumb} disableClick={isLast} />
+-          {!isLast && <RightIcon className={'h-5 w-5 shrink-0'} />}
++          {!isLast && <RightIcon className={'h-3.5 w-3.5 shrink-0 text-text-tertiary'} />}
+         </div>
+       );
+     });
+diff --git a/src/components/_shared/breadcrumb/BreadcrumbItem.tsx b/src/components/_shared/breadcrumb/BreadcrumbItem.tsx
+index ebc19b9..e059a93 100644
+--- a/src/components/_shared/breadcrumb/BreadcrumbItem.tsx
++++ b/src/components/_shared/breadcrumb/BreadcrumbItem.tsx
+@@ -56,9 +56,10 @@ function BreadcrumbItem({
+           value={extra.space_icon || ''}
+           char={extra.space_icon ? undefined : name.slice(0, 1)}
+         />
+-      ) : (
++      ) : crumb.icon?.value ? (
++        // Walkup: crumbs are plain text; only a page's own chosen icon is shown.
+         <PageIcon view={crumb} className={'!max-md:text-[20px] flex h-5 w-5 min-w-5 items-center justify-center'} />
+-      )}
++      ) : null}
+       <Tooltip title={name} placement={'bottom'} enterDelay={1000} enterNextDelay={1000}>
+         <span className={'min-w-[2.5rem] max-w-[250px] flex-1 overflow-hidden truncate '}>
+           {name || t('menuAppHeader.defaultNewPageName')}
+diff --git a/src/components/_shared/outline/OutlineIcon.tsx b/src/components/_shared/outline/OutlineIcon.tsx
+index 0e50c01..e8f29fe 100644
+--- a/src/components/_shared/outline/OutlineIcon.tsx
++++ b/src/components/_shared/outline/OutlineIcon.tsx
+@@ -1,4 +1,5 @@
+-import { ReactComponent as ToggleListIcon } from '@/assets/icons/toggle_list.svg';
++// Walkup: a line chevron, as in the studio apps' trees.
++import { ReactComponent as ToggleListIcon } from '@/assets/icons/alt_arrow_right_small.svg';
+ 
+ function OutlineIcon({
+   isExpanded,
+diff --git a/src/components/_shared/view-icon/SpaceIcon.tsx b/src/components/_shared/view-icon/SpaceIcon.tsx
+index 2c67919..40be7af 100644
+--- a/src/components/_shared/view-icon/SpaceIcon.tsx
++++ b/src/components/_shared/view-icon/SpaceIcon.tsx
+@@ -1,8 +1,13 @@
+-import { ThemeModeContext } from '@/components/main/useAppThemeMode';
+-import { renderColor } from '@/utils/color';
+-import { getIcon } from '@/utils/emoji';
+-import { useContext, useEffect, useMemo, useState } from 'react';
++import DOMPurify from 'dompurify';
++import React, { useEffect, useMemo, useState } from 'react';
++
+ import { ReactComponent as SpaceIcon1 } from '@/assets/space_icon/space_icon_1.svg';
++import { ReactComponent as SpaceIcon10 } from '@/assets/space_icon/space_icon_10.svg';
++import { ReactComponent as SpaceIcon11 } from '@/assets/space_icon/space_icon_11.svg';
++import { ReactComponent as SpaceIcon12 } from '@/assets/space_icon/space_icon_12.svg';
++import { ReactComponent as SpaceIcon13 } from '@/assets/space_icon/space_icon_13.svg';
++import { ReactComponent as SpaceIcon14 } from '@/assets/space_icon/space_icon_14.svg';
++import { ReactComponent as SpaceIcon15 } from '@/assets/space_icon/space_icon_15.svg';
+ import { ReactComponent as SpaceIcon2 } from '@/assets/space_icon/space_icon_2.svg';
+ import { ReactComponent as SpaceIcon3 } from '@/assets/space_icon/space_icon_3.svg';
+ import { ReactComponent as SpaceIcon4 } from '@/assets/space_icon/space_icon_4.svg';
+@@ -11,13 +16,8 @@ import { ReactComponent as SpaceIcon6 } from '@/assets/space_icon/space_icon_6.s
+ import { ReactComponent as SpaceIcon7 } from '@/assets/space_icon/space_icon_7.svg';
+ import { ReactComponent as SpaceIcon8 } from '@/assets/space_icon/space_icon_8.svg';
+ import { ReactComponent as SpaceIcon9 } from '@/assets/space_icon/space_icon_9.svg';
+-import { ReactComponent as SpaceIcon10 } from '@/assets/space_icon/space_icon_10.svg';
+-import { ReactComponent as SpaceIcon11 } from '@/assets/space_icon/space_icon_11.svg';
+-import { ReactComponent as SpaceIcon12 } from '@/assets/space_icon/space_icon_12.svg';
+-import { ReactComponent as SpaceIcon13 } from '@/assets/space_icon/space_icon_13.svg';
+-import { ReactComponent as SpaceIcon14 } from '@/assets/space_icon/space_icon_14.svg';
+-import { ReactComponent as SpaceIcon15 } from '@/assets/space_icon/space_icon_15.svg';
+-import DOMPurify from 'dompurify';
++import { renderColor, studioIconColor } from '@/utils/color';
++import { getIcon } from '@/utils/emoji';
+ 
+ export const getIconComponent = (icon: string) => {
+   switch (icon) {
+@@ -58,19 +58,23 @@ export const getIconComponent = (icon: string) => {
+   }
+ };
+ 
+-function SpaceIcon({ value, char, bgColor, className: classNameProp }: {
+-  value: string,
+-  char?: string,
+-  bgColor?: string,
+-  className?: string
++function SpaceIcon({
++  value,
++  char,
++  bgColor,
++  className: classNameProp,
++}: {
++  value: string;
++  char?: string;
++  bgColor?: string;
++  className?: string;
+ }) {
+   const IconComponent = getIconComponent(value);
+-  const isDark = useContext(ThemeModeContext)?.isDark || false;
+   const [customIconContent, setCustomIconContent] = useState<string>('');
+ 
+   useEffect(() => {
+     if (value) {
+-      void getIcon(value).then(icon => {
++      void getIcon(value).then((icon) => {
+         setCustomIconContent(icon?.content || '');
+       });
+     }
+@@ -78,34 +82,56 @@ function SpaceIcon({ value, char, bgColor, className: classNameProp }: {
+ 
+   const customIcon = useMemo(() => {
+     if (customIconContent) {
+-      const cleanSvg = DOMPurify.sanitize(customIconContent.replaceAll('black', isDark ? 'black' : 'white').replace('<svg', '<svg width="100%" height="100%"'), {
+-        USE_PROFILES: { svg: true, svgFilters: true },
+-      });
++      // Walkup: the glyph takes the tile's text colour (see `tile` below).
++      const cleanSvg = DOMPurify.sanitize(
++        customIconContent.replaceAll('black', 'currentColor').replace('<svg', '<svg width="100%" height="100%"'),
++        {
++          USE_PROFILES: { svg: true, svgFilters: true },
++        }
++      );
+ 
+-      return <span className={'flex p-[0.2em] items-center justify-center'}><span dangerouslySetInnerHTML={{
+-        __html: cleanSvg,
+-      }}/></span>;
++      return (
++        <span className={'flex items-center justify-center p-[0.2em]'}>
++          <span
++            dangerouslySetInnerHTML={{
++              __html: cleanSvg,
++            }}
++          />
++        </span>
++      );
+     }
+-  }, [customIconContent, isDark]);
++  }, [customIconContent]);
+ 
+   const content = useMemo(() => {
+     if (char) {
+-      return (
+-        <span className={'text-content-on-fill font-medium h-full w-full flex items-center justify-center'}>
+-        {char}
+-      </span>
+-      );
++      return <span className={'flex h-full w-full items-center justify-center font-medium'}>{char}</span>;
+     }
+ 
+     if (!IconComponent) {
+       return customIcon;
+     }
+ 
+-    return <IconComponent className={'h-full w-full'}/>;
++    return <IconComponent className={'h-full w-full'} />;
+   }, [IconComponent, char, customIcon]);
+ 
++  // Walkup: a black space is the ink tile, which flips with the theme; every
++  // other colour keeps a white glyph in both themes.
++  const tile = useMemo(() => {
++    const background = bgColor ? renderColor(studioIconColor(bgColor)) : 'var(--wk-ink)';
++    const isInk = /^(rgba\(0, 0, 0, 1\)|#000000|#000|var\(--wk-ink\))$/i.test(background.trim());
++
++    return isInk ? { background: 'var(--wk-ink)', glyph: 'var(--wk-paper)' } : { background, glyph: '#ffffff' };
++  }, [bgColor]);
++
+   const className = useMemo(() => {
+-    const classList = ['icon', 'h-[1.2em]', 'w-[1.2em]', 'shrink-0', 'rounded-[4px]', 'p-[0.1em]'];
++    const classList = [
++      'icon',
++      'wk-space-tile',
++      'h-[1.2em] min-h-[1.2em]',
++      'w-[1.2em] min-w-[1.2em]',
++      'shrink-0',
++      'p-[0.1em]',
++    ];
+ 
+     if (classNameProp) {
+       classList.push(classNameProp);
+@@ -114,12 +140,20 @@ function SpaceIcon({ value, char, bgColor, className: classNameProp }: {
+     return classList.join(' ');
+   }, [classNameProp]);
+ 
+-  return <span
+-    className={className}
+-    style={{
+-      backgroundColor: bgColor ? renderColor(bgColor) : 'rgb(163, 74, 253)',
+-    }}
+-  >{content}</span>;
++  return (
++    <span
++      className={className}
++      style={
++        {
++          backgroundColor: tile.background,
++          color: tile.glyph,
++          '--content-on-fill': tile.glyph,
++        } as React.CSSProperties
++      }
++    >
++      {content}
++    </span>
++  );
+ }
+ 
+ export default SpaceIcon;
+diff --git a/src/components/app/SideBarBottom.tsx b/src/components/app/SideBarBottom.tsx
+index b1531aa..9547358 100644
+--- a/src/components/app/SideBarBottom.tsx
++++ b/src/components/app/SideBarBottom.tsx
+@@ -1,30 +1,75 @@
+-import { IconButton, Tooltip } from '@mui/material';
++import { useMemo } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { useNavigate } from 'react-router-dom';
+ 
+ import { ReactComponent as TrashIcon } from '@/assets/icons/delete.svg';
++import { ReactComponent as SettingsIcon } from '@/assets/icons/settings.svg';
++import { AccountSettings } from '@/components/app/workspaces/AccountSettings';
++import { useCurrentUser } from '@/components/main/app.hooks';
+ import { QuickNote } from '@/components/quick-note';
++import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
++
++/** Walkup: the signed-in person at the foot of the sidebar, with a way into their account settings. */
++function AccountBlock() {
++  const { t } = useTranslation();
++  const currentUser = useCurrentUser();
++  const avatar = currentUser?.avatar;
++  // AppFlowy can store an emoji or icon id as the avatar; only a picture address is drawn as an image.
++  const avatarUrl = useMemo(
++    () => (avatar && /^(https?:\/\/|\/|data:image\/)/.test(avatar) ? avatar : undefined),
++    [avatar]
++  );
++
++  if (!currentUser) return null;
++  const name = currentUser.name || currentUser.email || '';
++
++  return (
++    <div data-testid='sidebar-account' className='wk-side-account'>
++      <Avatar shape='square' className='h-7 w-7'>
++        {avatarUrl ? <AvatarImage src={avatarUrl} alt='' /> : null}
++        <AvatarFallback name={name}>{name}</AvatarFallback>
++      </Avatar>
++      <div className='min-w-0 flex-1'>
++        <div className='wk-side-account-name'>{name}</div>
++        {currentUser.email ? <div className='wk-side-account-email'>{currentUser.email}</div> : null}
++      </div>
++      {/* AppFlowy's quick notes keep their button, beside the account settings. */}
++      <QuickNote />
++      <AccountSettings>
++        <button
++          type='button'
++          data-testid='sidebar-account-settings'
++          aria-label={t('web.accountSettings')}
++          title={t('web.accountSettings')}
++          className='wk-side-icon-button'
++        >
++          <SettingsIcon className='h-5 w-5' />
++        </button>
++      </AccountSettings>
++    </div>
++  );
++}
+ 
+ function SideBarBottom() {
+   const { t } = useTranslation();
+   const navigate = useNavigate();
+ 
+   return (
+-    <div className={'sticky bottom-0 bg-surface-container-layer-00 px-4'}>
+-      <div className={'flex items-center  justify-around gap-1 border-t border-border-primary py-4'}>
+-        <Tooltip title={t('trash.text')}>
+-          <IconButton
+-            size={'small'}
+-            onClick={() => {
+-              navigate('/app/trash');
+-            }}
+-          >
+-            <TrashIcon />
+-          </IconButton>
+-        </Tooltip>
+-
+-        <QuickNote />
++    <div className={'wk-side-footer sticky bottom-0 bg-surface-container-layer-00'}>
++      <div className={'wk-side-footer-rows'}>
++        <button
++          type='button'
++          data-testid='sidebar-trash-button'
++          className='wk-side-row'
++          onClick={() => {
++            void navigate('/app/trash');
++          }}
++        >
++          <TrashIcon className='h-5 w-5' />
++          <span className='truncate'>{t('trash.text')}</span>
++        </button>
+       </div>
++      <AccountBlock />
+     </div>
+   );
+ }
+diff --git a/src/components/app/favorite/Favorite.tsx b/src/components/app/favorite/Favorite.tsx
+index e6d627e..889db4c 100644
+--- a/src/components/app/favorite/Favorite.tsx
++++ b/src/components/app/favorite/Favorite.tsx
+@@ -1,7 +1,7 @@
+ import { UIVariant } from '@/application/types';
+-import { ReactComponent as FavoritedIcon } from '@/assets/icons/filled_star.svg';
+ import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
+ import { useAppFavorites, useAppHandlers, useAppViewId } from '@/components/app/app.hooks';
++import SidebarSectionLabel from '@/components/app/outline/SidebarSectionLabel';
+ import OutlineItem from '@/components/_shared/outline/OutlineItem';
+ import { Popover } from '@/components/_shared/popover';
+ import RecentListSkeleton from '@/components/_shared/skeleton/RecentListSkeleton';
+@@ -104,16 +104,7 @@ export function Favorite() {
+ 
+   return (
+     <div className={'mb-3 flex w-full flex-col'}>
+-      <div onClick={handleToggleExpand} className={'my-0.5 flex h-fit w-full cursor-pointer flex-col gap-2'}>
+-        <div
+-          className={
+-            'flex w-full items-center gap-2 rounded-[8px] p-1 text-sm hover:bg-fill-content-hover focus:outline-none'
+-          }
+-        >
+-          <FavoritedIcon className={'h-5 w-5'} />
+-          <div className={'flex-1 truncate'}>{t('sideBar.favorites')}</div>
+-        </div>
+-      </div>
++      <SidebarSectionLabel label={t('sideBar.favorites')} onClick={handleToggleExpand} />
+       {!favoriteViews ? (
+         <RecentListSkeleton rows={3} />
+       ) : (
+diff --git a/src/components/app/outline/Outline.tsx b/src/components/app/outline/Outline.tsx
+index ab9a6c5..3eddaa7 100644
+--- a/src/components/app/outline/Outline.tsx
++++ b/src/components/app/outline/Outline.tsx
+@@ -3,13 +3,15 @@ import { ReactComponent as MoreIcon } from '@/assets/icons/more.svg';
+ import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+ import { getOutlineExpands, setOutlineExpands } from '@/components/_shared/outline/utils';
+ import DirectoryStructure from '@/components/_shared/skeleton/DirectoryStructure';
++import { AppOverlayContext } from '@/components/app/app-overlay/AppOverlayContext';
+ import { useAppHandlers, useAppOutline } from '@/components/app/app.hooks';
+ import { Favorite } from '@/components/app/favorite';
++import SidebarSectionLabel from '@/components/app/outline/SidebarSectionLabel';
+ import SpaceItem from '@/components/app/outline/SpaceItem';
+ import ViewActionsPopover from '@/components/app/view-actions/ViewActionsPopover';
+ import { Button } from '@/components/ui/button';
+ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+-import React, { useCallback, useState } from 'react';
++import React, { useCallback, useContext, useState } from 'react';
+ import { createPortal } from 'react-dom';
+ import { useTranslation } from 'react-i18next';
+ 
+@@ -119,6 +121,9 @@ export function Outline ({
+     void toView(viewId);
+   }, [toView]);
+ 
++  // Walkup: the "Spaces" label carries the new-space button (this version of the app has no member roles).
++  const { openCreateSpaceModal } = useContext(AppOverlayContext);
++
+   return (
+     <>
+       <div className={'flex folder-views w-full flex-1 flex-col pb-[10px] pt-1 px-[8px]'}>
+@@ -129,15 +134,36 @@ export function Outline ({
+             }}
+           ><DirectoryStructure />
+           </div> :
+-          outline.map((view) => <SpaceItem
+-            view={view}
+-            key={view.view_id}
+-            width={width - 20}
+-            renderExtra={renderActions}
+-            expandIds={expandViewIds}
+-            toggleExpand={toggleExpandView}
+-            onClickView={onClickView}
+-          />)}
++          <>
++            <SidebarSectionLabel
++              label={t('sideBar.Spaces')}
++              action={
++                <Tooltip disableHoverableContent delayDuration={500}>
++                  <TooltipTrigger asChild>
++                    <Button
++                      data-testid='sidebar-new-space'
++                      variant={'ghost'}
++                      size={'icon-sm'}
++                      aria-label={t('space.createSpace')}
++                      onClick={() => openCreateSpaceModal()}
++                    >
++                      <PlusIcon />
++                    </Button>
++                  </TooltipTrigger>
++                  <TooltipContent>{t('space.createSpace')}</TooltipContent>
++                </Tooltip>
++              }
++            />
++            {outline.map((view) => <SpaceItem
++              view={view}
++              key={view.view_id}
++              width={width - 20}
++              renderExtra={renderActions}
++              expandIds={expandViewIds}
++              toggleExpand={toggleExpandView}
++              onClickView={onClickView}
++            />)}
++          </>}
+       </div>
+       {menuProps && createPortal(<ViewActionsPopover
+         popoverType={menuProps.popoverType}
+diff --git a/src/components/app/outline/SidebarSectionLabel.tsx b/src/components/app/outline/SidebarSectionLabel.tsx
+new file mode 100644
+index 0000000..17b007a
+--- /dev/null
++++ b/src/components/app/outline/SidebarSectionLabel.tsx
+@@ -0,0 +1,29 @@
++import { ReactNode } from 'react';
++
++import { cn } from '@/lib/utils';
++
++/** Walkup sidebar section label: small capitals, with an optional action on the right. */
++function SidebarSectionLabel({
++  label,
++  action,
++  className,
++  onClick,
++}: {
++  label: string;
++  action?: ReactNode;
++  className?: string;
++  onClick?: () => void;
++}) {
++  return (
++    <div
++      data-testid='sidebar-section-label'
++      onClick={onClick}
++      className={cn('wk-side-label', onClick && 'cursor-pointer', className)}
++    >
++      <span className='min-w-0 flex-1 truncate'>{label}</span>
++      {action}
++    </div>
++  );
++}
++
++export default SidebarSectionLabel;
+diff --git a/src/components/app/outline/SpaceItem.tsx b/src/components/app/outline/SpaceItem.tsx
+index 544edae..766b9f6 100644
+--- a/src/components/app/outline/SpaceItem.tsx
++++ b/src/components/app/outline/SpaceItem.tsx
+@@ -1,4 +1,5 @@
+ import { View } from '@/application/types';
++import { ReactComponent as ChevronIcon } from '@/assets/icons/alt_arrow_right_small.svg';
+ import { ReactComponent as PrivateIcon } from '@/assets/icons/lock.svg';
+ import ViewItem from '@/components/app/outline/ViewItem';
+ import SpaceIcon from '@/components/_shared/view-icon/SpaceIcon';
+@@ -55,14 +56,21 @@ function SpaceItem({
+           <div className={'flex flex-1 items-center justify-start gap-1 overflow-hidden text-sm'}>
+             <div className={'truncate font-medium'}>{name}</div>
+ 
+-            {isPrivate && (
+-              <div className={'min-h-5 min-w-5 text-base text-text-primary opacity-80'}>
+-                <PrivateIcon className='h-5 w-5' />
++            {/* Walkup: a padlock tile already says "private", so the extra lock is only for other icons. */}
++            {isPrivate && !/lock/.test(extra?.space_icon || '') && (
++              <div className={'min-h-4 min-w-4 text-text-secondary'}>
++                <PrivateIcon className='h-4 w-4' />
+               </div>
+             )}
+           </div>
+         </Tooltip>
+         {renderExtra && renderExtra({ hovered, view })}
++        {/* Walkup: the open/closed chevron sits on the right until the row's actions take its place. */}
++        {!hovered && (
++          <span aria-hidden='true' className='wk-space-chevron' data-expanded={isExpanded}>
++            <ChevronIcon className='h-4 w-4' />
++          </span>
++        )}
+       </div>
+     );
+   }, [hovered, isExpanded, isPrivate, onClickSpace, renderExtra, toggleExpand, view, width]);
+diff --git a/src/components/app/search/Search.tsx b/src/components/app/search/Search.tsx
+index b960aa7..51ca735 100644
+--- a/src/components/app/search/Search.tsx
++++ b/src/components/app/search/Search.tsx
+@@ -20,6 +20,11 @@ enum SEARCH_TYPE {
+   TITLE_MATCH = 'TITLE_MATCH',
+ }
+ 
++// "⌘ + P" reads as "⌘P" on a Mac and "Ctrl+P" elsewhere.
++function compactHotKeyLabel(label: string) {
++  return label.replace(/\s\+\s/g, label.includes('⌘') ? '' : '+');
++}
++
+ export function Search() {
+   const [open, setOpen] = React.useState<boolean>(false);
+   const { t } = useTranslation();
+@@ -74,6 +79,8 @@ export function Search() {
+           >
+             <SearchIcon />
+             {t('button.search')}
++            {/* Walkup: the shortcut sits in the row as a small key cap. */}
++            <kbd className={'wk-kbd ml-auto'}>{compactHotKeyLabel(createHotKeyLabel(HOT_KEY_NAME.SEARCH))}</kbd>
+           </div>
+         </TooltipTrigger>
+         <TooltipContent side='right'>
+diff --git a/src/components/app/workspaces/CurrentWorkspace.tsx b/src/components/app/workspaces/CurrentWorkspace.tsx
+index ed5f144..ec30c70 100644
+--- a/src/components/app/workspaces/CurrentWorkspace.tsx
++++ b/src/components/app/workspaces/CurrentWorkspace.tsx
+@@ -1,4 +1,5 @@
+ import { UserWorkspaceInfo, Workspace } from '@/application/types';
++import { workspaceInitial } from '@/components/app/workspaces/workspaceInitial';
+ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+ 
+ function CurrentWorkspace({
+@@ -32,8 +33,8 @@ function CurrentWorkspace({
+     <>
+       <Avatar shape={'square'} size={'xs'}>
+         <AvatarImage src={selectedWorkspace.icon} alt={''} />
+-        <AvatarFallback>
+-          {selectedWorkspace.icon ? <span className='text-lg'>{selectedWorkspace.icon}</span> : selectedWorkspace.name}
++        <AvatarFallback name={selectedWorkspace.name} className={'wk-workspace-tile'}>
++          {selectedWorkspace.icon ? <span className='text-lg'>{selectedWorkspace.icon}</span> : workspaceInitial(selectedWorkspace.name)}
+         </AvatarFallback>
+       </Avatar>
+ 
+diff --git a/src/components/app/workspaces/WorkspaceItem.tsx b/src/components/app/workspaces/WorkspaceItem.tsx
+index e960c70..4961cf8 100644
+--- a/src/components/app/workspaces/WorkspaceItem.tsx
++++ b/src/components/app/workspaces/WorkspaceItem.tsx
+@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
+ 
+ import { Workspace } from '@/application/types';
+ import MoreActions from '@/components/app/workspaces/MoreActions';
++import { workspaceInitial } from '@/components/app/workspaces/workspaceInitial';
+ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+ import { DropdownMenuItem, DropdownMenuItemTick } from '@/components/ui/dropdown-menu';
+ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+@@ -81,8 +82,8 @@ export function WorkspaceItem({
+       onMouseLeave={() => setHovered(false)}
+     >
+       <Avatar shape={'square'} size={'xs'}>
+-        <AvatarFallback>
+-          {workspace.icon ? <span className='text-lg'>{workspace.icon}</span> : workspace.name}
++        <AvatarFallback name={workspace.name} className={'wk-workspace-tile'}>
++          {workspace.icon ? <span className='text-lg'>{workspace.icon}</span> : workspaceInitial(workspace.name)}
+         </AvatarFallback>
+       </Avatar>
+       <div className={'flex flex-1 flex-col items-start overflow-hidden'}>
+diff --git a/src/components/app/workspaces/Workspaces.tsx b/src/components/app/workspaces/Workspaces.tsx
+index 3e867df..3c9f808 100644
+--- a/src/components/app/workspaces/Workspaces.tsx
++++ b/src/components/app/workspaces/Workspaces.tsx
+@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
+ 
+ import { signOut } from '@/application/services/js-services/http/gotrue';
+ import { Workspace } from '@/application/types';
+-import { ReactComponent as ChevronDownIcon } from '@/assets/icons/alt_arrow_down.svg';
++import { ReactComponent as UpDownIcon } from '@/assets/icons/up_down.svg';
+ import { ReactComponent as ChevronRightIcon } from '@/assets/icons/alt_arrow_right.svg';
+ import { ReactComponent as AddUserIcon } from '@/assets/icons/invite_user.svg';
+ import { ReactComponent as LogoutIcon } from '@/assets/icons/logout.svg';
+@@ -40,7 +40,6 @@ export function Workspaces() {
+   const currentWorkspaceId = useCurrentWorkspaceId();
+   const currentUser = useCurrentUser();
+   const [open, setOpen] = useState(false);
+-  const [hoveredHeader, setHoveredHeader] = useState<boolean>(false);
+   const ref = useRef<HTMLDivElement | null>(null);
+   const navigate = useNavigate();
+   const [changeLoading, setChangeLoading] = useState<string | null>(null);
+@@ -126,8 +125,6 @@ export function Workspaces() {
+             <div
+               ref={ref}
+               data-testid='workspace-menu'
+-              onMouseLeave={() => setHoveredHeader(false)}
+-              onMouseEnter={() => setHoveredHeader(true)}
+               className={dropdownMenuItemVariants({ variant: 'default', className: 'w-full overflow-hidden' })}
+             >
+               <CurrentWorkspace
+@@ -137,13 +134,9 @@ export function Workspaces() {
+                 avatarSize={24}
+               />
+ 
+-              <div
+-                className='ml-auto transition-opacity duration-300'
+-                style={{
+-                  opacity: hoveredHeader ? 1 : 0,
+-                }}
+-              >
+-                <ChevronDownIcon className='h-5 w-5' />
++              {/* Walkup: the switch-workspace chevron stays in view, in the faint colour. */}
++              <div className='ml-auto flex shrink-0 items-center text-text-tertiary'>
++                <UpDownIcon className='h-3.5 w-3.5' />
+               </div>
+             </div>
+           </DropdownMenuTrigger>
+diff --git a/src/components/app/workspaces/workspaceInitial.ts b/src/components/app/workspaces/workspaceInitial.ts
+new file mode 100644
+index 0000000..f7c623b
+--- /dev/null
++++ b/src/components/app/workspaces/workspaceInitial.ts
+@@ -0,0 +1,5 @@
++// Walkup: a workspace tile shows one letter ("Walkup Studio" -> "W"), like the
++// studio apps; people keep their two initials.
++export function workspaceInitial(name: string) {
++  return Array.from(name.trim())[0]?.toUpperCase() ?? '';
++}
+diff --git a/src/components/document/Document.tsx b/src/components/document/Document.tsx
+index fef7893..9742021 100644
+--- a/src/components/document/Document.tsx
++++ b/src/components/document/Document.tsx
+@@ -13,6 +13,7 @@ import { ViewComponentProps, YjsEditorKey, YSharedRoot } from '@/application/typ
+ import { useAppAwareness } from '@/components/app/app.hooks';
+ import { Editor } from '@/components/editor';
+ import { useCurrentUser, useService } from '@/components/main/app.hooks';
++import { PageByline, PageEyebrow } from '@/components/view-meta/PageHeaderMeta';
+ import ViewMetaPreview from '@/components/view-meta/ViewMetaPreview';
+ import EditorSkeleton from '@/components/_shared/skeleton/EditorSkeleton';
+ 
+@@ -158,6 +159,8 @@ export const Document = (props: DocumentProps) => {
+         maxWidth={952}
+         uploadFile={uploadFile}
+         onFocus={handleBlur}
++        eyebrow={isTemplateThumb ? undefined : <PageEyebrow viewId={viewMeta.viewId} maxWidth={952} />}
++        byline={isTemplateThumb ? undefined : <PageByline viewId={viewMeta.viewId} doc={doc} maxWidth={952} />}
+       />
+       <Suspense fallback={<EditorSkeleton />}>
+         <div className={'relative flex w-full justify-center'}>
+diff --git a/src/components/editor/components/blocks/numbered-list/NumberListIcon.tsx b/src/components/editor/components/blocks/numbered-list/NumberListIcon.tsx
+index 34834a4..737412a 100644
+--- a/src/components/editor/components/blocks/numbered-list/NumberListIcon.tsx
++++ b/src/components/editor/components/blocks/numbered-list/NumberListIcon.tsx
+@@ -10,13 +10,14 @@ enum Letter {
+   Roman = 'roman',
+ }
+ 
++// Walkup: top-level numbers read "01", "02"; nested letters and numerals keep their dot.
+ function getLetterNumber (index: number, letter: Letter) {
+   if (letter === Letter.Number) {
+-    return index;
++    return String(index).padStart(2, '0');
+   } else if (letter === Letter.Letter) {
+-    return letterize(index);
++    return `${letterize(index)}.`;
+   } else {
+-    return romanize(index);
++    return `${romanize(index)}.`;
+   }
+ }
+ 
+@@ -91,7 +92,7 @@ export function NumberListIcon ({ block, className }: { block: NumberedListNode;
+       }}
+       contentEditable={false}
+       data-number={dataNumber}
+-      className={`${className} numbered-icon flex w-fit min-w-[24px] justify-center whitespace-nowrap pr-1 font-medium`}
++      className={`${className} numbered-icon flex w-fit min-w-[24px] justify-center whitespace-nowrap pr-1`}
+     />
+   );
+ }
+diff --git a/src/components/editor/components/blocks/todo-list/CheckboxIcon.tsx b/src/components/editor/components/blocks/todo-list/CheckboxIcon.tsx
+index cf24770..08c128f 100644
+--- a/src/components/editor/components/blocks/todo-list/CheckboxIcon.tsx
++++ b/src/components/editor/components/blocks/todo-list/CheckboxIcon.tsx
+@@ -41,11 +41,7 @@ function CheckboxIcon({ block, className }: { block: TodoListNode; className: st
+       }}
+       className={`${className} ${readOnly ? '' : 'cursor-pointer hover:text-text-action'} pr-1 text-xl`}
+     >
+-      {checked ? (
+-        <CheckboxCheckSvg />
+-      ) : (
+-        <CheckboxUncheckSvg className={'text-border-primary hover:text-border-primary-hover'} />
+-      )}
++      {checked ? <CheckboxCheckSvg /> : <CheckboxUncheckSvg className={'text-icon-tertiary hover:text-icon-primary'} />}
+     </span>
+   );
+ }
+diff --git a/src/components/editor/components/leaf/Leaf.tsx b/src/components/editor/components/leaf/Leaf.tsx
+index 030f6a6..e62e3a9 100644
+--- a/src/components/editor/components/leaf/Leaf.tsx
++++ b/src/components/editor/components/leaf/Leaf.tsx
+@@ -60,7 +60,7 @@ export function Leaf({ attributes, children, leaf, text }: RenderLeafProps) {
+ 
+   if (leaf.code && !(leaf.formula || leaf.mention)) {
+     newChildren = (
+-      <span className={cn('bg-border-primary font-medium', style['color'] ? undefined : 'text-[#EB5757]')}>
++      <span className={cn('inline-code bg-border-primary font-medium', style['color'] ? undefined : 'text-[#EB5757]')}>
+         {newChildren}
+       </span>
+     );
+diff --git a/src/components/editor/components/leaf/href/Href.tsx b/src/components/editor/components/leaf/href/Href.tsx
+index 89b12ca..39ce588 100644
+--- a/src/components/editor/components/leaf/href/Href.tsx
++++ b/src/components/editor/components/leaf/href/Href.tsx
+@@ -64,7 +64,7 @@ export const Href = memo(({ text, children, leaf, textColor }: { leaf: Text; chi
+           backgroundColor: selected ? 'var(--content-blue-100)' : undefined,
+           color: textColor || 'var(--text-action)',
+         }}
+-        className={`cursor-pointer select-auto py-0.5 underline`}
++        className={`href-link cursor-pointer select-auto py-0.5 underline`}
+       >
+         {children}
+         {hovered && (
+diff --git a/src/components/main/AppTheme.tsx b/src/components/main/AppTheme.tsx
+index 4fa5a7b..0be06ee 100644
+--- a/src/components/main/AppTheme.tsx
++++ b/src/components/main/AppTheme.tsx
+@@ -243,9 +243,10 @@ function AppTheme({ children }: { children: React.ReactNode }) {
+         },
+         palette: {
+           mode: isDark ? 'dark' : 'light',
++          // Walkup: the action colour is ink, as in the other Walkup apps.
+           primary: {
+-            main: '#00BCF0',
+-            dark: '#00BCF0',
++            main: isDark ? '#eaeaea' : '#000000',
++            dark: isDark ? '#ffffff' : '#333333',
+           },
+           secondary: {
+             main: '#8427e0',
+diff --git a/src/components/ui/avatar.tsx b/src/components/ui/avatar.tsx
+index 55e6f78..d7e8bbd 100644
+--- a/src/components/ui/avatar.tsx
++++ b/src/components/ui/avatar.tsx
+@@ -71,19 +71,38 @@ function hashUsername(username: string) {
+   return Math.abs(hash) % 20;
+ }
+ 
++// Walkup: the five avatar tiles the studio apps share (ink, green, rust, grey,
++// outlined), picked by name so a person keeps one tile everywhere.
++const WALKUP_AVATAR_TILES: React.CSSProperties[] = [
++  { backgroundColor: 'var(--wk-ink)', color: 'var(--wk-paper)' },
++  { backgroundColor: '#315c49', color: '#ffffff' },
++  { backgroundColor: '#a8431f', color: '#ffffff' },
++  { backgroundColor: '#666666', color: '#ffffff' },
++  { backgroundColor: 'var(--wk-paper)', color: 'var(--wk-ink)', boxShadow: 'inset 0 0 0 1px var(--wk-ink)' },
++];
++
+ function getFallbackColor(username: string) {
+-  const hash = hashUsername(username) + 1;
++  return WALKUP_AVATAR_TILES[hashUsername(username) % WALKUP_AVATAR_TILES.length];
++}
++
++// Walkup: two initials ("Camille Durand" -> "CD"); one word keeps one letter.
++function getInitials(text: string) {
++  const words = text.trim().split(/\s+/).filter(Boolean);
++
++  if (words.length === 0) return '';
++  if (words.length === 1) return words[0].charAt(0).toUpperCase();
++  return `${words[0].charAt(0)}${words[words.length - 1].charAt(0)}`.toUpperCase();
++}
+ 
+-  return {
+-    backgroundColor: `var(--badge-color-${hash}-light-2)`,
+-    color: `var(--badge-color-${hash}-thick-3)`,
+-  };
++interface AvatarFallbackProps extends React.ComponentProps<typeof AvatarPrimitive.Fallback> {
++  /** Walkup: picks the tile, so a person keeps one colour whatever text the fallback shows. */
++  name?: string;
+ }
+ 
+-function AvatarFallback({ className, children, ...props }: React.ComponentProps<typeof AvatarPrimitive.Fallback>) {
++function AvatarFallback({ className, name, children, ...props }: AvatarFallbackProps) {
+   const isString = typeof children === 'string';
+-  const char = isString ? children.charAt(0).toUpperCase() : '';
+-  const { backgroundColor, color } = getFallbackColor(isString ? children : '');
++  const char = isString ? getInitials(children) : '';
++  const tile = getFallbackColor(name || (isString ? children : ''));
+ 
+   return (
+     <AvatarPrimitive.Fallback
+@@ -92,8 +111,7 @@ function AvatarFallback({ className, children, ...props }: React.ComponentProps<
+       style={
+         isString
+           ? {
+-              backgroundColor,
+-              color,
++              ...tile,
+             }
+           : undefined
+       }
+diff --git a/src/components/view-meta/PageHeaderMeta.tsx b/src/components/view-meta/PageHeaderMeta.tsx
+new file mode 100644
+index 0000000..2796f28
+--- /dev/null
++++ b/src/components/view-meta/PageHeaderMeta.tsx
+@@ -0,0 +1,194 @@
++/**
++ * Walkup page header: the small label above a page title and the line under it.
++ *
++ *   STUDIO HANDBOOK                      <- PageEyebrow: the parent page or space
++ *   Onboarding                           <- the title (ViewMetaPreview)
++ *   [CD] Camille Durand · Updated Dec 8, 2026 · 6 min read   <- PageByline
++ *   ──────────────────────────────────── <- 1px ink rule
++ *
++ * Both read the workspace outline, so they render nothing on published pages
++ * and template previews, where there is no outline. The Wiki has one owner, so
++ * the byline names the signed-in person on the pages they created.
++ */
++import dayjs from 'dayjs';
++import { type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
++import { useTranslation } from 'react-i18next';
++import * as Y from 'yjs';
++
++import {
++  View,
++  YDoc,
++  YDocument,
++  YjsEditorKey,
++  YMeta,
++  YSharedRoot,
++  YTextMap,
++} from '@/application/types';
++import { findView } from '@/components/_shared/outline/utils';
++import { AppContext } from '@/components/app/app.hooks';
++import { useCurrentUser } from '@/components/main/app.hooks';
++import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
++
++const WORDS_PER_MINUTE = 200;
++
++type ViewWithAuthor = View & { created_by?: number | string | null };
++
++/** The page and its parent from the workspace outline, or nothing outside the app. */
++function usePageInOutline(viewId?: string) {
++  const outline = useContext(AppContext)?.outline;
++
++  return useMemo(() => {
++    if (!viewId || !outline) return;
++    const view = findView(outline, viewId) as ViewWithAuthor | null;
++
++    if (!view) return;
++    const parent = view.parent_view_id ? findView(outline, view.parent_view_id) : null;
++
++    return { view, parent };
++  }, [outline, viewId]);
++}
++
++/**
++ * The page's creator, when that is the signed-in person.
++ *
++ * The outline arrives as plain JSON, so a user id above 2^53 has lost its last
++ * digits by the time it gets here; the signed-in user's id is rounded the same
++ * way before the two are compared.
++ */
++function usePageAuthor(createdBy?: number | string | null) {
++  const currentUser = useCurrentUser();
++
++  return useMemo(() => {
++    if (createdBy === undefined || createdBy === null || createdBy === '' || !currentUser) return;
++    const target = Number(createdBy);
++
++    if (!Number.isFinite(target) || Number(currentUser.uid) !== target) return;
++    const name = currentUser.name || currentUser.email || '';
++    const avatar = currentUser.avatar;
++    // AppFlowy can store an emoji or icon id as the avatar; only a picture address is drawn as an image.
++    const avatarUrl = avatar && /^(https?:\/\/|\/|data:image\/)/.test(avatar) ? avatar : undefined;
++
++    return name ? { name, avatarUrl } : undefined;
++  }, [createdBy, currentUser]);
++}
++
++function countWords(doc: YDoc) {
++  const sharedRoot = doc.getMap(YjsEditorKey.data_section) as YSharedRoot;
++  const document = sharedRoot.get(YjsEditorKey.document) as YDocument | undefined;
++  const meta = document?.get(YjsEditorKey.meta) as YMeta | undefined;
++  const textMap = meta?.get(YjsEditorKey.text_map) as YTextMap | undefined;
++  let words = 0;
++
++  textMap?.forEach((text) => {
++    if (text instanceof Y.Text) {
++      words += text.toString().split(/\s+/).filter(Boolean).length;
++    }
++  });
++
++  return words;
++}
++
++/** Reading time in whole minutes, recounted a moment after the document stops changing. */
++function useReadingMinutes(doc?: YDoc) {
++  const [minutes, setMinutes] = useState<number>();
++
++  useEffect(() => {
++    if (!doc) return;
++    const count = () => setMinutes(Math.max(1, Math.ceil(countWords(doc) / WORDS_PER_MINUTE)));
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    const onUpdate = () => {
++      clearTimeout(timer);
++      timer = setTimeout(count, 1500);
++    };
++
++    count();
++    doc.on('update', onUpdate);
++
++    return () => {
++      clearTimeout(timer);
++      doc.off('update', onUpdate);
++    };
++  }, [doc]);
++
++  return minutes;
++}
++
++/** Lines a header row up with the title, which is centred at the document width. */
++function HeaderColumn({ maxWidth, children }: { maxWidth?: number; children: ReactNode }) {
++  return (
++    <div className='relative flex w-full justify-center'>
++      <div style={{ width: maxWidth || '100%' }} className='min-w-0 max-w-full px-24 max-sm:px-6'>
++        {children}
++      </div>
++    </div>
++  );
++}
++
++export function PageEyebrow({ viewId, maxWidth }: { viewId?: string; maxWidth?: number }) {
++  const page = usePageInOutline(viewId);
++  const label = page?.parent?.name?.trim();
++
++  if (!label) return null;
++
++  return (
++    <HeaderColumn maxWidth={maxWidth}>
++      <div data-testid='page-eyebrow' className='wk-page-eyebrow'>
++        {label}
++      </div>
++    </HeaderColumn>
++  );
++}
++
++export function PageByline({ viewId, doc, maxWidth }: { viewId?: string; doc?: YDoc; maxWidth?: number }) {
++  const { t } = useTranslation();
++  const page = usePageInOutline(viewId);
++  const author = usePageAuthor(page?.view.created_by);
++  const minutes = useReadingMinutes(doc);
++
++  // Keep the title's usual gap until the outline has loaded.
++  if (!page) return <div aria-hidden='true' className='h-6' />;
++
++  const edited = page.view.last_edited_time ? dayjs(page.view.last_edited_time) : null;
++  const items: { key: string; node: ReactNode }[] = [];
++
++  if (author) {
++    items.push({
++      key: 'author',
++      node: (
++        <span className='wk-page-byline-author'>
++          <Avatar shape='square' className='h-5 w-5'>
++            {author.avatarUrl ? <AvatarImage src={author.avatarUrl} alt='' /> : null}
++            <AvatarFallback name={author.name}>{author.name}</AvatarFallback>
++          </Avatar>
++          {author.name}
++        </span>
++      ),
++    });
++  }
++
++  if (edited?.isValid()) {
++    items.push({ key: 'edited', node: t('walkupPageMeta.updated', { date: edited.format('MMM D, YYYY') }) });
++  }
++
++  if (minutes) {
++    items.push({ key: 'read', node: t('walkupPageMeta.minRead', { count: minutes }) });
++  }
++
++  return (
++    <HeaderColumn maxWidth={maxWidth}>
++      <div data-testid='page-byline' className='wk-page-byline-wrap'>
++        {items.length > 0 ? (
++          <div className='wk-page-byline'>
++            {items.map((item, index) => (
++              <span key={item.key} className='wk-page-byline-item'>
++                {index > 0 ? <span aria-hidden='true' className='wk-page-byline-dot' /> : null}
++                {item.node}
++              </span>
++            ))}
++          </div>
++        ) : null}
++        <div aria-hidden='true' className='wk-page-rule' />
++      </div>
++    </HeaderColumn>
++  );
++}
+diff --git a/src/components/view-meta/ViewMetaPreview.tsx b/src/components/view-meta/ViewMetaPreview.tsx
+index 576721b..0421bb8 100644
+--- a/src/components/view-meta/ViewMetaPreview.tsx
++++ b/src/components/view-meta/ViewMetaPreview.tsx
+@@ -1,4 +1,4 @@
+-import React, { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
++import React, { lazy, ReactNode, Suspense, useCallback, useEffect, useMemo } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import { CoverType, ViewIconType, ViewLayout, ViewMetaCover, ViewMetaIcon, ViewMetaProps } from '@/application/types';
+@@ -26,7 +26,14 @@ export function ViewMetaPreview({
+   onFocus,
+   updatePageIcon,
+   updatePageName,
+-}: ViewMetaProps) {
++  eyebrow,
++  byline,
++}: ViewMetaProps & {
++  /** Walkup: rendered between the icon row and the title. */
++  eyebrow?: ReactNode;
++  /** Walkup: rendered under the title, in place of the gap below it. */
++  byline?: ReactNode;
++}) {
+   const [cover, setCover] = React.useState<ViewMetaCover | null>(coverProp || null);
+   const [icon, setIcon] = React.useState<ViewMetaIcon | null>(iconProp || null);
+ 
+@@ -194,19 +201,22 @@ export function ViewMetaPreview({
+             </Suspense>
+           )}
+         </div>
++        {eyebrow}
+         <div
+           style={{
+-            marginBottom: layout === ViewLayout.Document ? '24px' : '16px',
++            marginBottom: byline ? 0 : layout === ViewLayout.Document ? '24px' : '16px',
+           }}
+           className={`relative flex w-full items-center justify-center overflow-visible`}
+         >
+           <h1
++            data-wk-layout={layout === ViewLayout.Document ? 'document' : 'database'}
+             style={{
+               width: maxWidth || '100%',
+-              fontSize: layout === ViewLayout.Document ? '2.5rem' : '26px',
++              // Walkup: a document title's size comes from the Walkup style sheet.
++              fontSize: layout === ViewLayout.Document ? undefined : '26px',
+             }}
+             className={
+-              'flex min-w-0 max-w-full gap-4 overflow-hidden whitespace-pre-wrap break-words break-all px-24 font-bold max-md:text-[26px] max-sm:px-6'
++              'wk-page-title flex min-w-0 max-w-full gap-4 overflow-hidden whitespace-pre-wrap break-words break-all px-24 font-bold max-md:text-[26px] max-sm:px-6'
+             }
+           >
+             {icon?.value ? (
+@@ -274,6 +284,7 @@ export function ViewMetaPreview({
+             )}
+           </h1>
+         </div>
++        {byline}
+       </div>
+     </div>
+   );
+diff --git a/src/styles/global.css b/src/styles/global.css
+index 93c74f9..4bec1f9 100644
+--- a/src/styles/global.css
++++ b/src/styles/global.css
+@@ -4,6 +4,7 @@
+ @import "./variables/semantic.light.css";
+ @import "./variables/semantic.dark.css";
+ @import "./template.css";
++@import "./walkup/index.css";
+ 
+ :root {
+     /* new shadow */
+diff --git a/src/styles/walkup/base.css b/src/styles/walkup/base.css
+new file mode 100644
+index 0000000..c884012
+--- /dev/null
++++ b/src/styles/walkup/base.css
+@@ -0,0 +1,116 @@
++/*
++ * Walkup Studio theme for AppFlowy Web: type, focus, selection and corners.
++ * Every rule is scoped to #body, the id AppFlowy already gives <body>.
++ */
++
++/* ------------------------------------------------------------------- type */
++
++#body {
++  font-family: var(--wk-sans);
++  -webkit-font-smoothing: antialiased;
++  -moz-osx-font-smoothing: grayscale;
++}
++
++#body code,
++#body kbd,
++#body samp,
++#body pre {
++  font-family: var(--wk-mono);
++}
++
++/* ------------------------------------------------------ selection and focus */
++
++#body ::selection {
++  background: var(--wk-ink);
++  color: var(--wk-paper);
++}
++
++/*
++ * One focus ring everywhere: 2px of ink, 2px out. Controls that draw their
++ * own focus state (Tailwind's outline-none and focus:outline-none) keep it.
++ */
++#body :focus-visible {
++  outline: 2px solid var(--wk-ink);
++  outline-offset: 2px;
++}
++
++/* ---------------------------------------------------------- square corners */
++
++/*
++ * Walkup apps have square corners. AppFlowy sets radii in Tailwind classes,
++ * arbitrary values, MUI styles, inline styles and its own style sheets, so a
++ * single rule covers them all. Slides keep their own shapes: they are content.
++ */
++#body *:not(.ps-root *),
++#body *:not(.ps-root *)::before,
++#body *:not(.ps-root *)::after {
++  border-radius: 0 !important;
++}
++
++/* What is round in the Walkup apps stays round: switches and radio buttons. */
++#body [role='switch'],
++#body [role='switch'] > *,
++#body [data-slot='switch'],
++#body [data-slot='switch'] > *,
++#body [role='radio'],
++#body input[type='radio'],
++#body .wk-round {
++  border-radius: 9999px !important;
++}
++
++/* ------------------------------------------------------- floating surfaces */
++
++/* Menus, popovers and dialogs: a rule and one soft shadow, no rounded card. */
++#body .MuiPaper-root.MuiPopover-paper,
++#body .MuiPaper-root.MuiMenu-paper,
++#body [data-radix-popper-content-wrapper] > [role='menu'],
++#body [data-radix-popper-content-wrapper] > [role='dialog'],
++#body [data-slot='popover-content'],
++#body [data-slot='dropdown-menu-content'],
++#body [data-slot='dropdown-menu-sub-content'] {
++  border: 1px solid var(--wk-line);
++  box-shadow: var(--wk-shadow-sm);
++}
++
++#body [data-slot='dialog-content'],
++#body [data-slot='alert-dialog-content'],
++#body .MuiDialog-paper {
++  border: 1px solid var(--wk-line);
++  box-shadow: var(--wk-shadow);
++}
++
++#body [data-slot='dialog-overlay'],
++#body [data-slot='alert-dialog-overlay'],
++#body .MuiBackdrop-root:not(.MuiBackdrop-invisible) {
++  background-color: var(--wk-scrim);
++}
++
++/* Tooltips: ink panel, white type, square. */
++#body [data-slot='tooltip-content'],
++#body .MuiTooltip-tooltip {
++  background-color: var(--wk-ink);
++  color: var(--wk-paper);
++  font: 500 12px/1.4 var(--wk-sans);
++}
++
++/* ------------------------------------------------------------- scrollbars */
++
++#body .appflowy-scrollbar-thumb-vertical,
++#body .appflowy-scrollbar-thumb-horizontal {
++  background-color: var(--wk-line2);
++}
++
++/* ---------------------------------------------------------------- avatars */
++
++/* Initials scale with the tile, as in the Walkup apps (11px on a 28px tile). */
++#body [data-slot='avatar'] {
++  container-type: inline-size;
++}
++
++#body [data-slot='avatar-fallback'] {
++  font-family: var(--wk-sans);
++  font-size: max(7px, 40cqw);
++  font-weight: 500;
++  line-height: 1;
++  letter-spacing: 0.02em;
++}
+diff --git a/src/styles/walkup/editor.css b/src/styles/walkup/editor.css
+new file mode 100644
+index 0000000..259b56a
+--- /dev/null
++++ b/src/styles/walkup/editor.css
+@@ -0,0 +1,214 @@
++/*
++ * Walkup Studio theme for AppFlowy Web: the document.
++ *
++ * Titles and headings are set in Times, the text in Helvetica at 15px, dates
++ * and numbers in the monospace face. The editor's own style sheet loads with
++ * the editor, after this file, so these rules start with `html #body` to stay
++ * ahead of it on weight rather than on order.
++ */
++
++/* ------------------------------------------------------------------ title */
++
++html #body h1.wk-page-title {
++  font-family: var(--wk-serif);
++  font-weight: 400;
++  line-height: 1.05;
++  letter-spacing: -0.02em;
++  color: var(--wk-ink);
++}
++
++html #body h1.wk-page-title[data-wk-layout='document'] {
++  font-size: 56px;
++}
++
++@media (max-width: 767px) {
++  html #body h1.wk-page-title[data-wk-layout='document'] {
++    font-size: 40px;
++  }
++}
++
++/* ------------------------------------------------------------------- text */
++
++html #body [role='textbox'][id^='editor-'] {
++  font-size: 15px;
++  color: var(--wk-ink);
++}
++
++html #body [role='textbox'] .text-content {
++  line-height: 1.65;
++}
++
++/* --------------------------------------------------------------- headings */
++
++html #body .heading.level-1 > .text-element > .text-content,
++html #body .heading.level-1 > .hover-controls-placeholder,
++html #body .toggle-heading.level-1 > .text-element > .text-content,
++html #body .hover-controls.level-1 > .hover-controls-placeholder {
++  font-family: var(--wk-serif);
++  font-weight: 400;
++  font-size: 36px;
++  line-height: 1.1;
++  letter-spacing: -0.015em;
++}
++
++html #body .heading.level-2 > .text-element > .text-content,
++html #body .heading.level-2 > .hover-controls-placeholder,
++html #body .toggle-heading.level-2 > .text-element > .text-content,
++html #body .hover-controls.level-2 > .hover-controls-placeholder {
++  font-family: var(--wk-serif);
++  font-weight: 400;
++  font-size: 28px;
++  line-height: 1.15;
++  letter-spacing: -0.01em;
++}
++
++html #body .heading.level-3 > .text-element > .text-content,
++html #body .heading.level-3 > .hover-controls-placeholder,
++html #body .toggle-heading.level-3 > .text-element > .text-content,
++html #body .hover-controls.level-3 > .hover-controls-placeholder {
++  font-family: var(--wk-serif);
++  font-weight: 400;
++  font-size: 21px;
++  line-height: 1.2;
++}
++
++html #body .heading.level-4 > .text-element > .text-content,
++html #body .toggle-heading.level-4 > .text-element > .text-content,
++html #body .hover-controls.level-4 > .hover-controls-placeholder {
++  font-size: 17px;
++  font-weight: 500;
++  line-height: 1.4;
++}
++
++html #body .heading.level-5 > .text-element > .text-content,
++html #body .toggle-heading.level-5 > .text-element > .text-content,
++html #body .hover-controls.level-5 > .hover-controls-placeholder {
++  font-size: 15px;
++  font-weight: 500;
++  line-height: 1.5;
++}
++
++/* Level 6 reads as the small capitals label used across the Walkup apps. */
++html #body .heading.level-6 > .text-element > .text-content,
++html #body .toggle-heading.level-6 > .text-element > .text-content,
++html #body .hover-controls.level-6 > .hover-controls-placeholder {
++  font-size: 11px;
++  font-weight: 500;
++  line-height: 1.6;
++  letter-spacing: 0.08em;
++  text-transform: uppercase;
++  color: var(--wk-muted);
++}
++
++@media (max-width: 767px) {
++  html #body .heading.level-1 > .text-element > .text-content,
++  html #body .toggle-heading.level-1 > .text-element > .text-content {
++    font-size: 30px;
++  }
++
++  html #body .heading.level-2 > .text-element > .text-content,
++  html #body .toggle-heading.level-2 > .text-element > .text-content {
++    font-size: 24px;
++  }
++
++  html #body .heading.level-3 > .text-element > .text-content,
++  html #body .toggle-heading.level-3 > .text-element > .text-content {
++    font-size: 19px;
++  }
++}
++
++/* Space above headings, as in the Walkup handbook pages. */
++html #body [role='textbox'] .block-element:has(> .heading.level-1),
++html #body [role='textbox'] .block-element:has(> .toggle-heading.level-1) {
++  margin-top: 40px;
++}
++
++html #body [role='textbox'] .block-element:has(> .heading.level-2),
++html #body [role='textbox'] .block-element:has(> .toggle-heading.level-2) {
++  margin-top: 34px;
++}
++
++html #body [role='textbox'] .block-element:has(> .heading.level-3),
++html #body [role='textbox'] .block-element:has(> .toggle-heading.level-3) {
++  margin-top: 24px;
++}
++
++/* ------------------------------------------------------------------ lists */
++
++html #body [role='textbox'] .numbered-icon {
++  font-family: var(--wk-mono);
++  font-size: 12px;
++  color: var(--wk-muted);
++}
++
++/* NumberListIcon now supplies "01" or "a." itself, so no trailing dot here. */
++html #body [role='textbox'] .numbered-icon::after {
++  content: attr(data-number);
++  font-weight: 400;
++}
++
++/* Bullets are square and ink, at every level. */
++html #body [role='textbox'] .block-element[data-block-type='bulleted_list'] > div > span > svg,
++html #body [role='textbox'] [data-block-type='bulleted_list'] .text-element > span[contenteditable='false'] svg {
++  color: var(--wk-ink);
++}
++
++/* A done to-do reads muted, struck through in the lighter rule colour. */
++html #body .block-element[data-block-type='todo_list'] .checked > .text-element .text-content {
++  color: var(--wk-muted);
++  text-decoration-color: var(--wk-line2);
++}
++
++/* ------------------------------------------------------------- lead text */
++
++/* A page that opens with a paragraph gets the larger lead size. */
++html #body [role='textbox'][id^='editor-'] > .block-element:first-child[data-block-type='paragraph'] .text-content {
++  font-size: 17px;
++  line-height: 1.55;
++}
++
++@media (max-width: 767px) {
++  html #body [role='textbox'][id^='editor-'] > .block-element:first-child[data-block-type='paragraph'] .text-content {
++    font-size: 16px;
++  }
++}
++
++/* ------------------------------------------------------------------ quote */
++
++html #body [role='textbox'] .quote-block > div {
++  border-left: 2px solid var(--wk-ink);
++}
++
++html #body [role='textbox'] .quote-block > div > .text-element > .text-content {
++  font-family: var(--wk-serif);
++  font-size: 21px;
++  line-height: 1.4;
++}
++
++@media (max-width: 767px) {
++  html #body [role='textbox'] .quote-block > div > .text-element > .text-content {
++    font-size: 19px;
++  }
++}
++
++/* ----------------------------------------------------------- inline marks */
++
++html #body [role='textbox'] .inline-code {
++  padding: 1px 5px;
++  background: var(--wk-wash);
++  color: var(--wk-ink);
++  font-family: var(--wk-mono);
++  font-size: 0.85em;
++  font-weight: 400;
++}
++
++html #body [role='textbox'] .href-link {
++  color: inherit;
++  text-decoration: underline;
++  text-decoration-thickness: 1px;
++  text-underline-offset: 0.18em;
++}
++
++html #body [role='textbox'] .href-link:hover {
++  text-decoration-thickness: 2px;
++}
+diff --git a/src/styles/walkup/index.css b/src/styles/walkup/index.css
+new file mode 100644
+index 0000000..4408e0d
+--- /dev/null
++++ b/src/styles/walkup/index.css
+@@ -0,0 +1,6 @@
++/* Walkup Studio theme. Imported last by src/styles/global.css. */
++@import "./tokens.css";
++@import "./base.css";
++@import "./editor.css";
++@import "./page-header.css";
++@import "./sidebar.css";
+diff --git a/src/styles/walkup/page-header.css b/src/styles/walkup/page-header.css
+new file mode 100644
+index 0000000..215e7ab
+--- /dev/null
++++ b/src/styles/walkup/page-header.css
+@@ -0,0 +1,56 @@
++/* Page header: eyebrow, byline and rule (components/view-meta/PageHeaderMeta.tsx). */
++
++.wk-page-eyebrow {
++  padding-top: 24px;
++  margin-bottom: 14px;
++  font: 500 11px/1.4 var(--wk-sans);
++  letter-spacing: 0.08em;
++  text-transform: uppercase;
++  color: var(--wk-muted);
++  white-space: nowrap;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++
++.wk-page-byline {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 4px 10px;
++  margin-top: 20px;
++  font: 400 12px/20px var(--wk-sans);
++  color: var(--wk-muted);
++  white-space: nowrap;
++}
++
++.wk-page-byline-item {
++  display: inline-flex;
++  align-items: center;
++  gap: 10px;
++}
++
++.wk-page-byline-dot {
++  width: 3px;
++  height: 3px;
++  flex: none;
++  background: var(--wk-line2);
++}
++
++.wk-page-byline-author {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  color: var(--wk-ink2);
++}
++
++.wk-page-rule {
++  height: 1px;
++  margin: 28px 0 14px;
++  background: var(--wk-ink);
++}
++
++@media (max-width: 767px) {
++  .wk-page-rule {
++    margin: 22px 0 16px;
++  }
++}
+diff --git a/src/styles/walkup/sidebar.css b/src/styles/walkup/sidebar.css
+new file mode 100644
+index 0000000..7ec8a0f
+--- /dev/null
++++ b/src/styles/walkup/sidebar.css
+@@ -0,0 +1,166 @@
++/* Sidebar: section labels, space tiles, rows, footer and account block. */
++
++/* Small-capital section labels (Favorites, Spaces). */
++.wk-side-label {
++  display: flex;
++  align-items: center;
++  gap: 4px;
++  min-height: 28px;
++  margin-top: 6px;
++  padding: 0 4px 0 8px;
++  font: 500 11px/1.4 var(--wk-sans);
++  letter-spacing: 0.08em;
++  text-transform: uppercase;
++  color: var(--wk-faint);
++  user-select: none;
++}
++
++.wk-side-label.cursor-pointer:hover {
++  color: var(--wk-ink);
++}
++
++/* Space tiles: 20px squares in the tree, the glyph at 60% of the tile. */
++#body .wk-space-tile {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  padding: 0 !important;
++  overflow: hidden;
++}
++
++#body .wk-space-tile > svg,
++#body .wk-space-tile > span {
++  width: 60%;
++  height: 60%;
++  padding: 0 !important;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++}
++
++#body .wk-space-tile > span > span {
++  display: flex;
++  width: 100%;
++  height: 100%;
++}
++
++#body .wk-space-tile svg {
++  width: 100%;
++  height: 100%;
++}
++
++/* The open/closed chevron at the right of a space row. */
++.wk-space-chevron {
++  display: inline-flex;
++  flex: none;
++  margin-left: auto;
++  padding: 0 4px;
++  color: var(--wk-faint);
++  transition: transform 0.15s ease;
++}
++
++.wk-space-chevron[data-expanded='true'] svg {
++  transform: rotate(90deg);
++}
++
++/* The page you are on: selection grey with a 2px ink bar on the left. */
++#body .folder-views [data-testid^='page-'][data-selected='true'] {
++  background-color: var(--wk-sel) !important;
++  box-shadow: inset 2px 0 0 var(--wk-ink);
++}
++
++/* Footer: labelled rows, then the signed-in person. */
++.wk-side-footer {
++  border-top: 1px solid var(--wk-line);
++}
++
++.wk-side-footer-rows {
++  display: flex;
++  flex-direction: column;
++  padding: 8px;
++}
++
++.wk-side-row {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  width: 100%;
++  min-height: 32px;
++  padding: 0 8px;
++  font: 400 14px/1.4 var(--wk-sans);
++  color: var(--wk-ink2);
++  text-align: left;
++}
++
++.wk-side-row svg {
++  flex: none;
++  color: var(--wk-muted);
++}
++
++.wk-side-row:hover {
++  background: var(--wk-hov);
++  color: var(--wk-ink);
++}
++
++.wk-side-account {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  min-height: 56px;
++  padding: 0 6px 0 16px;
++  border-top: 1px solid var(--wk-line);
++}
++
++.wk-side-account-name {
++  overflow: hidden;
++  font: 500 13px/1.3 var(--wk-sans);
++  color: var(--wk-ink);
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++
++.wk-side-account-email {
++  overflow: hidden;
++  font: 400 11px/1.4 var(--wk-mono);
++  color: var(--wk-muted);
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++
++.wk-side-icon-button {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  flex: none;
++  width: 26px;
++  height: 26px;
++  color: var(--wk-muted);
++}
++
++.wk-side-icon-button:hover {
++  background: var(--wk-hov);
++  color: var(--wk-ink);
++}
++
++/* Keyboard hint in the Search row. */
++.wk-kbd {
++  display: inline-flex;
++  align-items: center;
++  height: 18px;
++  padding: 0 5px;
++  border: 1px solid var(--wk-line2);
++  font: 400 10px/1 var(--wk-mono);
++  color: var(--wk-faint);
++  white-space: nowrap;
++}
++
++/* Workspace tile: ink, with one bold letter, as in the studio apps. The avatar
++   sets its colours inline, so these need to win over that. */
++#body [data-slot='avatar-fallback'].wk-workspace-tile {
++  background-color: var(--wk-ink) !important;
++  color: var(--wk-paper) !important;
++  box-shadow: none !important;
++  font-size: 54cqw;
++  font-weight: 700;
++  letter-spacing: -0.01em;
++}
+diff --git a/src/styles/walkup/tokens.css b/src/styles/walkup/tokens.css
+new file mode 100644
+index 0000000..2e4a925
+--- /dev/null
++++ b/src/styles/walkup/tokens.css
+@@ -0,0 +1,361 @@
++/*
++ * Walkup Studio theme for AppFlowy Web: colour tokens.
++ *
++ * AppFlowy's own token files stay untouched. This file is imported after them
++ * and points every token at the Walkup palette, so a later AppFlowy upgrade
++ * only has to keep this one import in place.
++ *
++ * The palette is the one every Walkup app shares: black ink on white paper,
++ * grey rules, one green for "done" and one rust for "needs attention".
++ */
++
++/* ------------------------------------------------------------------ palette */
++
++:root {
++  --wk-paper: #ffffff;
++  --wk-side: #fafafa;
++  --wk-ink: #000000;
++  --wk-ink2: #333333;
++  --wk-muted: #666666;
++  --wk-faint: #707070;
++  --wk-line: #e5e5e5;
++  --wk-line2: #cccccc;
++  --wk-field: #8c8c8c;
++  --wk-wash: #f5f5f5;
++  --wk-sel: #ebebeb;
++  --wk-hov: #f0f0f0;
++  --wk-ok: #315c49;
++  --wk-ok-deep: #24453a;
++  --wk-ok-tint: #eaefed;
++  --wk-ok-tint2: #d6dfdb;
++  --wk-sig: #a8431f;
++  --wk-sig-deep: #8a3519;
++  --wk-sig-tint: #f6ece9;
++  --wk-sig-tint2: #eed9d2;
++  --wk-hover-fill: rgba(0, 0, 0, 0.05);
++  --wk-hover-fill2: rgba(0, 0, 0, 0.08);
++  --wk-select-fill: rgba(0, 0, 0, 0.07);
++  --wk-text-select: rgba(0, 0, 0, 0.14);
++  --wk-scrim: rgba(0, 0, 0, 0.32);
++  --wk-shadow: 0 24px 64px rgba(0, 0, 0, 0.18);
++  --wk-shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.12);
++
++  --wk-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
++  --wk-serif: 'Times New Roman', Times, serif;
++  --wk-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
++}
++
++:root[data-dark-mode='true'] {
++  --wk-paper: #1a1a1c;
++  --wk-side: #151517;
++  --wk-ink: #eaeaea;
++  --wk-ink2: #cacaca;
++  --wk-muted: #96969c;
++  --wk-faint: #8e8e93;
++  --wk-line: #2d2d31;
++  --wk-line2: #3a3a3e;
++  --wk-field: #6e6e74;
++  --wk-wash: #242428;
++  --wk-sel: #2d2d31;
++  --wk-hov: #26262b;
++  --wk-ok: #8cc5a6;
++  --wk-ok-deep: #a6d4bb;
++  --wk-ok-tint: #1f2a25;
++  --wk-ok-tint2: #29382f;
++  --wk-sig: #e8825f;
++  --wk-sig-deep: #f09a7c;
++  --wk-sig-tint: #2e211d;
++  --wk-sig-tint2: #3d2a23;
++  --wk-hover-fill: rgba(255, 255, 255, 0.05);
++  --wk-hover-fill2: rgba(255, 255, 255, 0.08);
++  --wk-select-fill: rgba(255, 255, 255, 0.08);
++  --wk-text-select: rgba(255, 255, 255, 0.18);
++  --wk-scrim: rgba(0, 0, 0, 0.5);
++  --wk-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
++  --wk-shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.45);
++}
++
++/*
++ * Token map. html[data-dark-mode]:root matches in both themes and outweighs
++ * AppFlowy's :root[data-dark-mode=true] blocks wherever they load.
++ */
++:root,
++html[data-dark-mode]:root {
++  /* text */
++  --text-primary: var(--wk-ink);
++  --text-secondary: var(--wk-muted);
++  --text-tertiary: var(--wk-faint);
++  --text-quaternary: var(--wk-line2);
++  --text-on-fill: var(--wk-paper);
++  --text-inverse: var(--wk-paper);
++  --text-action: var(--wk-ink);
++  --text-action-hover: var(--wk-ink2);
++  --text-info: var(--wk-ink);
++  --text-info-light: var(--wk-ink2);
++  --text-info-hover: var(--wk-ink2);
++  --text-info-on-fill: var(--wk-ink);
++  --text-success: var(--wk-ok);
++  --text-success-hover: var(--wk-ok-deep);
++  --text-success-on-fill: var(--wk-ok);
++  --text-warning: var(--wk-sig);
++  --text-waring-light: var(--wk-sig);
++  --text-warning-hover: var(--wk-sig-deep);
++  --text-warning-on-fill: var(--wk-sig);
++  --text-error: var(--wk-sig);
++  --text-error-light: var(--wk-sig);
++  --text-error-hover: var(--wk-sig-deep);
++  --text-error-on-fill: var(--wk-sig);
++  --text-featured: var(--wk-ink);
++  --text-featured-hover: var(--wk-ink2);
++  --text-featured-on-fill: var(--wk-ink);
++
++  /* icons */
++  --icon-primary: var(--wk-ink);
++  --icon-secondary: var(--wk-muted);
++  --icon-tertiary: var(--wk-field);
++  --icon-quaternary: var(--wk-line2);
++  --icon-info-thick: var(--wk-ink);
++  --icon-info-thick-hover: var(--wk-ink2);
++  --icon-success-thick: var(--wk-ok);
++  --icon-success-thick-hover: var(--wk-ok-deep);
++  --icon-warning-thick: var(--wk-sig);
++  --icon-warning-thick-hover: var(--wk-sig-deep);
++  --icon-error-thick: var(--wk-sig);
++  --icon-error-thick-hover: var(--wk-sig-deep);
++  --icon-featured-thick: var(--wk-ink);
++  --icon-featured-thick-hover: var(--wk-ink2);
++  --icon-on-fill: var(--wk-paper);
++
++  /* rules */
++  --border-primary: var(--wk-line);
++  --border-primary-hover: var(--wk-line2);
++  --border-secondary: var(--wk-ink2);
++  --border-secondary-hover: var(--wk-ink);
++  --border-tertiary: var(--wk-ink);
++  --border-tertiary-hover: var(--wk-ink);
++  --border-theme-thick: var(--wk-ink);
++  --border-theme-thick-hover: var(--wk-ink2);
++  --border-info-thick: var(--wk-ink);
++  --border-info-thick-hover: var(--wk-ink2);
++  --border-success-thick: var(--wk-ok);
++  --border-success-thick-hover: var(--wk-ok-deep);
++  --border-warning-thick: var(--wk-sig);
++  --border-warning-thick-hover: var(--wk-sig-deep);
++  --border-error-thick: var(--wk-sig);
++  --border-error-thick-hover: var(--wk-sig-deep);
++  --border-featured-thick: var(--wk-ink);
++  --border-featured-thick-hover: var(--wk-ink2);
++
++  /* fills */
++  --fill-primary: var(--wk-side);
++  --fill-primary-hover: var(--wk-hov);
++  --fill-secondary: var(--wk-line2);
++  --fill-secondary-hover: var(--wk-field);
++  --fill-tertiary: var(--wk-muted);
++  --fill-tertiary-hover: var(--wk-faint);
++  --fill-quaternary: var(--wk-ink);
++  --fill-quaternary-hover: var(--wk-ink2);
++  --fill-content: transparent;
++  --fill-content-hover: var(--wk-hover-fill);
++  --fill-content-visible: var(--wk-hover-fill);
++  --fill-content-visible-hover: var(--wk-hover-fill2);
++  --fill-theme-thick: var(--wk-ink);
++  --fill-theme-thick-hover: var(--wk-ink2);
++  --fill-theme-select: var(--wk-select-fill);
++  --fill-text-select: var(--wk-text-select);
++  --fill-button-active: var(--wk-select-fill);
++  --fill-info-light: var(--wk-wash);
++  --fill-info-light-hover: var(--wk-sel);
++  --fill-info-thick: var(--wk-ink);
++  --fill-info-thick-hover: var(--wk-ink2);
++  --fill-success-light: var(--wk-ok-tint);
++  --fill-success-light-hover: var(--wk-ok-tint2);
++  --fill-success-thick: var(--wk-ok);
++  --fill-success-thick-hover: var(--wk-ok-deep);
++  --fill-warning-light: var(--wk-sig-tint);
++  --fill-warning-light-hover: var(--wk-sig-tint2);
++  --fill-warning-thick: var(--wk-sig);
++  --fill-warning-thick-hover: var(--wk-sig-deep);
++  --fill-error-light: var(--wk-sig-tint);
++  --fill-error-light-hover: var(--wk-sig-tint2);
++  --fill-error-thick: var(--wk-sig);
++  --fill-error-thick-hover: var(--wk-sig-deep);
++  --fill-error-select: var(--wk-sig-tint);
++  --fill-featured-light: var(--wk-wash);
++  --fill-featured-light-hover: var(--wk-sel);
++  --fill-featured-thick: var(--wk-ink);
++  --fill-featured-thick-hover: var(--wk-ink2);
++
++  /* surfaces */
++  --surface-primary: var(--wk-paper);
++  --surface-primary-hover: var(--wk-side);
++  --surface-layer-01: var(--wk-paper);
++  --surface-layer-01-hover: var(--wk-side);
++  --surface-layer-02: var(--wk-paper);
++  --surface-layer-02-hover: var(--wk-side);
++  --surface-layer-03: var(--wk-paper);
++  --surface-layer-03-hover: var(--wk-side);
++  --surface-layer-04: var(--wk-paper);
++  --surface-layer-04-hover: var(--wk-side);
++  --surface-inverse: var(--wk-ink);
++  --surface-overlay: var(--wk-scrim);
++  --surface-container-layer-00: var(--wk-side);
++  --surface-container-layer-01: var(--wk-side);
++  --surface-container-layer-02: var(--wk-hov);
++  --surface-container-layer-03: var(--wk-line);
++  --background-primary: var(--wk-paper);
++
++  /* calendar and events */
++  --other-colors-text-highlight: var(--wk-sel);
++  --other-colors-icon-shared: var(--wk-muted);
++  --other-colors-text-event: var(--wk-ink);
++  --other-colors-text-event-light: var(--wk-ink2);
++  --other-colors-filled-event: var(--wk-wash);
++  --other-colors-filled-event-hover: var(--wk-sel);
++  --other-colors-filled-today: var(--wk-sig);
++  --other-colors-filled-today-light: var(--wk-sig-tint);
++
++  /* the AppFlowy accent becomes ink */
++  --brand-skyline: var(--wk-ink);
++  --brand-aqua: var(--wk-ink2);
++
++  /* ---------------------------------------------- older AppFlowy tokens */
++  --bg-selection: var(--wk-text-select);
++  --bg-body: var(--wk-paper);
++  --bg-base: var(--wk-side);
++  --bg-mask: var(--wk-scrim);
++  --bg-tips: var(--wk-wash);
++  --bg-header: var(--wk-paper);
++  --bg-footer: var(--wk-paper);
++  --text-title: var(--wk-ink);
++  --text-caption: var(--wk-muted);
++  --text-placeholder: var(--wk-faint);
++  --text-disabled: var(--wk-line2);
++  --text-link-default: var(--wk-ink);
++  --text-link-hover: var(--wk-ink2);
++  --text-link-pressed: var(--wk-ink);
++  --text-link-disabled: var(--wk-line2);
++  --icon-disabled: var(--wk-line2);
++  --icon-on-toolbar: var(--wk-paper);
++  --line-border: var(--wk-line2);
++  --line-divider: var(--wk-line);
++  --line-default: var(--wk-line);
++  --line-on-toolbar: var(--wk-ink2);
++  --line-card: var(--wk-line);
++  --fill-toolbar: var(--wk-ink);
++  --fill-default: var(--wk-ink);
++  --fill-hover: var(--wk-ink2);
++  --fill-pressed: var(--wk-ink);
++  --fill-active: var(--wk-select-fill);
++  --fill-selector: var(--wk-hov);
++  --fill-list-hover: var(--wk-hover-fill);
++  --fill-list-active: var(--wk-select-fill);
++  --content-blue-50: var(--wk-wash);
++  --content-blue-100: var(--wk-sel);
++  --content-blue-200: var(--wk-line2);
++  --content-blue-300: var(--wk-field);
++  --content-blue-400: var(--wk-ink);
++  --content-blue-600: var(--wk-ink);
++  --content-blue-700: var(--wk-ink);
++  --content-blue-800: var(--wk-ink);
++  --content-blue-900: var(--wk-ink);
++  --content-on-fill-hover: var(--wk-ink);
++  --content-on-fill: var(--wk-paper);
++  --content-on-tag: var(--wk-ink2);
++  --function-error: var(--wk-sig);
++  --function-error-hover: var(--wk-sig-deep);
++  --function-error-opacity: var(--wk-sig-tint);
++  --function-warning: var(--wk-sig);
++  --function-warning-hover: var(--wk-sig-deep);
++  --function-warning-opacity: var(--wk-sig-tint);
++  --function-success: var(--wk-ok);
++  --function-success-hover: var(--wk-ok-deep);
++  --function-success-opacity: var(--wk-ok-tint);
++  --function-info: var(--wk-ink);
++  --note-header: var(--wk-side);
++  --scrollbar-thumb: var(--wk-line2);
++  --scrollbar-track: transparent;
++  --selection: var(--wk-sel);
++  --secondary-background: var(--wk-side);
++  --input-background: var(--wk-paper);
++
++  /* shadows: one soft lift for floating panels, nothing on flat surfaces */
++  --shadow: var(--wk-shadow-sm);
++  --shadows-sm: var(--wk-shadow-sm);
++  --shadows-md: var(--wk-shadow);
++  --custom-shadow-sm: var(--wk-shadow-sm);
++  --custom-shadow-md: var(--wk-shadow);
++  --shadow-resize-popover: var(--wk-shadow-sm);
++
++  /* square corners for anything that reads --radius */
++  --radius: 0px;
++
++  /* Colour 20 is AppFlowy's neutral slot: the default callout and the grey
++     swatch. It becomes Walkup's wash with an ink rule. The other user colours
++     stay as AppFlowy ships them. */
++  --block-bg-color-20: var(--wk-wash);
++  --block-bg-hover-color-20: var(--wk-sel);
++  --block-border-color-20: var(--wk-ink);
++  --block-text-color-20: var(--wk-ink);
++  --block-icon-color-20: var(--wk-muted);
++  --palette-bg-color-20: var(--wk-sel);
++  --palette-text-color-20: var(--wk-muted);
++}
++
++/* shadcn/ui tokens are HSL triplets read as hsl(var(--token)) */
++:root,
++html[data-dark-mode='false']:root {
++  --background: 0 0% 100%;
++  --foreground: 0 0% 0%;
++  --card: 0 0% 100%;
++  --card-foreground: 0 0% 0%;
++  --tooltip: 0 0% 0%;
++  --tooltip-foreground: 0 0% 100%;
++  --popover: 0 0% 100%;
++  --popover-foreground: 0 0% 0%;
++  --primary: 0 0% 0%;
++  --primary-foreground: 0 0% 100%;
++  --secondary: 0 0% 96%;
++  --secondary-foreground: 0, 0%, 20%;
++  --muted: 0 0% 96%;
++  --muted-foreground: 0 0% 40%;
++  --placeholder: 0, 0%, 44%;
++  --accent: 0, 0%, 0%, 0.05;
++  --accent-foreground: 0 0% 0%;
++  --destructive: 16 69% 39%;
++  --destructive-foreground: 0 0% 100%;
++  --success: 153, 31%, 28%;
++  --border: 0, 0%, 90%, 1;
++  --input: 0, 0%, 80%, 1;
++  --ring: 0 0% 0%;
++  --icon: 0, 0%, 40%;
++  --button-disabled: 0, 0%, 80%;
++}
++
++html[data-dark-mode='true']:root {
++  --background: 240 4% 11%;
++  --foreground: 0 0% 92%;
++  --card: 240 4% 11%;
++  --card-foreground: 0 0% 92%;
++  --tooltip: 0 0% 92%;
++  --tooltip-foreground: 240 4% 11%;
++  --popover: 240 4% 11%;
++  --popover-foreground: 0 0% 92%;
++  --primary: 0 0% 92%;
++  --primary-foreground: 240 4% 11%;
++  --secondary: 240 5% 15%;
++  --secondary-foreground: 0, 0%, 79%;
++  --muted: 240 5% 15%;
++  --muted-foreground: 240 3% 60%;
++  --placeholder: 240, 3%, 56%;
++  --accent: 0, 0%, 100%, 0.05;
++  --accent-foreground: 0 0% 92%;
++  --destructive: 15 75% 64%;
++  --destructive-foreground: 240 4% 11%;
++  --success: 147, 34%, 66%;
++  --border: 240, 5%, 18%, 1;
++  --input: 240, 4%, 23%, 1;
++  --ring: 0 0% 92%;
++  --icon: 240, 3%, 60%;
++  --button-disabled: 240, 4%, 23%;
++}
+diff --git a/src/utils/color.ts b/src/utils/color.ts
+index 4d7ba67..aa23d98 100644
+--- a/src/utils/color.ts
++++ b/src/utils/color.ts
+@@ -266,20 +266,33 @@ export function stringAvatar(name: string, colorArray: string[] = colorDefaultAr
+   };
+ }
+ 
+-export const IconColors = [
+-  '0xFFA34AFD',
+-  '0xFFFB006D',
+-  '0xFF00C8FF',
+-  '0xFFFFBA00',
+-  '0xFFF254BC',
+-  '0xFF2AC985',
+-  '0xFFAAD93D',
+-  '0xFF535CE4',
+-  '0xFF808080',
+-  '0xFFD2515F',
+-  '0xFF409BF8',
+-  '0xFFFF8933',
+-];
++// Walkup: icon and space-tile colours are the studio palette: ink (which
++// follows the theme), green, rust and grey.
++export const IconColors = ['0xFF000000', '0xFF315C49', '0xFFA8431F', '0xFF666666'];
++
++// Spaces made by the starter template, or before the restyle, carry AppFlowy's
++// bright tile colours. They are shown in the nearest studio colour; the stored
++// colour is left as it is.
++const LEGACY_ICON_COLORS: Record<string, string> = {
++  '0xFFA34AFD': '0xFF000000',
++  '0xFF535CE4': '0xFF000000',
++  '0xFF409BF8': '0xFF000000',
++  '0xFF00C8FF': '0xFF000000',
++  '0xFF2AC985': '0xFF315C49',
++  '0xFFAAD93D': '0xFF315C49',
++  '0xFFFB006D': '0xFFA8431F',
++  '0xFFF254BC': '0xFFA8431F',
++  '0xFFD2515F': '0xFFA8431F',
++  '0xFFFF8933': '0xFFA8431F',
++  '0xFFFFBA00': '0xFFA8431F',
++  '0xFF808080': '0xFF666666',
++};
++
++export function studioIconColor(color: string): string {
++  const key = /^0x/i.test(color) ? `0x${color.slice(2).toUpperCase()}` : color;
++
++  return LEGACY_ICON_COLORS[key] ?? color;
++}
+ 
+ export function randomColor(colors: string[]): string {
+   return colors[Math.floor(Math.random() * colors.length)];
+diff --git a/tailwind.config.cjs b/tailwind.config.cjs
+index aba5f43..71af6a4 100644
+--- a/tailwind.config.cjs
++++ b/tailwind.config.cjs
+@@ -14,6 +14,13 @@ module.exports = {
+     extend: {
+       colors,
+       boxShadow,
++      // Walkup Studio type: Helvetica for the interface, Times for titles,
++      // the system monospace for dates and numbers.
++      fontFamily: {
++        sans: ['"Helvetica Neue"', 'Helvetica', 'Arial', 'sans-serif'],
++        serif: ['"Times New Roman"', 'Times', 'serif'],
++        mono: ['ui-monospace', '"SF Mono"', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
++      },
+       borderRadius: {
+         100: '4px',
+         200: '6px',
