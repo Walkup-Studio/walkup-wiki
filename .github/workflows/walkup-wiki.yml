@@ -57,6 +57,8 @@ jobs:
         run: cargo test --locked -p database --test timestamp_compat
       - name: Verify page-mention email links
         run: cargo test --locked --lib -p wiki-cloud mailer::tests::page_mention_uses_the_mentioned_page_url
+      - name: Test owner-only directory validation
+        run: cargo test --locked --lib -p wiki-cloud api::workspace::directory::tests
 
   owner-login:
     runs-on: ubuntu-24.04
@@ -121,6 +123,9 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-page-navigation.patch"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
+      - name: Add the owner-only directory to the client
+        run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-owner-directory.patch"
+
       - name: Set disposable pilot credentials
         run: |
           for name in WIKI_POSTGRES_PASSWORD WIKI_STORAGE_PASSWORD WIKI_ADMIN_PASSWORD WIKI_JWT_SECRET; do
@@ -144,7 +149,7 @@ jobs:
         run: bash deploy/wiki/ci-start-stack.sh docker compose --project-name wiki-pilot --env-file deploy/wiki/.env.example --file deploy/wiki/compose.yml
 
       - name: Test the starter workspace and public Notion exports
-        run: WIKI_BROWSER_SMOKE=1 node deploy/wiki/smoke.mjs
+        run: WIKI_BROWSER_SMOKE=1 WIKI_DIRECTORY_SMOKE=1 node deploy/wiki/smoke.mjs
 
       - name: Verify the Kit Google-only gateway
         if: ${{ !cancelled() && steps.start_stack.outcome == 'success' }}
@@ -178,7 +183,7 @@ jobs:
             printf '  %s:\n    build: !reset null\n    pull_policy: never\n' "$service" >> "$archive/compose.runtime.yml"
           done
           docker save "${images[@]}" | gzip -1 > "$archive/images.tar.gz"
-          cp deploy/wiki/{compose.yml,compose.kit.yml,nginx.conf,auth-pilot.inc,auth-kit.inc} "$RUNNER_TEMP/wiki-kit/"
+          cp deploy/wiki/{compose.yml,compose.kit.yml,compose.directory.yml,nginx.conf,auth-pilot.inc,auth-kit.inc} "$RUNNER_TEMP/wiki-kit/"
           cd "$RUNNER_TEMP/wiki-kit"
           echo "$WIKI_IMAGE_TAG" > REVISION
           sha256sum REVISION *.yml *.inc *.conf images.tar.gz > SHA256SUMS

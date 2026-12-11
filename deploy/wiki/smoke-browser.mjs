@@ -212,6 +212,33 @@ export async function verifyWikiInBrowser({ documentName, parent, ...browser }) 
   });
 }
 
+export async function verifyDirectoryInBrowser(browser, replaceSnapshot) {
+  await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
+    await expectBrowserUrl(session, documentUrl, 'The signed-in Wiki document did not open');
+    async function click(testId) {
+      const element = await find(`[data-testid="${testId}"]`);
+      await session('POST', `${element}/click`, {});
+    }
+    await find(`#editor-${browser.viewId}[contenteditable="true"]`);
+    await click('workspace-menu');
+    await click('wiki-admin-menu');
+    await click('wiki-admin-directory');
+    await find('[data-testid="wiki-directory-dialog"]');
+    await find('[data-testid="wiki-directory-synced-at"]');
+    const rows = '[data-testid="wiki-directory-row"] *';
+    await findVisibleText(session, rows, 'Casey Example', 'The active account did not render');
+    await findVisibleText(session, rows, 'Suspended', 'The suspended status did not render');
+    await replaceSnapshot();
+    await click('wiki-directory-refresh');
+    await findVisibleText(session, rows, 'Casey Renamed', 'Refresh did not read the new snapshot');
+    const deepLink = new URL(documentUrl);
+    deepLink.searchParams.set('wikiAdmin', 'directory');
+    await session('POST', '/url', { url: deepLink.href });
+    await find('[data-testid="wiki-directory-dialog"]');
+    await findVisibleText(session, rows, 'Casey Renamed', 'The owner deep link did not reopen the roster');
+  });
+}
+
 async function browserCanReadAttachment(session, asset) {
   return session('POST', '/execute/async', {
     script: `const [path, done] = arguments;

@@ -30,6 +30,24 @@ The gateway listens on `127.0.0.1:18080` by default. Point the Kit HTTPS reverse
 
 The Wiki release uses `WIKI_*` configuration keys. Older environment keys still work where the same settings are supported. Existing Kit releases share the same Compose project, database, storage bucket, and session identifiers.
 
+### Owner-only staff directory
+
+In Ops, use the existing scheduled Workspace sync and set
+`WIKI_DIRECTORY_SNAPSHOT_FILE=/var/lib/walkup-wiki-directory/directory.json`.
+Provision the dedicated directory for the Ops service user with mode `0700`.
+Before enabling the Wiki mount, verify that the last successful sync wrote a current
+`directory.json` owned by that user with mode `0600`.
+
+In Wiki, set `WIKI_DIRECTORY_HOST_DIR` to the absolute directory path, `WIKI_DIRECTORY_WORKSPACE_ID`
+to the Walkup workspace UUID and `WIKI_DIRECTORY_OWNER_ID` to the owner's Wiki auth
+UUID. Append `-f compose.directory.yml` after the runtime file in the Kit command above.
+Only the Wiki API receives the read-only mount. The Google credentials stay in Ops.
+
+Open the workspace menu and select **Wiki Admin → Directory**. A signed-in owner can
+also append `?wikiAdmin=directory` to a Wiki page URL. Check the last successful sync
+and compare the account list with the Ops snapshot. Access to the Wiki is managed
+separately. To disable the directory, redeploy without the optional Compose file.
+
 ## Source and licensing
 
 See [LICENSE](LICENSE) for the license and [the release workflow](.github/workflows/walkup-wiki.yml) for the pinned browser client source.
