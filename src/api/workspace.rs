@@ -86,6 +86,8 @@ use uuid::Uuid;
 use validator::Validate;
 use workspace_template::document::parser::SerdeBlock;
 
+mod directory;
+
 pub const WORKSPACE_ID_PATH: &str = "workspace_id";
 pub const COLLAB_OBJECT_ID_PATH: &str = "object_id";
 
@@ -137,6 +139,7 @@ pub fn workspace_scope(public_features_enabled: bool) -> Scope {
     )
     .service(web::resource("/{workspace_id}/open").route(web::put().to(open_workspace_handler)))
     .service(web::resource("/{workspace_id}/leave").route(web::post().to(leave_workspace_handler)))
+    .service(directory::resource())
     .service(
       web::resource("/{workspace_id}/member")
         .route(web::get().to(get_workspace_members_handler))

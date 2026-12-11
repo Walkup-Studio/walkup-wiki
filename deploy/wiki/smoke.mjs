@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyImportedRowInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
@@ -385,6 +387,74 @@ async function inviteMember(owner, member, email, workspaceId) {
   assert.equal(members.find((entry) => entry.email === email)?.role, 'Member');
 }
 
+async function verifyOwnerDirectory({ owner, other, browser, otherWorkspace }) {
+  const { rename, writeFile } = await import('node:fs/promises');
+  const { verifyDirectoryInBrowser } = await import('./smoke-browser.mjs');
+  const { workspaceId } = browser;
+  const path = `/api/workspace/${workspaceId}/directory`;
+  const ownerGet = json('GET', undefined, owner);
+  const otherGet = json('GET', undefined, other);
+  const profile = await appData('/api/user/profile', ownerGet);
+  const member = await appData('/api/user/profile', otherGet);
+  const members = async () => (await appData(`/api/workspace/${workspaceId}/member`, ownerGet))
+    .map(({ email, role }) => [email, role]).sort();
+  const before = await members();
+  await expectDenied(path, ownerGet, 'Directory must be disabled before configuration');
+  const dir = await mkdtemp(join(tmpdir(), 'wiki-directory-'));
+  const snapshot = {
+    synced_at: Math.floor(Date.now() / 1000),
+    entries: [
+      { id: '10001', name: 'Casey Example', email: 'casey@walkup.studio', suspended: false, archived: false },
+      { id: '10002', name: 'Jordan Example', email: 'jordan@walkup.studio', suspended: true, archived: false },
+    ],
+  };
+  async function publish() {
+    await writeFile(join(dir, 'next.json'), JSON.stringify(snapshot), { mode: 0o600 });
+    await rename(join(dir, 'next.json'), join(dir, 'directory.json'));
+  }
+  async function configureDirectory(allowedUserId) {
+    // Only the disposable loopback stack can reach this fixture. Reload nginx
+    // after replacing the API container so its upstream address is current.
+    const compose = ['compose', '--project-name', 'wiki-pilot', '--env-file', 'deploy/wiki/.env.example',
+      '-f', 'deploy/wiki/compose.yml', '-f', 'deploy/wiki/compose.directory.yml'];
+    for (const service of ['appflowy_cloud', 'gateway']) {
+      execFileSync('docker', [...compose, 'up', '--detach', '--no-build', '--wait', '--wait-timeout', '180',
+        '--no-deps', '--force-recreate', service], {
+        env: { ...process.env, WIKI_DIRECTORY_HOST_DIR: dir, WIKI_DIRECTORY_OWNER_ID: allowedUserId,
+          WIKI_DIRECTORY_WORKSPACE_ID: workspaceId },
+        stdio: 'inherit',
+      });
+    }
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      if (await request('/health').then((response) => response.ok, () => false)) return;
+      await wait(500);
+    }
+    assert.fail('Directory fixture gateway did not become ready');
+  }
+  try {
+    await publish();
+    // Prove that a matching UUID cannot substitute for current ownership.
+    await configureDirectory(member.uuid);
+    await expectDenied(path, otherGet, 'The configured user was not a current workspace owner');
+    await configureDirectory(profile.uuid);
+    const response = await ok(path, ownerGet);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    assert.deepEqual((await response.json()).data, snapshot);
+    await expectDenied(path, {}, 'Signed-out readers could access the roster');
+    await expectDenied(path, otherGet, 'A workspace member could read the roster');
+    await expectDenied(`/api/workspace/${otherWorkspace}/directory`, ownerGet,
+      'The owner could read the roster in another workspace');
+    await verifyDirectoryInBrowser(browser, async () => {
+      snapshot.entries[0].name = 'Casey Renamed';
+      await publish();
+    });
+    assert.deepEqual(await members(), before, 'Directory reads changed membership or roles');
+    console.log('Owner-only Wiki Admin directory, snapshot replacement and access isolation verified');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 function workspaceConnectionStatus(workspaceId, token) {
   const endpoint = new URL(`/ws/v2/${workspaceId}`, origin);
   endpoint.search = new URLSearchParams({
@@ -702,6 +772,14 @@ if (process.env.WIKI_BROWSER_SMOKE === '1') {
       return false;
     },
   }), 'Browser password sign-in, saved editing, logout, and OAuth callback return verified');
+}
+
+if (process.env.WIKI_DIRECTORY_SMOKE === '1') {
+  await verifyOwnerDirectory({
+    owner, other, otherWorkspace: projectId,
+    browser: { origin, workspaceId: blogId, viewId: editorPage.view_id,
+      canonicalPath: canonicalEditorPath, credentials: ownerCredentials },
+  });
 }
 
 const privateSpace = await createPrivateSpace(owner, blogId, 'Private attachment fixture');

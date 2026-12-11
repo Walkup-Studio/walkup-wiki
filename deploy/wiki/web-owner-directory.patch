@@ -1,0 +1,428 @@
+diff --git a/src/components/app/AuthLayout.tsx b/src/components/app/AuthLayout.tsx
+index 2d6b871..119ec6b 100644
+--- a/src/components/app/AuthLayout.tsx
++++ b/src/components/app/AuthLayout.tsx
+@@ -1,5 +1,6 @@
+ import { AppProvider } from '@/components/app/app.hooks';
+ import MainLayout from '@/components/app/MainLayout';
++import { OwnerDirectory } from '@/components/app/workspaces/OwnerDirectory';
+ import { getPlatform } from '@/utils/platform';
+ import { memo } from 'react';
+ import MobileMainLayout from '@/components/app/MobileMainLayout';
+@@ -10,6 +11,7 @@ export function AuthLayout () {
+   return (
+     <AppProvider>
+       {isMobile ? <MobileMainLayout /> : <MainLayout />}
++      <OwnerDirectory />
+     </AppProvider>
+   );
+ }
+diff --git a/src/components/app/workspaces/MobileWorkspaces.tsx b/src/components/app/workspaces/MobileWorkspaces.tsx
+index db4464f..90017c7 100644
+--- a/src/components/app/workspaces/MobileWorkspaces.tsx
++++ b/src/components/app/workspaces/MobileWorkspaces.tsx
+@@ -1,6 +1,7 @@
+ import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
+ import { useAppHandlers, useCurrentWorkspaceId, useUserWorkspaceInfo } from '@/components/app/app.hooks';
+ import CurrentWorkspace from '@/components/app/workspaces/CurrentWorkspace';
++import { WikiAdminMenu } from '@/components/app/workspaces/OwnerDirectory';
+ import WorkspaceList from '@/components/app/workspaces/WorkspaceList';
+ import { useCurrentUser } from '@/components/main/app.hooks';
+ import { MobileDrawer } from '@/components/_shared/mobile-drawer';
+@@ -47,7 +48,7 @@ function MobileWorkspaces({ onClose }: { onClose: () => void }) {
+
+   const triggerNode = useMemo(() => {
+     return (
+-      <div>
++      <div data-testid="workspace-menu">
+         <CurrentWorkspace
+           userWorkspaceInfo={userWorkspaceInfo}
+           selectedWorkspace={selectedWorkspace}
+@@ -105,6 +106,12 @@ function MobileWorkspaces({ onClose }: { onClose: () => void }) {
+               showActions={false}
+             />
+           )}
++          {open && (
++            <WikiAdminMenu onMobileSelect={() => {
++              handleClose();
++              onClose();
++            }} />
++          )}
+         </div>
+         <Divider className={'w-full'} />
+       </div>
+diff --git a/src/components/app/workspaces/OwnerDirectory.tsx b/src/components/app/workspaces/OwnerDirectory.tsx
+new file mode 100644
+index 0000000..39628b3
+--- /dev/null
++++ b/src/components/app/workspaces/OwnerDirectory.tsx
+@@ -0,0 +1,237 @@
++import { isAxiosError, type AxiosInstance } from 'axios';
++import { useEffect, useState } from 'react';
++import { useLocation, useNavigate } from 'react-router-dom';
++
++import { ReactComponent as AdminIcon } from '@/assets/icons/admin_half.svg';
++import { ReactComponent as UsersIcon } from '@/assets/icons/users.svg';
++import { useCurrentWorkspaceId, useUserWorkspaceInfo } from '@/components/app/app.hooks';
++import { useCurrentUser, useService } from '@/components/main/app.hooks';
++import { Button } from '@/components/ui/button';
++import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
++import {
++  DropdownMenuItem,
++  DropdownMenuPortal,
++  DropdownMenuSub,
++  DropdownMenuSubContent,
++  DropdownMenuSubTrigger,
++} from '@/components/ui/dropdown-menu';
++
++interface DirectorySnapshot {
++  synced_at: number;
++  entries: { id: string; name: string; email: string; suspended: boolean; archived: boolean }[];
++}
++
++interface Owner {
++  workspaceId: string;
++  client: AxiosInstance;
++}
++
++function useWorkspaceOwner() {
++  const workspaceId = useCurrentWorkspaceId();
++  const info = useUserWorkspaceInfo();
++  const user = useCurrentUser();
++  const client = useService()?.getAxiosInstance();
++  const workspace = info?.workspaces.find((item) => item.id === workspaceId);
++
++  if (!client || !workspaceId || !user?.uuid || info?.userId !== user.uuid ||
++    !workspace?.owner || String(workspace.owner.uid) !== user.uid) return;
++
++  return { workspaceId, client, identity: user.uuid + '/' + workspaceId };
++}
++
++// The server also checks the active owner role and configured workspace. Never
++// persist staff data in the client cache or keep any rows for a menu probe.
++function useDirectory({ client, workspaceId }: Owner, menu: boolean) {
++  const [result, setResult] = useState<'loading' | 'denied' | 'available' | 'unavailable' | DirectorySnapshot>('loading');
++  const [attempt, setAttempt] = useState(0);
++
++  useEffect(() => {
++    const request = new AbortController();
++    const { signal } = request;
++
++    async function load() {
++      setResult('loading');
++      try {
++        const { data } = await client.get<{ code: number; data?: DirectorySnapshot }>(
++          `/api/workspace/${workspaceId}/directory`,
++          { signal, timeout: 10000 }
++        );
++
++        if (signal.aborted) return;
++        if (data.code === 1054) {
++          // Snapshot unavailable after ownership was verified.
++          setResult('unavailable');
++        } else if (data.code !== 0) {
++          setResult('denied');
++        } else if (menu) {
++          setResult('available');
++        } else if (data.data && Number.isFinite(data.data.synced_at) && Array.isArray(data.data.entries)) {
++          setResult(data.data);
++        } else {
++          setResult('unavailable');
++        }
++      } catch (error) {
++        if (signal.aborted) return;
++        const status = isAxiosError(error) && error.response?.status;
++
++        setResult(menu || status === 401 || status === 403 ? 'denied' : 'unavailable');
++      }
++    }
++
++    void load();
++    const refresh = () => setAttempt((value) => value + 1);
++
++    window.addEventListener('focus', refresh);
++    const timer = window.setInterval(refresh, 5 * 60_000);
++
++    return () => {
++      request.abort();
++      window.removeEventListener('focus', refresh);
++      window.clearInterval(timer);
++    };
++  }, [client, workspaceId, menu, attempt]);
++
++  return { result, refresh: () => setAttempt((value) => value + 1) };
++}
++
++function useDirectoryLink() {
++  const location = useLocation();
++  const navigate = useNavigate();
++
++  return (open: boolean) => {
++    const query = new URLSearchParams(location.search);
++
++    if (open) query.set('wikiAdmin', 'directory');
++    else query.delete('wikiAdmin');
++    void navigate(
++      { pathname: location.pathname, search: query.toString(), hash: location.hash },
++      { replace: true, state: location.state, preventScrollReset: true }
++    );
++  };
++}
++
++type MenuProps = { onMobileSelect?: () => void };
++
++export function WikiAdminMenu(props: MenuProps) {
++  const owner = useWorkspaceOwner();
++
++  return owner ? <AdminMenu key={owner.identity} {...owner} {...props} /> : null;
++}
++
++function AdminMenu({ onMobileSelect, ...owner }: Owner & MenuProps) {
++  const { result } = useDirectory(owner, true);
++  const [expanded, setExpanded] = useState(false);
++  const setDirectoryOpen = useDirectoryLink();
++
++  if (result !== 'available' && result !== 'unavailable') return null;
++
++  const open = () => {
++    onMobileSelect?.();
++    setDirectoryOpen(true);
++  };
++
++  if (onMobileSelect) {
++    return (
++      <div className='flex flex-col text-base'>
++        <button type='button' data-testid='wiki-admin-menu' className='flex items-center gap-2 p-2' aria-expanded={expanded}
++          onClick={() => setExpanded(!expanded)}>
++          <AdminIcon /> Wiki Admin
++        </button>
++        {expanded && (
++          <button type='button' data-testid='wiki-admin-directory' className='flex items-center gap-2 p-2 pl-8' onClick={open}>
++            <UsersIcon /> Directory
++          </button>
++        )}
++      </div>
++    );
++  }
++
++  return (
++    <DropdownMenuSub>
++      <DropdownMenuSubTrigger data-testid='wiki-admin-menu'>
++        <AdminIcon /> Wiki Admin
++      </DropdownMenuSubTrigger>
++      <DropdownMenuPortal>
++        <DropdownMenuSubContent className='min-w-[180px]'>
++          <DropdownMenuItem data-testid='wiki-admin-directory' onSelect={open}>
++            <UsersIcon /> Directory
++          </DropdownMenuItem>
++        </DropdownMenuSubContent>
++      </DropdownMenuPortal>
++    </DropdownMenuSub>
++  );
++}
++
++export function OwnerDirectory() {
++  const owner = useWorkspaceOwner();
++  const location = useLocation();
++
++  if (!owner || new URLSearchParams(location.search).get('wikiAdmin') !== 'directory') return null;
++  return <DirectoryDialog key={owner.identity} {...owner} />;
++}
++
++function DirectoryDialog(owner: Owner) {
++  const { result, refresh } = useDirectory(owner, false);
++  const setDirectoryOpen = useDirectoryLink();
++
++  if (result === 'denied') return null;
++  const snapshot = typeof result === 'object' ? result : undefined;
++  const synced = snapshot ? new Date(snapshot.synced_at * 1000) : undefined;
++  const stale = synced && Date.now() - synced.getTime() > 35 * 60_000;
++
++  return (
++    <Dialog open onOpenChange={setDirectoryOpen}>
++      <DialogContent data-testid='wiki-directory-dialog' className='flex w-[640px] flex-col sm:max-w-[640px]'>
++        <DialogHeader className='gap-1 pr-8'>
++          <DialogTitle>Directory</DialogTitle>
++          <DialogDescription className='text-text-secondary'>
++            Google Workspace accounts at walkup.studio. Wiki access is managed separately.
++          </DialogDescription>
++        </DialogHeader>
++        <div className='mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-text-secondary'>
++          <div role='status'>
++            {result === 'loading' && 'Loading directory…'}
++            {synced && (
++              <>Last successful sync{' '}
++                <time data-testid='wiki-directory-synced-at' dateTime={synced.toISOString()}>
++                  {synced.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
++                </time>
++              </>
++            )}
++          </div>
++          <Button data-testid='wiki-directory-refresh' variant='outline' size='sm' disabled={result === 'loading'} onClick={refresh}>
++            Refresh
++          </Button>
++        </div>
++        {stale && (
++          <p role='status' data-testid='wiki-directory-stale' className='mb-3 text-sm text-text-warning'>
++            The last successful sync was over 35 minutes ago. These details may be out of date.
++          </p>
++        )}
++        {result === 'unavailable' && (
++          <p role='alert' data-testid='wiki-directory-error' className='py-4 text-sm text-text-error'>
++            The directory is unavailable. Refresh to try again.
++          </p>
++        )}
++        {snapshot && (snapshot.entries.length === 0 ? (
++          <p data-testid='wiki-directory-empty' className='py-4 text-sm text-text-secondary'>No staff accounts in the last sync.</p>
++        ) : (
++          <ul className='wiki-scroller min-h-0 overflow-y-auto border-t border-border-primary' aria-label='Staff accounts'>
++            {snapshot.entries.map((entry) => (
++              <li key={entry.id} data-testid='wiki-directory-row'
++                className='flex items-center justify-between gap-3 border-b border-border-primary py-3 pr-2 text-sm last:border-b-0'>
++                <div className='min-w-0 [overflow-wrap:anywhere]'>
++                  <div className='font-medium'>{entry.name || entry.email}</div>
++                  {entry.name && <div className='text-text-secondary'>{entry.email}</div>}
++                </div>
++                <span className='shrink-0 text-xs text-text-secondary'>
++                  {entry.archived ? 'Archived' : entry.suspended ? 'Suspended' : 'Active'}
++                </span>
++              </li>
++            ))}
++          </ul>
++        ))}
++      </DialogContent>
++    </Dialog>
++  );
++}
+diff --git a/src/components/app/workspaces/Workspaces.tsx b/src/components/app/workspaces/Workspaces.tsx
+index 946df70..581b055 100644
+--- a/src/components/app/workspaces/Workspaces.tsx
++++ b/src/components/app/workspaces/Workspaces.tsx
+@@ -33,6 +33,7 @@ import Import from '@/components/_shared/more-actions/importer/Import';
+ import { notify } from '@/components/_shared/notify';
+
+ import { AccountSettings } from './AccountSettings';
++import { WikiAdminMenu } from './OwnerDirectory';
+
+ export function Workspaces() {
+   const { t } = useTranslation();
+@@ -189,6 +190,7 @@ export function Workspaces() {
+                 <ImportIcon />
+                 <div className={'flex-1 text-left'}>{t('web.importNotion')}</div>
+               </DropdownMenuItem>
++              {open && <WikiAdminMenu />}
+             </DropdownMenuGroup>
+
+             <DropdownMenuSeparator />
+diff --git a/src/components/app/workspaces/__tests__/OwnerDirectory.test.tsx b/src/components/app/workspaces/__tests__/OwnerDirectory.test.tsx
+new file mode 100644
+index 0000000..10c54e5
+--- /dev/null
++++ b/src/components/app/workspaces/__tests__/OwnerDirectory.test.tsx
+@@ -0,0 +1,106 @@
++import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
++import { BrowserRouter } from 'react-router-dom';
++
++import { OwnerDirectory, WikiAdminMenu } from '../OwnerDirectory';
++
++jest.mock('react-router-dom', () => {
++  Object.assign(globalThis, { TextEncoder: jest.requireActual('node:util').TextEncoder });
++  return jest.requireActual('react-router-dom');
++});
++jest.mock('@/assets/icons/admin_half.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/users.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/close.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/alt_arrow_right.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/tick.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/components/main/app.hooks', () => ({
++  useService: () => ({ getAxiosInstance: () => mockClient }),
++  useCurrentUser: () => mockUser,
++}));
++jest.mock('@/components/app/app.hooks', () => ({
++  useCurrentWorkspaceId: () => mockWorkspace,
++  useUserWorkspaceInfo: () => ({ userId: 'owner', workspaces: [{ id: 'studio', owner: { uid: 7 } }] }),
++}));
++
++const mockClient = { get: jest.fn() };
++let mockUser = { uuid: 'owner', uid: '7' };
++let mockWorkspace = 'studio';
++
++const snapshot = {
++  synced_at: 1700000000,
++  entries: [
++    { id: 'staff', name: 'Casey Example', email: 'casey@walkup.studio', suspended: false, archived: false },
++  ],
++};
++const success = { data: { code: 0, data: snapshot } };
++
++beforeEach(() => {
++  window.history.replaceState({}, '', '/app/studio/page?wikiAdmin=directory&r=row#notes');
++  mockUser = { uuid: 'owner', uid: '7' };
++  mockWorkspace = 'studio';
++  mockClient.get.mockReset();
++});
++
++it('requires both an owner identity and server authorization before showing Wiki Admin or the deep link', async () => {
++  mockClient.get.mockResolvedValue({ data: { code: 1012 } });
++  const ui = () => <BrowserRouter><WikiAdminMenu onMobileSelect={jest.fn()} /><OwnerDirectory /></BrowserRouter>;
++
++  mockUser.uid = '8';
++  const view = render(ui());
++
++  expect(mockClient.get).not.toHaveBeenCalled();
++  mockUser.uid = '7';
++  mockUser.uuid = 'different-session';
++  view.rerender(ui());
++  expect(mockClient.get).not.toHaveBeenCalled();
++  mockUser.uuid = 'owner';
++  await act(async () => view.rerender(ui()));
++  expect(mockClient.get).toHaveBeenCalledTimes(2);
++  expect(screen.queryByTestId('wiki-admin-menu')).toBeNull();
++  expect(screen.queryByTestId('wiki-directory-dialog')).toBeNull();
++});
++
++it('opens from the menu, retries an unavailable snapshot and closes on the original page', async () => {
++  window.history.replaceState({}, '', '/app/studio/page?r=row#notes');
++  mockClient.get.mockResolvedValueOnce({ data: { code: 1054 } }).mockResolvedValueOnce({ data: { code: 1054 } })
++    .mockResolvedValueOnce(success).mockResolvedValueOnce({ data: { code: 0, data: { ...snapshot, entries: [] } } });
++  render(<BrowserRouter><WikiAdminMenu onMobileSelect={jest.fn()} /><OwnerDirectory /></BrowserRouter>);
++  fireEvent.click(await screen.findByTestId('wiki-admin-menu'));
++  fireEvent.click(screen.getByTestId('wiki-admin-directory'));
++  await screen.findByTestId('wiki-directory-error');
++  expect(window.location.search).toContain('wikiAdmin=directory');
++  fireEvent.click(screen.getByTestId('wiki-directory-refresh'));
++  await screen.findByText('Casey Example');
++  expect(screen.getByTestId('wiki-directory-stale')).toBeTruthy();
++  expect(screen.getByText('casey@walkup.studio')).toBeTruthy();
++  fireEvent.click(screen.getByTestId('wiki-directory-refresh'));
++  await screen.findByTestId('wiki-directory-empty');
++  expect(screen.queryByText('Casey Example')).toBeNull();
++  fireEvent.keyDown(document, { key: 'Escape' });
++  await waitFor(() => expect(window.location.href).toMatch(/\/app\/studio\/page\?r=row#notes$/));
++});
++
++it('drops the roster on access loss and ignores an old workspace response after switching', async () => {
++  mockClient.get.mockResolvedValueOnce(success).mockResolvedValueOnce({ data: { code: 1012 } });
++  const ui = () => <BrowserRouter><OwnerDirectory /></BrowserRouter>;
++  const view = render(ui());
++
++  await screen.findByText('Casey Example');
++  expect(mockClient.get).toHaveBeenCalledWith('/api/workspace/studio/directory', expect.anything());
++  fireEvent.click(screen.getByTestId('wiki-directory-refresh'));
++  await waitFor(() => expect(screen.queryByTestId('wiki-directory-dialog')).toBeNull());
++  expect(screen.queryByText('Casey Example')).toBeNull();
++  let finish!: (value: typeof success) => void;
++
++  mockClient.get.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
++  mockWorkspace = 'other';
++  view.rerender(ui());
++  mockWorkspace = 'studio';
++  view.rerender(ui());
++  const { signal } = mockClient.get.mock.calls[2][1];
++
++  mockWorkspace = 'other';
++  view.rerender(ui());
++  expect(signal.aborted).toBe(true);
++  await act(async () => finish(success));
++  expect(screen.queryByText('Casey Example')).toBeNull();
++});

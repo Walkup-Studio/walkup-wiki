@@ -1,0 +1,14 @@
+# Apply last, only for a workspace with an authorized Ops roster.
+services:
+  appflowy_cloud:
+    environment:
+      WIKI_DIRECTORY_WORKSPACE_ID: ${WIKI_DIRECTORY_WORKSPACE_ID:?Set the Walkup workspace UUID}
+      WIKI_DIRECTORY_OWNER_ID: ${WIKI_DIRECTORY_OWNER_ID:?Set the Wiki owner's auth UUID}
+      WIKI_DIRECTORY_SNAPSHOT_FILE: /run/walkup-wiki-directory/directory.json
+    volumes:
+      - type: bind
+        source: ${WIKI_DIRECTORY_HOST_DIR:?Set the private Ops directory path}
+        target: /run/walkup-wiki-directory
+        read_only: true
+        bind:
+          create_host_path: false
