@@ -1,0 +1,442 @@
+Give select options created from a cell or a new board column their own id.
+
+Both used the typed name as the id. A renamed option keeps its id, so typing
+its old name again made a second option with the same id, and renaming,
+deleting or choosing either one changed both. When a name is already taken,
+no option is added, and now no board column either. Options saved with their
+name as their id keep working. select-option-ids.test.tsx repeats the reported
+steps through the cell editor and the board. Applies after
+web-walkup-databases.patch.
+
+diff --git a/src/application/database-yjs/dispatch.ts b/src/application/database-yjs/dispatch.ts
+index af15f05..3225b7f 100644
+--- a/src/application/database-yjs/dispatch.ts
++++ b/src/application/database-yjs/dispatch.ts
+@@ -2616,6 +2616,8 @@ export function useAddSelectOption(fieldId: string) {
+         throw new Error(`Field not found`);
+       }
+ 
++      let added = false;
++
+       executeOperations(
+         sharedRoot,
+         [
+@@ -2668,11 +2670,15 @@ export function useAddSelectOption(fieldId: string) {
+                 options: newOptions,
+               })
+             );
++            added = true;
+           },
+         ],
+         'addSelectOption'
+       );
+ 
++      // Walkup: when the name is taken nothing was added, so add no board column either.
++      if (!added) return;
++
+       executeOperationWithAllViews(
+         sharedRoot,
+         database,
+diff --git a/src/components/database/__tests__/select-option-ids.test.tsx b/src/components/database/__tests__/select-option-ids.test.tsx
+new file mode 100644
+index 0000000..887d52c
+--- /dev/null
++++ b/src/components/database/__tests__/select-option-ids.test.tsx
+@@ -0,0 +1,342 @@
++import { expect } from '@jest/globals';
++import { act, fireEvent, render, screen, within } from '@testing-library/react';
++import * as Y from 'yjs';
++
++import {
++  DatabaseContext,
++  DatabaseContextState,
++  FieldType,
++  parseSelectOptionTypeOptions,
++  SelectOption,
++  SelectOptionColor,
++  useCellSelector,
++} from '@/application/database-yjs';
++import { SelectOptionCell as SelectOptionCellType } from '@/application/database-yjs/cell.type';
++import { YDatabaseField, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
++import AddGroupColumn from '@/components/database/components/board/group/AddGroupColumn';
++import { SelectOptionCell } from '@/components/database/components/cell/select-option/SelectOptionCell';
++
++// ts-jest compiles to CommonJS without esModuleInterop, so the default imports of
++// React (Options.tsx) and dayjs (dispatch.ts) need a default export.
++jest.mock('react', () => {
++  const react = jest.requireActual<typeof import('react')>('react');
++
++  return { __esModule: true, ...react, default: react };
++});
++jest.mock('dayjs', () => ({ __esModule: true, default: jest.requireActual('dayjs') }));
++jest.mock('@/utils/runtime-config', () => ({
++  getConfigValue: (_key: string, fallback: string) => fallback,
++}));
++jest.mock('react-i18next', () => {
++  const translation = { t: (key: string) => key };
++
++  return { useTranslation: () => translation };
++});
++// Reordering options is not under test, and jsdom has no layout to scroll.
++jest.mock('@atlaskit/pragmatic-drag-and-drop-auto-scroll/element', () => ({
++  autoScrollForElements: () => () => undefined,
++}));
++jest.mock('@/assets/icons/alt_arrow_right.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/circle.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/close.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/delete.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/drag.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/more.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/plus.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/tick.svg', () => ({ ReactComponent: () => null }));
++
++// Walkup: options typed into a cell or a new board column once took the typed
++// name as their id, so after a rename a new option could share that id.
++
++const FIELD_ID = 'status';
++const VIEW_ID = 'view';
++const ROW_ID = 'row';
++
++class NoopResizeObserver {
++  observe() {
++    return undefined;
++  }
++
++  unobserve() {
++    return undefined;
++  }
++
++  disconnect() {
++    return undefined;
++  }
++}
++
++function createDatabase({ options = [], cellData }: { options?: SelectOption[]; cellData?: string } = {}) {
++  const databaseDoc = new Y.Doc() as YDoc;
++  const database = new Y.Map<unknown>();
++  const fields = new Y.Map<unknown>();
++  const field = new Y.Map<unknown>();
++  const typeOptions = new Y.Map<unknown>();
++  const typeOption = new Y.Map<unknown>();
++  const views = new Y.Map<unknown>();
++  const view = new Y.Map<unknown>();
++  const groups = new Y.Array<unknown>();
++  const group = new Y.Map<unknown>();
++  const columns = new Y.Array<{ id: string; visible: boolean }>();
++
++  databaseDoc.transact(() => {
++    databaseDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database, database);
++    database.set(YjsDatabaseKey.fields, fields);
++    fields.set(FIELD_ID, field);
++    field.set(YjsDatabaseKey.id, FIELD_ID);
++    field.set(YjsDatabaseKey.name, 'Status');
++    field.set(YjsDatabaseKey.type, FieldType.SingleSelect);
++    field.set(YjsDatabaseKey.type_option, typeOptions);
++    typeOptions.set(String(FieldType.SingleSelect), typeOption);
++    typeOption.set(YjsDatabaseKey.content, JSON.stringify({ disable_color: false, options }));
++    database.set(YjsDatabaseKey.views, views);
++    views.set(VIEW_ID, view);
++    view.set(YjsDatabaseKey.groups, groups);
++    groups.push([group]);
++    group.set(YjsDatabaseKey.id, 'group');
++    group.set(YjsDatabaseKey.field_id, FIELD_ID);
++    group.set(YjsDatabaseKey.groups, columns);
++    columns.push([{ id: FIELD_ID, visible: true }, ...options.map((option) => ({ id: option.id, visible: true }))]);
++  });
++
++  const rowDoc = new Y.Doc() as YDoc;
++  const row = new Y.Map<unknown>();
++  const cells = new Y.Map<unknown>();
++
++  rowDoc.transact(() => {
++    rowDoc.getMap(YjsEditorKey.data_section).set(YjsEditorKey.database_row, row);
++    row.set(YjsDatabaseKey.id, ROW_ID);
++    row.set(YjsDatabaseKey.cells, cells);
++
++    if (cellData !== undefined) {
++      const cell = new Y.Map<unknown>();
++
++      cells.set(FIELD_ID, cell);
++      cell.set(YjsDatabaseKey.field_type, FieldType.SingleSelect);
++      cell.set(YjsDatabaseKey.data, cellData);
++    }
++  });
++
++  const context: DatabaseContextState = {
++    readOnly: false,
++    databaseDoc,
++    iidIndex: VIEW_ID,
++    viewId: VIEW_ID,
++    rowDocMap: { [ROW_ID]: rowDoc },
++    workspaceId: 'workspace',
++  };
++
++  return {
++    context,
++    options: () => parseSelectOptionTypeOptions(field as YDatabaseField).options,
++    columnIds: () => columns.toArray().map((column) => column.id),
++    cellData: () => (cells.get(FIELD_ID) as Y.Map<unknown> | undefined)?.get(YjsDatabaseKey.data),
++  };
++}
++
++// Radix positions its popovers with floating-ui, which settles in promises after each event.
++async function settle() {
++  await act(async () => {
++    await new Promise((resolve) => setTimeout(resolve, 0));
++  });
++}
++
++function StatusCell() {
++  const cell = useCellSelector({ rowId: ROW_ID, fieldId: FIELD_ID }) as SelectOptionCellType | undefined;
++
++  return <SelectOptionCell cell={cell} rowId={ROW_ID} fieldId={FIELD_ID} editing wrap={false} />;
++}
++
++async function openCell(context: DatabaseContextState) {
++  render(
++    <DatabaseContext.Provider value={context}>
++      <StatusCell />
++    </DatabaseContext.Provider>
++  );
++  await settle();
++}
++
++function pressEnter(element: Element) {
++  fireEvent.keyDown(element, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 });
++}
++
++// Type a name into the open cell and press Enter, as a person creates an option.
++async function typeInCell(name: string) {
++  const input = document.querySelector('[data-slot="tag-input"] input');
++
++  if (!input) throw new Error('The cell editor is not open');
++  fireEvent.change(input, { target: { value: name } });
++  pressEnter(input);
++  await settle();
++}
++
++// Open an option's menu from the cell's option list.
++async function openOptionMenu(name: string) {
++  const label = Array.from(document.querySelectorAll('.appflowy-scroller [data-slot]')).find(
++    (element) => element.textContent === name
++  );
++  const option = label?.closest('.cursor-pointer');
++
++  if (!option) throw new Error(`No option named ${name} in the list`);
++  fireEvent.click(within(option as HTMLElement).getByRole('button'));
++  await settle();
++}
++
++async function renameOption(name: string, newName: string) {
++  await openOptionMenu(name);
++  const input = screen.getByDisplayValue(name);
++
++  fireEvent.change(input, { target: { value: newName } });
++  pressEnter(input);
++  await settle();
++}
++
++async function deleteOption(name: string) {
++  await openOptionMenu(name);
++  fireEvent.click(screen.getByText('grid.selectOption.deleteTag'));
++  await settle();
++}
++
++function namesById(options: SelectOption[]) {
++  return Object.fromEntries(options.map((option) => [option.id, option.name]));
++}
++
++beforeAll(() => {
++  if (!('ResizeObserver' in window)) {
++    Object.defineProperty(window, 'ResizeObserver', { value: NoopResizeObserver, configurable: true });
++  }
++});
++
++beforeEach(() => {
++  jest.spyOn(console, 'time').mockImplementation(() => undefined);
++  jest.spyOn(console, 'timeEnd').mockImplementation(() => undefined);
++});
++
++afterEach(() => {
++  jest.restoreAllMocks();
++});
++
++describe('an option created from a cell', () => {
++  // The reported steps: create Zeta in a cell, rename it AlphaBeta, then create Zeta again.
++  async function reproduce() {
++    const database = createDatabase();
++
++    await openCell(database.context);
++    await typeInCell('Zeta');
++    const [first] = database.options();
++
++    await renameOption('Zeta', 'AlphaBeta');
++    await typeInCell('Zeta');
++
++    return { database, first };
++  }
++
++  it('gets its own id after an earlier option is renamed', async () => {
++    const { database, first } = await reproduce();
++    const options = database.options();
++
++    expect(options).toHaveLength(2);
++    expect(new Set(options.map((option) => option.id)).size).toBe(2);
++    expect(namesById(options)[first.id]).toBe('AlphaBeta');
++
++    const zeta = options.find((option) => option.id !== first.id);
++
++    expect(zeta?.name).toBe('Zeta');
++    // Choosing the new Zeta selects it rather than clearing the cell.
++    expect(database.cellData()).toBe(zeta?.id);
++  });
++
++  it('is renamed without renaming the earlier option', async () => {
++    const { database, first } = await reproduce();
++
++    await renameOption('Zeta', 'Gamma');
++
++    expect(database.options().map((option) => option.name).sort()).toEqual(['AlphaBeta', 'Gamma']);
++    expect(namesById(database.options())[first.id]).toBe('AlphaBeta');
++  });
++
++  it('is deleted without deleting the earlier option', async () => {
++    const { database, first } = await reproduce();
++
++    await deleteOption('Zeta');
++
++    expect(database.options()).toEqual([expect.objectContaining({ id: first.id, name: 'AlphaBeta' })]);
++  });
++
++  it('gets its own id when an option saved before the fix had the same name', async () => {
++    // Options created before the fix keep their names as ids; no migration is needed.
++    const database = createDatabase({
++      options: [{ id: 'Zeta', name: 'Zeta', color: SelectOptionColor.OptionColor1 }],
++      cellData: 'Zeta',
++    });
++
++    await openCell(database.context);
++    await renameOption('Zeta', 'AlphaBeta');
++    await typeInCell('Zeta');
++
++    const options = database.options();
++    const zeta = options.find((option) => option.name === 'Zeta');
++
++    expect(namesById(options)).toEqual({ Zeta: 'AlphaBeta', [zeta?.id ?? '']: 'Zeta' });
++    expect(zeta?.id).not.toBe('Zeta');
++    expect(database.cellData()).toBe(zeta?.id);
++  });
++});
++
++describe('a new board column', () => {
++  const renamed: SelectOption = { id: 'Zeta', name: 'AlphaBeta', color: SelectOptionColor.OptionColor1 };
++
++  async function openNewColumn(context: DatabaseContextState) {
++    render(
++      <DatabaseContext.Provider value={context}>
++        <AddGroupColumn fieldId={FIELD_ID} groupId={'group'} />
++      </DatabaseContext.Provider>
++    );
++    fireEvent.click(screen.getByRole('button'));
++    await settle();
++
++    return screen.getByRole('textbox');
++  }
++
++  it('gets its own option id when it reuses a renamed option name', async () => {
++    const database = createDatabase({ options: [renamed] });
++    const input = await openNewColumn(database.context);
++
++    fireEvent.change(input, { target: { value: 'Zeta' } });
++    pressEnter(input);
++    await settle();
++
++    const zeta = database.options().find((option) => option.name === 'Zeta');
++
++    expect(zeta).toBeDefined();
++    expect(zeta?.id).not.toBe('Zeta');
++    expect(namesById(database.options())).toEqual({ Zeta: 'AlphaBeta', [zeta?.id ?? '']: 'Zeta' });
++    expect(database.columnIds()).toEqual([FIELD_ID, 'Zeta', zeta?.id]);
++  });
++
++  it('gets its own option id when added with the Done button', async () => {
++    const database = createDatabase({ options: [renamed] });
++    const input = await openNewColumn(database.context);
++
++    fireEvent.change(input, { target: { value: 'Zeta' } });
++    fireEvent.click(screen.getByText('button.done'));
++    await settle();
++
++    const zeta = database.options().find((option) => option.name === 'Zeta');
++
++    expect(zeta?.id).not.toBe('Zeta');
++    expect(database.columnIds()).toEqual([FIELD_ID, 'Zeta', zeta?.id]);
++  });
++
++  it('is not added when an option already has its name', async () => {
++    const database = createDatabase({ options: [renamed] });
++    const input = await openNewColumn(database.context);
++
++    fireEvent.change(input, { target: { value: 'AlphaBeta' } });
++    pressEnter(input);
++    await settle();
++
++    expect(database.options()).toEqual([renamed]);
++    expect(database.columnIds()).toEqual([FIELD_ID, 'Zeta']);
++  });
++});
+diff --git a/src/components/database/components/board/group/AddGroupColumn.tsx b/src/components/database/components/board/group/AddGroupColumn.tsx
+index 311809f..343f03c 100644
+--- a/src/components/database/components/board/group/AddGroupColumn.tsx
++++ b/src/components/database/components/board/group/AddGroupColumn.tsx
+@@ -2,7 +2,7 @@ import { useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ 
+ import { useAddSelectOption } from '@/application/database-yjs/dispatch';
+-import { getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
++import { generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
+ import { ReactComponent as AddIcon } from '@/assets/icons/plus.svg';
+ import { Button } from '@/components/ui/button';
+ import { Input } from '@/components/ui/input';
+@@ -59,7 +59,8 @@ function AddGroupColumn({ fieldId }: { fieldId: string; groupId: string }) {
+             onKeyDown={(e) => {
+               if (createHotkey(HOT_KEY_NAME.ENTER)(e.nativeEvent)) {
+                 addOption({
+-                  id: value,
++                  // Walkup: a renamed option keeps its old id, so the typed name cannot be the new id.
++                  id: generateOptionId(),
+                   name: value,
+                   color: getColorByOption(options),
+                 });
+@@ -91,7 +92,7 @@ function AddGroupColumn({ fieldId }: { fieldId: string; groupId: string }) {
+               <Button
+                 onClick={() => {
+                   addOption({
+-                    id: value,
++                    id: generateOptionId(),
+                     name: value,
+                     color: getColorByOption(options),
+                   });
+diff --git a/src/components/database/components/cell/select-option/SelectOptionCellMenu.tsx b/src/components/database/components/cell/select-option/SelectOptionCellMenu.tsx
+index bb3a764..f0b17e1 100644
+--- a/src/components/database/components/cell/select-option/SelectOptionCellMenu.tsx
++++ b/src/components/database/components/cell/select-option/SelectOptionCellMenu.tsx
+@@ -10,7 +10,7 @@ import {
+ } from '@/application/database-yjs';
+ import { SelectOptionCell as SelectOptionCellType } from '@/application/database-yjs/cell.type';
+ import { useAddSelectOption, useUpdateCellDispatch } from '@/application/database-yjs/dispatch';
+-import { getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
++import { generateOptionId, getColorByOption } from '@/application/database-yjs/fields/select-option/utils';
+ import { YjsDatabaseKey } from '@/application/types';
+ import { Tag } from '@/components/_shared/tag';
+ import { TagsInput, Tag as TagType } from '@/components/database/components/cell/select-option/TagsInput';
+@@ -119,7 +119,8 @@ function SelectOptionCellMenu ({ open, onOpenChange, fieldId, rowId, selectOptio
+     if (!searchValue) return;
+     setSearchValue('');
+     const newOption: SelectOption = {
+-      id: searchValue,
++      // Walkup: a renamed option keeps its old id, so the typed name cannot be the new id.
++      id: generateOptionId(),
+       name: searchValue,
+       color: getColorByOption(typeOption?.options || []),
+     };
