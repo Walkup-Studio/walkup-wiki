@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
 import { verifyDatabaseRowsInBrowser, verifyEditorInBrowser, verifyImportedRowInBrowser, verifyWikiInBrowser } from './smoke-browser.mjs';
+import { verifyStudioTemplatesInBrowser } from './smoke-studio-templates.mjs';
 
 const origin = new URL(process.env.WIKI_TEST_ORIGIN ?? 'http://localhost:18080');
 assert.equal(origin.protocol, 'http:', 'Use a disposable HTTP stack');
@@ -311,8 +312,17 @@ async function verifyModernNotionImport(owner, other, credentials) {
       workspace: reviewsAddress.workspace_slug, page: reviewsAddress.page_slug,
     }), 'A signed-out user could resolve the projected sidebar’s Reviews address');
 
+    const readDatabase = async () => (await get(`${collabPath(db.id)}/json?collab_type=1`)).collab.database;
+    const before = await readDatabase();
+    const original = before.views[view.view_id];
+    assert.equal(new Set(rows.map(row => row.id)).size, 141);
+    assert.deepEqual(original.row_orders.map(row => row.id), rows.map(row => row.id));
+    assert.deepEqual(original.field_orders.map(field => before.fields[field.id]?.name), ['Name', 'Code']);
+    const firstRowId = original.row_orders[0].id;
+    assert.equal(details.find(row => row.id === firstRowId)?.cells.Name, 'Record 0');
     await recordBrowserCheck(verifyImportedRowInBrowser({
-      origin, credentials, workspaceId: id, viewId: index.view_id, databaseViewId: view.view_id,
+      origin, credentials, workspaceId: id, viewId: index.view_id,
+      grid: { originalId: view.view_id, firstRowId, nameFieldId: original.field_orders[0].id },
       canonicalPath, canonicalDatabasePath,
       first: {
         rowId: first.id, documentId: rowDocumentId(first.id),
@@ -325,7 +335,20 @@ async function verifyModernNotionImport(owner, other, credentials) {
         bytes: Buffer.from('%PDF-1.4\nSecond private attachment\n%%EOF\n'),
       },
       nestedDatabase: { path: canonicalChildPath, linkTitle: 'Open follow-up table', rowTitle: 'Checklist' },
-    }), 'The imported sidebar opened the readable Reviews page, and the Index link still opened the Second record, PDF, and Follow-ups Grid');
+    }).then(async (addedIds) => {
+      const { views } = await readDatabase();
+      assert.equal(new Set(addedIds).size, 2);
+      for (const key of [view.view_id, ...addedIds]) {
+        assert.equal(views[key]?.id, key, 'The database must persist each view under its own ID');
+        assert.equal(views[key].database_id, db.id);
+        assert.equal(views[key].layout, 0);
+        assert.equal(views[key].is_inline, false);
+        for (const prop of ['row_orders', 'field_orders']) {
+          assert.deepEqual(views[key][prop].map(item => item.id), original[prop].map(item => item.id),
+            `The reloaded Grid changed the imported ${prop}`);
+        }
+      }
+    }), 'The imported row bookmarks, PDFs and nested Grid opened, and both new Grids retained all 141 rows and columns in order');
   }
 }
 
@@ -516,6 +539,19 @@ assert.match(shell.headers.get('content-type') ?? '', /text\/html/);
 const ownerCredentials = userCredentials();
 const owner = await newUser(ownerCredentials);
 const ownerToDos = await verifyStarterToDos(owner);
+if (process.env.WIKI_BROWSER_SMOKE === '1') {
+  const starterWorkspace = ownerToDos.workspace_id;
+  const resolveViewPath = async (id) => readablePagePath(await resolveWikiPath(owner, starterWorkspace, id));
+  const space = await appData(`/api/workspace/${starterWorkspace}/space`, json('POST', {
+    name: 'Template workshop', space_permission: 0, space_icon: 'space_icon_1', space_icon_color: '0xFFA34AFD',
+  }, owner));
+  const anchor = await createDocument(owner, starterWorkspace, space.view_id, 'Template workshop notes');
+  await recordBrowserCheck(verifyStudioTemplatesInBrowser({
+    origin, credentials: ownerCredentials, workspaceId: starterWorkspace, viewId: anchor.view_id,
+    parentId: space.view_id, canonicalPath: await resolveViewPath(anchor.view_id), resolveViewPath,
+    read: (path) => appData(path, json('GET', undefined, owner)),
+  }), 'Chrome created all 30 studio templates and reopened saved edits in a document and database');
+}
 const otherCredentials = userCredentials();
 const { email: otherEmail } = otherCredentials;
 const other = await newUser(otherCredentials);

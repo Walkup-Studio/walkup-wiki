@@ -57,6 +57,8 @@ jobs:
         run: cargo test --locked --lib -p wiki-cloud mailer::tests::page_mention_uses_the_mentioned_page_url
       - name: Test owner-only directory validation
         run: cargo test --locked --lib -p wiki-cloud api::workspace::directory::tests
+      - name: Verify all native studio template seeds and layout checks
+        run: cargo test --locked --lib -p wiki-cloud studio_template_tests
 
   owner-login:
     runs-on: ubuntu-24.04
@@ -114,10 +116,18 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-startup.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-row-bookmark-recovery.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-final-copy.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-studio-templates.patch"
+          node deploy/wiki/prepare-studio-picker.mjs "$web_source"
           echo "WIKI_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Add the owner-only directory to the client
         run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-owner-directory.patch"
+
+      - name: Create database views through the existing server operation
+        run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-add-view.patch"
+
+      - name: Enable saved grouping and ordered sections in Grid views
+        run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-grid-grouping.patch"
 
       - name: Set disposable pilot credentials
         run: |

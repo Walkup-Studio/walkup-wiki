@@ -1,0 +1,1060 @@
+diff --git a/src/application/database-yjs/__tests__/gridGrouping.test.tsx b/src/application/database-yjs/__tests__/gridGrouping.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/application/database-yjs/__tests__/gridGrouping.test.tsx
+@@ -0,0 +1,124 @@
++import { expect, it } from '@jest/globals';
++import { act, renderHook } from '@testing-library/react';
++import * as Y from 'yjs';
++
++import { DatabaseContext } from '../context';
++import { FieldType } from '../database.type';
++import { groupGridRows, GridGroupingField, useGridGrouping } from '../gridGrouping';
++
++jest.mock('@/components/main/app.hooks', () => ({}));
++jest.mock('@/application/slate-yjs/utils/yjs', () => ({}));
++jest.mock('@/utils/runtime-config', () => ({ getConfigValue: (_key: string, fallback: string) => fallback }));
++
++const fields: GridGroupingField[] = [
++  { id: 'flag', name: 'Flag', kind: 'checkbox', options: ['Yes', 'No'].map((id) => ({ id, name: id })) },
++  { id: 'tag', name: 'Tag', kind: 'multi', options: ['a', 'b', 'c', ''].map((id) => ({ id, name: id || 'No tag' })) },
++  { id: 'rank', name: 'Rank', kind: 'single', options: ['m', 'l', 'h', ''].map((id) => ({ id, name: id })) },
++];
++const rows = ['1', '2', '3', '4', '5'].map((id) => ({ id, height: 36 }));
++const config = { fieldId: 'flag', order: ['Yes', 'No'], sortFieldId: 'rank', sortOrder: ['h', 'm', 'l'] };
++
++it('groups the filtered rows and stably ranks options within each group without editing saved order', () => {
++  const values: Record<string, string[]> = {
++    flag: ['No', 'Yes', 'Yes', 'Yes', 'Yes'],
++    rank: ['h', 'l', 'm', '', 'm'],
++  };
++  const render = () =>
++    groupGridRows(rows, fields, config, (id, field) => values[field][Number(id) - 1])?.map((g) => [
++      g.id,
++      g.rows.map((r) => r.id),
++    ]);
++
++  expect(render()).toEqual([
++    ['Yes', ['3', '5', '2', '4']],
++    ['No', ['1']],
++  ]);
++  values.flag[0] = 'Yes';
++  values.rank[3] = 'h';
++  expect(render()).toEqual([['Yes', ['1', '4', '3', '5', '2']]]);
++  expect(rows.map((r) => r.id)).toEqual(['1', '2', '3', '4', '5']);
++});
++
++it('keeps multi-value memberships, missing values and new options, dropping only empty sections', () => {
++  const tags = ['b,a,a', undefined, 'gone', 'c', 'a'];
++  const render = () =>
++    groupGridRows(rows, fields, { fieldId: 'tag', order: ['b', '', 'a'] }, (id) => tags[Number(id) - 1])?.map((g) => [
++      g.id,
++      g.rows.map((r) => r.id),
++    ]);
++
++  expect(render()).toEqual([
++    ['b', ['1']],
++    ['', ['2', '3']],
++    ['a', ['1', '5']],
++    ['c', ['4']],
++  ]);
++  tags[0] = 'c';
++  expect(render()).toEqual([
++    ['', ['2', '3']],
++    ['a', ['5']],
++    ['c', ['1', '4']],
++  ]);
++  expect(groupGridRows(rows, fields, { fieldId: 'deleted', order: [] }, () => '')).toBeUndefined();
++});
++
++it('round-trips a per-grid rule without changing another view, the underlying rows, or other settings', () => {
++  const doc = new Y.Doc();
++  const views = new Y.Map<Y.Map<unknown>>();
++  const props = new Y.Map<Y.Map<unknown>>();
++
++  doc.getMap('data').set(
++    'database',
++    new Y.Map<unknown>([
++      ['views', views],
++      ['fields', props],
++    ])
++  );
++  props.set(
++    'flag',
++    new Y.Map<unknown>([
++      ['id', 'flag'],
++      ['name', 'Flag'],
++      ['ty', FieldType.Checkbox],
++    ])
++  );
++  const settings = new Y.Map<unknown>([['1', new Y.Map([['other', true]])]]);
++  const base = new Y.Map<unknown>([
++    ['row_orders', new Y.Array()],
++    ['layout_settings', settings],
++  ]);
++
++  views.set('a', base);
++  views.set('b', new Y.Map());
++  function hook(databaseDoc: Y.Doc, viewId: string, readOnly = false) {
++    return renderHook(useGridGrouping, {
++      wrapper: ({ children }) => (
++        <DatabaseContext.Provider
++          value={{ databaseDoc, iidIndex: 'a', viewId, workspaceId: 'w', rowDocMap: {}, readOnly }}
++        >
++          {children}
++        </DatabaseContext.Provider>
++      ),
++    });
++  }
++
++  const rule = { fieldId: 'flag', order: ['No', 'Yes'] };
++  const editor = hook(doc, 'a').result;
++
++  expect(editor.current.config).toBeUndefined();
++  act(() => editor.current.save(rule));
++  expect(editor.current.config).toEqual(rule);
++  const reloaded = new Y.Doc();
++
++  Y.applyUpdate(reloaded, Y.encodeStateAsUpdate(doc));
++  const reader = hook(reloaded, 'a', true).result;
++
++  expect(reader.current.config).toEqual(rule);
++  act(() => reader.current.save(undefined));
++  expect(reader.current.config).toEqual(rule);
++  expect(hook(reloaded, 'b').result.current.config).toBeUndefined();
++  expect(base.toJSON().layout_settings['1']).toEqual({ other: true });
++  expect(base.toJSON().row_orders).toEqual([]);
++  act(() => editor.current.save(undefined));
++  expect(editor.current.config).toBeUndefined();
++});
+diff --git a/src/application/database-yjs/gridGrouping.ts b/src/application/database-yjs/gridGrouping.ts
+new file mode 100644
+--- /dev/null
++++ b/src/application/database-yjs/gridGrouping.ts
+@@ -0,0 +1,213 @@
++import { useCallback, useLayoutEffect, useState } from 'react';
++import * as Y from 'yjs';
++
++import { DatabaseViewLayout, YDatabaseField, YDatabaseView, YjsDatabaseKey as Key } from '@/application/types';
++
++import { useDatabaseFields, useDatabaseView, useReadOnly } from './context';
++import { FieldType } from './database.type';
++import { getChecked } from './fields/checkbox/utils';
++import { parseSelectOptionTypeOptions } from './fields/select-option/parse';
++import type { Row } from './selector';
++
++// One atomic preference in the existing Grid layout. Never change Board grouping,
++// global select options, or the underlying order of rows to arrange a projection.
++const grid = String(DatabaseViewLayout.Grid);
++const preference = 'grouping_v1';
++
++export type GridGrouping = {
++  fieldId: string;
++  order: string[];
++  sortFieldId?: string;
++  sortOrder?: string[];
++};
++
++export type GridGroupingField = {
++  id: string;
++  name: string;
++  kind: 'checkbox' | 'single' | 'multi';
++  options: { id: string; name: string }[];
++};
++
++function readConfig(view?: YDatabaseView): GridGrouping | undefined {
++  const settings: Y.Map<unknown> | undefined = view?.get(Key.layout_settings);
++  const layout = settings?.get(grid);
++  const value = layout instanceof Y.Map && layout.get(preference);
++
++  if (typeof value !== 'string') return;
++
++  try {
++    const rule = JSON.parse(value);
++    const ids = (list: unknown) => Array.isArray(list) && list.every((id) => typeof id === 'string');
++
++    if (
++      typeof rule?.fieldId === 'string' &&
++      ids(rule.order) &&
++      (rule.sortFieldId === undefined || typeof rule.sortFieldId === 'string') &&
++      (rule.sortOrder === undefined || ids(rule.sortOrder))
++    )
++      return rule;
++  } catch {
++    // An unsupported setting should leave the original grid available.
++  }
++}
++
++function groupField(id: string, field: YDatabaseField): GridGroupingField | undefined {
++  const type = Number(field.get(Key.type));
++  const name = field.get(Key.name);
++
++  if (type === FieldType.Checkbox) {
++    return {
++      id,
++      name,
++      kind: 'checkbox',
++      options: [
++        { id: 'Yes', name: 'Checked' },
++        { id: 'No', name: 'Unchecked' },
++      ],
++    };
++  }
++
++  if (type !== FieldType.MultiSelect && type !== FieldType.SingleSelect) return;
++
++  const options = parseSelectOptionTypeOptions(field)?.options;
++
++  return {
++    id,
++    name,
++    kind: type === FieldType.MultiSelect ? 'multi' : 'single',
++    options: [
++      ...(Array.isArray(options) ? options.filter((opt) => opt?.id && typeof opt.name === 'string') : []),
++      { id: '', name: 'No ' + name },
++    ],
++  };
++}
++
++export function useGridGrouping() {
++  const view = useDatabaseView();
++  const databaseFields = useDatabaseFields();
++  const readOnly = useReadOnly();
++  const snapshot = useCallback(() => {
++    const fields: GridGroupingField[] = [];
++
++    databaseFields?.forEach((field, id) => {
++      const item = groupField(id, field);
++
++      if (item) fields.push(item);
++    });
++    return { fields, config: readConfig(view) };
++  }, [databaseFields, view]);
++  const [state, setState] = useState(snapshot);
++
++  useLayoutEffect(() => {
++    const refresh = () => setState(snapshot());
++    const changed = (events: Y.YEvent[]) => {
++      if (
++        events.some(
++          (event) =>
++            event.path[0] === Key.layout_settings ||
++            (event.path.length === 0 && event.changes.keys.has(Key.layout_settings))
++        )
++      ) {
++        refresh();
++      }
++    };
++
++    view?.observeDeep(changed);
++    databaseFields?.observeDeep(refresh);
++    refresh();
++    return () => {
++      view?.unobserveDeep(changed);
++      databaseFields?.unobserveDeep(refresh);
++    };
++  }, [view, databaseFields, snapshot]);
++
++  const save = useCallback(
++    (next?: GridGrouping) => {
++      if (!view?.doc || readOnly) return;
++
++      view.doc.transact(() => {
++        let settings: Y.Map<unknown> = view.get(Key.layout_settings);
++
++        if (!settings) {
++          if (!next) return;
++          settings = new Y.Map();
++          view.set(Key.layout_settings, settings);
++        }
++
++        const existing = settings.get(grid);
++
++        if (existing !== undefined && !(existing instanceof Y.Map)) return;
++        if (!next) {
++          existing?.delete(preference);
++          return;
++        }
++
++        const layout = existing ?? new Y.Map();
++
++        if (!existing) settings.set(grid, layout);
++        layout.set(preference, JSON.stringify(next));
++      });
++    },
++    [view, readOnly]
++  );
++
++  return { ...state, save };
++}
++
++// Only rank IDs still present in the field. Newly added options follow the saved
++// order. Keep the incoming (already filtered and sorted) view order for ties.
++export function orderedOptions(field: GridGroupingField, order: string[]) {
++  const known = new Map(field.options.map((option) => [option.id, option]));
++
++  return Array.from(new Set([...order, ...known.keys()]))
++    .filter((id) => known.has(id))
++    .map((id) => known.get(id)!);
++}
++
++export function groupGridRows(
++  rows: Row[],
++  fields: GridGroupingField[],
++  config: GridGrouping,
++  cell: (rowId: string, fieldId: string) => unknown
++) {
++  const field = fields.find((item) => item.id === config.fieldId);
++
++  if (!field) return;
++
++  const sort = fields.find((item) => item.id === config.sortFieldId && item.kind === 'single');
++  const rank = new Map(
++    sort
++      ? orderedOptions(sort, config.sortOrder ?? [])
++          .filter((o) => o.id)
++          .map((o, i) => [o.id, i])
++      : []
++  );
++  const groups = orderedOptions(field, config.order).map((option) => ({ ...option, rows: [] as Row[] }));
++  const buckets = new Map(groups.map((section) => [section.id, section.rows]));
++  const ranks = new Map<string, number>();
++
++  for (const row of rows) {
++    const value = cell(row.id, field.id);
++
++    if (sort) ranks.set(row.id, rank.get(String(cell(row.id, sort.id))) ?? rank.size);
++    if (field.kind === 'checkbox') {
++      const checked = getChecked(
++        typeof value === 'string' || typeof value === 'number' || value === true ? value : false
++      );
++
++      buckets.get(checked ? 'Yes' : 'No')?.push(row);
++    } else {
++      const selected = typeof value === 'string' ? value.split(',') : [];
++      const ids = new Set(selected.filter((id) => id && buckets.has(id)));
++
++      if (!ids.size) ids.add('');
++      ids.forEach((id) => buckets.get(id)?.push(row));
++    }
++  }
++
++  if (sort) {
++    groups.forEach((section) => section.rows.sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)!));
++  }
++
++  return groups.filter((section) => section.rows.length > 0);
++}
+diff --git a/src/application/database-yjs/selector.ts b/src/application/database-yjs/selector.ts
+--- a/src/application/database-yjs/selector.ts
++++ b/src/application/database-yjs/selector.ts
+@@ -760,6 +760,8 @@
+     });
+
+     return () => {
++      throttleChange.cancel();
++      debouncedConditionsChange.cancel();
+       view?.get(YjsDatabaseKey.row_orders)?.unobserveDeep(throttleChange);
+       sorts?.unobserveDeep(throttleChange);
+       filters?.unobserveDeep(throttleChange);
+diff --git a/src/components/database/components/grid/controls/HoverControls.tsx b/src/components/database/components/grid/controls/HoverControls.tsx
+--- a/src/components/database/components/grid/controls/HoverControls.tsx
++++ b/src/components/database/components/grid/controls/HoverControls.tsx
+@@ -20,12 +20,13 @@
+ import { isMac } from '@/utils/hotkeys';
+
+
+-export function HoverControls ({ rowId, dragHandleRef }: {
++export function HoverControls ({ rowId, dragHandleRef, occurrence }: {
++  occurrence?: string;
+   rowId: string;
+   dragHandleRef?: (node: HTMLDivElement | null) => void;
+   state: ItemState
+ }) {
+-  const { ref } = useHoverControlsDisplay(rowId);
++  const { ref } = useHoverControlsDisplay(occurrence ?? rowId);
+
+   const {
+     onAddRowBelow,
+@@ -113,7 +114,7 @@
+
+           </TooltipTrigger>
+           <TooltipContent>
+-            {t('tooltip.dragRow')}
++            {!occurrence && t('tooltip.dragRow')}
+             <TooltipShortcut>{t('tooltip.openMenu')}</TooltipShortcut>
+           </TooltipContent>
+         </Tooltip>
+diff --git a/src/components/database/components/grid/grid-cell/GridRowCell.tsx b/src/components/database/components/grid/grid-cell/GridRowCell.tsx
+--- a/src/components/database/components/grid/grid-cell/GridRowCell.tsx
++++ b/src/components/database/components/grid/grid-cell/GridRowCell.tsx
+@@ -17,7 +17,7 @@
+   rowIndex: number;
+ }
+
+-export function GridRowCell({ rowId, fieldId }: GridCellProps) {
++export function GridRowCell({ rowId, fieldId, rowIndex }: GridCellProps) {
+   const ref = useRef<HTMLDivElement>(null);
+   const { field } = useFieldSelector(fieldId);
+   const fieldType = Number(field?.get(YjsDatabaseKey.type));
+@@ -29,7 +29,8 @@
+   });
+
+   const { resizeRow } = useGridRowContext();
+-  const { activeCell, setActiveCell } = useGridContext();
++  const { activeCell, setActiveCell, rows } = useGridContext();
++  const displayId = rows[rowIndex]?.occurrence ?? rowId;
+
+   const [hovered, setHovered] = useState(false);
+
+@@ -69,20 +70,20 @@
+
+   const wrap = useFieldWrap(fieldId);
+
+-  const isActive = activeCell?.rowId === rowId && activeCell?.fieldId === fieldId;
++  const isActive = activeCell?.rowId === displayId && activeCell?.fieldId === fieldId;
+
+   const setEditing = useCallback(
+     (status: boolean) => {
+       if (status) {
+         setActiveCell({
+-          rowId,
++          rowId: displayId,
+           fieldId,
+         });
+       } else {
+         setActiveCell(undefined);
+       }
+     },
+-    [fieldId, rowId, setActiveCell]
++    [fieldId, displayId, setActiveCell]
+   );
+
+   const paddingVertical = useMemo(() => {
+diff --git a/src/components/database/components/grid/grid-column/GridVirtualColumn.tsx b/src/components/database/components/grid/grid-column/GridVirtualColumn.tsx
+--- a/src/components/database/components/grid/grid-column/GridVirtualColumn.tsx
++++ b/src/components/database/components/grid/grid-column/GridVirtualColumn.tsx
+@@ -44,13 +44,14 @@
+       ].includes(fieldType as FieldType),
+     [fieldType]
+   );
++  const displayId = rowData.occurrence ?? rowData.rowId;
+   const isActiveCell =
+     !notNeedSelected &&
+     activeCell &&
+     fieldType !== undefined &&
+-    activeCell.rowId === rowData.rowId &&
++    activeCell.rowId === displayId &&
+     activeCell.fieldId === columnData.fieldId;
+-  const isHoverRow = hoverRowId === rowData.rowId && !isActiveCell;
++  const isHoverRow = hoverRowId === displayId && !isActiveCell;
+
+   const showActions = Boolean(isHoverRow && columnData.isPrimary && rowData.rowId);
+   const rowType = rowData.type;
+@@ -70,7 +71,7 @@
+         ) {
+           e.stopPropagation();
+           setActiveCell({
+-            rowId: rowData.rowId,
++            rowId: rowData.occurrence ?? rowData.rowId,
+             fieldId: columnData.fieldId,
+           });
+         }
+diff --git a/src/components/database/components/grid/grid-row/GridVirtualRow.tsx b/src/components/database/components/grid/grid-row/GridVirtualRow.tsx
+--- a/src/components/database/components/grid/grid-row/GridVirtualRow.tsx
++++ b/src/components/database/components/grid/grid-row/GridVirtualRow.tsx
+@@ -46,6 +46,8 @@
+   const rowIndex = row.index;
+   const rowId = data[rowIndex].rowId as string;
+   const rowType = data[rowIndex].type;
++  const occurrence = data[rowIndex].occurrence;
++  const displayId = occurrence ?? rowId;
+   const { setHoverRowId, setResizeRow } = useGridContext();
+   const databaseRow = useRowData(rowId);
+   const cells = databaseRow?.get(YjsDatabaseKey.cells);
+@@ -71,7 +73,7 @@
+     const element = innerRef.current;
+     const dragHandle = dragHandleRef.current;
+
+-    if (!element || !dragHandle || !isRegularRow) return;
++    if (!element || !dragHandle || !isRegularRow || occurrence) return;
+
+     const data = {
+       instanceId,
+@@ -133,7 +135,7 @@
+         },
+       })
+     );
+-  }, [hasSorted, rowId, rowIndex, registerRow, instanceId, dragHandleRef, isRegularRow]);
++  }, [hasSorted, rowId, rowIndex, registerRow, instanceId, dragHandleRef, isRegularRow, occurrence]);
+   const readOnly = useReadOnly();
+
+   const children = useMemo(() => {
+@@ -162,8 +164,8 @@
+       return Math.max(acc, cellHeight, 35); // Ensure minimum height
+     }, 0);
+
+-    setResizeRow({ rowId, maxCellHeight });
+-  }, [rowId, setResizeRow]);
++    setResizeRow({ rowId: displayId, maxCellHeight });
++  }, [rowId, displayId, setResizeRow]);
+
+   useEffect(() => {
+     const el = innerRef.current;
+@@ -201,7 +203,7 @@
+       }}
+     >
+       <div
+-        onMouseMove={() => setHoverRowId(rowId)}
++        onMouseMove={() => setHoverRowId(displayId)}
+         onMouseLeave={() => setHoverRowId(undefined)}
+         ref={innerRef}
+         className={cn('relative flex')}
+@@ -209,6 +211,7 @@
+         <div style={{ width: `${before}px` }}>
+           {isRegularRow && !readOnly && (
+             <HoverControls
++              occurrence={occurrence}
+               state={state}
+               dragHandleRef={(el) => {
+                 dragHandleRef.current = el;
+diff --git a/src/components/database/components/grid/grid-row/useRenderRows.tsx b/src/components/database/components/grid/grid-row/useRenderRows.tsx
+--- a/src/components/database/components/grid/grid-row/useRenderRows.tsx
++++ b/src/components/database/components/grid/grid-row/useRenderRows.tsx
+@@ -1,9 +1,11 @@
+-import { useReadOnly, useRowOrdersSelector } from '@/application/database-yjs';
++import { useMemo } from 'react';
+
+-import { useMemo } from 'react';
++import { getCellData, useReadOnly, useRowDocMap, useRowOrdersSelector } from '@/application/database-yjs';
++import { groupGridRows, useGridGrouping } from '@/application/database-yjs/gridGrouping';
+
+ export enum RenderRowType {
+   Header = 'header',
++  Group = 'group',
+   Row = 'row',
+   NewRow = 'new-row',
+   CalculateRow = 'calculate-row',
+@@ -12,35 +14,50 @@
+ export type RenderRow = {
+   type: RenderRowType;
+   rowId?: string;
++  // One saved row can be visible in several groups. UI state belongs to a single occurrence.
++  occurrence?: string;
++  groupId?: string;
++  label?: string;
++  count?: number;
+ };
+
+-export function useRenderRows () {
++export function useRenderRows() {
+   const rows = useRowOrdersSelector();
+   const readOnly = useReadOnly();
++  const docs = useRowDocMap();
++  const { config, fields } = useGridGrouping();
+
+   const renderRows = useMemo(() => {
+-    const rowItems =
+-      rows?.map((row) => ({
+-        type: RenderRowType.Row,
+-        rowId: row.id,
+-      })) ?? [];
++    const result: RenderRow[] = [{ type: RenderRowType.Header }];
++    const groups =
++      config && docs && rows
++        ? groupGridRows(rows, fields, config, (row, field) => getCellData(row, field, docs))
++        : undefined;
+
+-    return [
+-      {
+-        type: RenderRowType.Header,
+-      },
+-      ...rowItems,
++    if (groups && config) {
++      for (const section of groups) {
++        const groupId = section.id;
++        const key = JSON.stringify([config.fieldId, groupId]);
+
+-      !readOnly && {
+-        type: RenderRowType.NewRow,
+-      },
+-      {
+-        type: RenderRowType.CalculateRow,
+-      },
+-    ].filter(Boolean) as RenderRow[];
+-  }, [readOnly, rows]);
++        result.push({
++          type: RenderRowType.Group,
++          groupId,
++          occurrence: key,
++          label: section.name,
++          count: section.rows.length,
++        });
++        for (const row of section.rows) {
++          result.push({ type: RenderRowType.Row, rowId: row.id, groupId, occurrence: key + ':' + row.id });
++        }
++      }
++    } else {
++      rows?.forEach((row) => result.push({ type: RenderRowType.Row, rowId: row.id }));
++    }
+
+-  return {
+-    rows: renderRows,
+-  };
++    if (!readOnly) result.push({ type: RenderRowType.NewRow });
++    result.push({ type: RenderRowType.CalculateRow });
++    return result;
++  }, [readOnly, rows, docs, config, fields]);
++
++  return { rows: renderRows };
+ }
+diff --git a/src/components/database/components/grid/grid-table/GridVirtualizer.tsx b/src/components/database/components/grid/grid-table/GridVirtualizer.tsx
+--- a/src/components/database/components/grid/grid-table/GridVirtualizer.tsx
++++ b/src/components/database/components/grid/grid-table/GridVirtualizer.tsx
+@@ -40,7 +40,7 @@
+
+   const onResizeRow = useCallback(
+     (id: string, maxCellHeight: number) => {
+-      const index = data.findIndex((row) => row.rowId === id);
++      const index = data.findIndex((row) => (row.occurrence ?? row.rowId) === id);
+
+       if (index === -1) return;
+
+@@ -158,6 +158,7 @@
+               <div
+                 key={row.key}
+                 data-row-id={rowId}
++                data-group-id={rowData.groupId}
+                 data-index={row.index}
+                 ref={virtualizer.measureElement}
+                 style={{
+@@ -168,7 +169,24 @@
+                   display: 'flex',
+                 }}
+               >
+-                {rowData.type === RenderRowType.NewRow ? (
++                {rowData.type === RenderRowType.Group ? (
++                  <div
++                    className='flex h-10 items-center border-t border-border-primary bg-fill-content'
++                    style={{ width: totalSize, paddingLeft: columnVirtualizer.options.paddingStart }}
++                  >
++                    <div
++                      role='heading'
++                      aria-level={3}
++                      data-testid='database-grid-group'
++                      data-group-id={rowData.groupId}
++                      data-group-count={rowData.count}
++                      className='sticky left-3 flex items-center gap-2 px-2 text-sm font-medium text-text-primary'
++                    >
++                      <span className='max-w-[65vw] truncate' title={rowData.label}>{rowData.label}</span>
++                      <span className='text-xs font-normal tabular-nums text-text-tertiary'>{rowData.count}</span>
++                    </div>
++                  </div>
++                ) : rowData.type === RenderRowType.NewRow ? (
+                   <div
+                     style={{
+                       paddingLeft: columnItems[0]?.start,
+diff --git a/src/components/database/components/grid/grid-table/useGridVirtualizer.ts b/src/components/database/components/grid/grid-table/useGridVirtualizer.ts
+--- a/src/components/database/components/grid/grid-table/useGridVirtualizer.ts
++++ b/src/components/database/components/grid/grid-table/useGridVirtualizer.ts
+@@ -38,7 +38,7 @@
+     overscan: 10,
+     scrollMargin: parentOffsetRef.current,
+     getScrollElement,
+-    getItemKey: (index) => data[index].rowId || data[index].type,
++    getItemKey: (index) => data[index].occurrence || data[index].rowId || data[index].type,
+     paddingStart: 0,
+     paddingEnd: isDocumentBlock ? 0 : PADDING_END,
+   });
+diff --git a/src/components/database/components/settings/GridGroupingSettings.test.tsx b/src/components/database/components/settings/GridGroupingSettings.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/components/database/components/settings/GridGroupingSettings.test.tsx
+@@ -0,0 +1,132 @@
++import { expect, it } from '@jest/globals';
++import { fireEvent, render, screen, within } from '@testing-library/react';
++
++import GridGroupingSettings from './GridGroupingSettings';
++import GridSettings from './GridSettings';
++
++const mockSave = jest.fn();
++const mockReadOnly = jest.fn(() => false);
++
++jest.mock('@/application/database-yjs', () => ({ useDatabaseViewId: () => 'view', useReadOnly: () => mockReadOnly() }));
++jest.mock('@/application/types', () => ({ DatabaseViewLayout: { Grid: 0 } }));
++jest.mock('./Properties', () => ({ __esModule: true, default: () => null }));
++jest.mock('./Layout', () => ({ __esModule: true, default: () => null }));
++jest.mock('@/assets/icons/alt_arrow_right.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/group.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/tick.svg', () => ({ ReactComponent: () => null }));
++
++const config = { fieldId: 'label', order: ['gone', 'y', '', 'x'] };
++const fields = [
++  {
++    id: 'label',
++    name: 'Labels',
++    kind: 'multi',
++    options: [
++      { id: 'x', name: 'Renamed' },
++      { id: 'y', name: 'Second' },
++      { id: 'z', name: 'New' },
++      { id: '', name: 'No value' },
++    ],
++  },
++  {
++    id: 'flag',
++    name: 'Flag',
++    kind: 'checkbox',
++    options: [
++      { id: 'Yes', name: 'Checked' },
++      { id: 'No', name: 'Unchecked' },
++    ],
++  },
++  {
++    id: 'level',
++    name: 'Level',
++    kind: 'single',
++    options: [
++      { id: 'b', name: 'Medium' },
++      { id: 'c', name: 'Low' },
++      { id: 'a', name: 'High' },
++      { id: '', name: 'No value' },
++    ],
++  },
++];
++
++jest.mock('@/application/database-yjs/gridGrouping', () => ({
++  ...jest.requireActual('@/application/database-yjs/gridGrouping'),
++  useGridGrouping: () => ({ config, fields, save: mockSave }),
++}));
++jest.mock('@/assets/icons/alt_arrow_down.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/alt_arrow_up.svg', () => ({ ReactComponent: () => null }));
++jest.mock('@/assets/icons/close.svg', () => ({ ReactComponent: () => null }));
++jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
++
++const move = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
++const edit = (testId: string, value: string) => fireEvent.change(screen.getByTestId(testId), { target: { value } });
++
++it('preserves IDs and empty values, includes new choices, and never writes a cancelled change', () => {
++  mockSave.mockClear();
++  const close = jest.fn();
++
++  render(<GridGroupingSettings onClose={close} />);
++  const items = within(screen.getByTestId('grid-group-order')).getAllByRole('listitem');
++
++  expect(items.map((item) => item.textContent)).toEqual(['Second', 'No value', 'Renamed', 'New']);
++  move('Move No value up');
++  fireEvent.click(screen.getByText('button.cancel'));
++  expect(close).toHaveBeenCalledTimes(1);
++  expect(mockSave).not.toHaveBeenCalled();
++  expect(config.order).toEqual(['gone', 'y', '', 'x']);
++});
++
++it('saves independent grouping and rank choices on explicit confirmation', () => {
++  mockSave.mockClear();
++  render(<GridGroupingSettings onClose={jest.fn()} />);
++  edit('grid-group-field', 'flag');
++  move('Move Unchecked up');
++  edit('grid-group-sort', 'level');
++  move('Move High up');
++  move('Move High up');
++  expect(screen.queryByText('No value')).toBeNull();
++  expect(mockSave).not.toHaveBeenCalled();
++  fireEvent.click(screen.getByTestId('grid-group-save'));
++  expect(mockSave).toHaveBeenCalledWith({
++    fieldId: 'flag',
++    order: ['No', 'Yes'],
++    sortFieldId: 'level',
++    sortOrder: ['a', 'b', 'c'],
++  });
++});
++
++it('can remove grouping from an existing view', () => {
++  mockSave.mockClear();
++  render(<GridGroupingSettings onClose={jest.fn()} />);
++  edit('grid-group-field', '');
++  fireEvent.click(screen.getByTestId('grid-group-save'));
++  expect(mockSave).toHaveBeenCalledWith(undefined);
++});
++
++it('opens the dialog independently of the menu, supports Escape, and hides grouping for readers', async () => {
++  mockSave.mockClear();
++  const settings = () => (
++    <GridSettings>
++      <button>Settings</button>
++    </GridSettings>
++  );
++  const { rerender } = render(settings());
++  const open = () => fireEvent.keyDown(screen.getByText('Settings'), { key: 'Enter' });
++
++  open();
++  fireEvent.click(await screen.findByTestId('database-grid-group-settings'));
++  expect(screen.queryByRole('menu')).toBeNull();
++  const dialog = await screen.findByRole('dialog');
++
++  edit('grid-group-field', 'flag');
++  fireEvent.keyDown(dialog, { key: 'Escape' });
++  expect(screen.queryByRole('dialog')).toBeNull();
++  expect(mockSave).not.toHaveBeenCalled();
++  mockReadOnly.mockReturnValue(true);
++  rerender(settings());
++  open();
++  await screen.findByRole('menu');
++  expect(screen.queryByTestId('database-grid-group-settings')).toBeNull();
++  mockReadOnly.mockReset();
++});
+diff --git a/src/components/database/components/settings/GridGroupingSettings.tsx b/src/components/database/components/settings/GridGroupingSettings.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/components/database/components/settings/GridGroupingSettings.tsx
+@@ -0,0 +1,167 @@
++import { useState } from 'react';
++import { useTranslation } from 'react-i18next';
++
++import { GridGrouping, orderedOptions, useGridGrouping } from '@/application/database-yjs/gridGrouping';
++import { ReactComponent as Down } from '@/assets/icons/alt_arrow_down.svg';
++import { ReactComponent as Up } from '@/assets/icons/alt_arrow_up.svg';
++import { Button } from '@/components/ui/button';
++import {
++  Dialog,
++  DialogContent,
++  DialogDescription,
++  DialogFooter,
++  DialogHeader,
++  DialogTitle,
++} from '@/components/ui/dialog';
++
++type Choice = { id: string; name: string };
++
++function OrderList({
++  choices,
++  onChange,
++  sorting,
++}: {
++  choices: Choice[];
++  onChange: (ids: string[]) => void;
++  sorting?: boolean;
++}) {
++  if (!choices.length) return null;
++
++  function move(index: number, delta: number) {
++    const ids = choices.map((option) => option.id);
++    const [id] = ids.splice(index, 1);
++
++    ids.splice(index + delta, 0, id);
++    onChange(ids);
++  }
++
++  return (
++    <ol
++      aria-label={sorting ? 'Sort order' : 'Group order'}
++      data-testid={sorting ? 'grid-sort-order' : 'grid-group-order'}
++      className='divide-y divide-border-primary rounded-300 border border-border-primary px-2'
++    >
++      {choices.map(({ id, name }, index) => (
++        <li key={id} className='flex items-center gap-1 py-1'>
++          <span className='min-w-0 flex-1 truncate' title={name}>
++            {name}
++          </span>
++          {([-1, 1] as const).map((delta) => (
++            <Button
++              key={delta}
++              type='button'
++              size='icon'
++              variant='ghost'
++              className='focus-visible:ring-2'
++              disabled={!choices[index + delta]}
++              aria-label={`Move ${name} ${delta < 0 ? 'up' : 'down'}`}
++              onClick={() => move(index, delta)}
++            >
++              {delta < 0 ? <Up /> : <Down />}
++            </Button>
++          ))}
++        </li>
++      ))}
++    </ol>
++  );
++}
++
++function GridGroupingSettings({ onClose }: { onClose: () => void }) {
++  const { t } = useTranslation();
++  const { fields, config, save } = useGridGrouping();
++  const [draft, setDraft] = useState<GridGrouping>(config ?? { fieldId: '', order: [] });
++  const group = fields.find(({ id }) => id === draft.fieldId);
++  const sorts = fields.filter(({ id, kind }) => id !== draft.fieldId && kind === 'single');
++  const sort = sorts.find(({ id }) => id === draft.sortFieldId);
++  const groups = group ? orderedOptions(group, draft.order) : [];
++  const ranks = sort ? orderedOptions(sort, draft.sortOrder ?? []).filter(({ id }) => id !== '') : [];
++
++  function apply() {
++    save(
++      group
++        ? {
++            fieldId: group.id,
++            order: groups.map(({ id }) => id),
++            ...(sort && { sortFieldId: sort.id, sortOrder: ranks.map(({ id }) => id) }),
++          }
++        : undefined
++    );
++    onClose();
++  }
++
++  const selectClass =
++    'h-9 w-full rounded-300 border border-border-primary bg-background-primary px-2 text-sm font-normal';
++
++  return (
++    <Dialog
++      open
++      onOpenChange={(open) => {
++        if (!open) onClose();
++      }}
++    >
++      <DialogContent size='sm' className='grid-rows-[auto_minmax(0,1fr)_auto]'>
++        <DialogHeader>
++          <DialogTitle>{t('grid.settings.group')}</DialogTitle>
++          <DialogDescription>Changes apply to this view only. Empty groups stay hidden.</DialogDescription>
++        </DialogHeader>
++        <div className='wiki-scroller flex min-w-0 flex-col gap-3 overflow-y-auto px-1 py-1 text-sm'>
++          <label className='flex flex-col gap-1.5 font-medium'>
++            {t('board.groupBy')}
++            <select
++              className={selectClass}
++              data-testid='grid-group-field'
++              value={draft.fieldId}
++              onChange={(e) => setDraft({ fieldId: e.target.value, order: [] })}
++            >
++              <option value=''>{t('grid.calculationTypeLabel.none')}</option>
++              {fields.map(({ id, name }) => (
++                <option key={id} value={id}>
++                  {name}
++                </option>
++              ))}
++            </select>
++          </label>
++          {group && (
++            <>
++              <OrderList choices={groups} onChange={(order) => setDraft({ ...draft, order })} />
++              {sorts.length > 0 && (
++                <label className='flex flex-col gap-1.5 font-medium'>
++                  Sort within groups
++                  <select
++                    className={selectClass}
++                    data-testid='grid-group-sort'
++                    value={sort?.id ?? ''}
++                    onChange={(e) => setDraft({ ...draft, sortFieldId: e.target.value, sortOrder: [] })}
++                  >
++                    <option value=''>Keep current order</option>
++                    {sorts.map(({ id, name }) => (
++                      <option key={id} value={id}>
++                        {name}
++                      </option>
++                    ))}
++                  </select>
++                </label>
++              )}
++              {sort && (
++                <>
++                  <OrderList sorting choices={ranks} onChange={(sortOrder) => setDraft({ ...draft, sortOrder })} />
++                  <p className='text-xs text-text-secondary'>Empty values appear last.</p>
++                </>
++              )}
++            </>
++          )}
++        </div>
++        <DialogFooter>
++          <Button variant='outline' onClick={onClose}>
++            {t('button.cancel')}
++          </Button>
++          <Button data-testid='grid-group-save' disabled={Boolean(draft.fieldId && !group)} onClick={apply}>
++            {t('button.save')}
++          </Button>
++        </DialogFooter>
++      </DialogContent>
++    </Dialog>
++  );
++}
++
++export default GridGroupingSettings;
+diff --git a/src/components/database/components/settings/GridSettings.tsx b/src/components/database/components/settings/GridSettings.tsx
+--- a/src/components/database/components/settings/GridSettings.tsx
++++ b/src/components/database/components/settings/GridSettings.tsx
+@@ -1,36 +1,54 @@
++import React, { useState } from 'react';
++import { useTranslation } from 'react-i18next';
++
++import { useDatabaseViewId, useReadOnly } from '@/application/database-yjs';
+ import { DatabaseViewLayout } from '@/application/types';
++import { ReactComponent as GroupIcon } from '@/assets/icons/group.svg';
+ import Layout from '@/components/database/components/settings/Layout';
+ import Properties from '@/components/database/components/settings/Properties';
+ import {
+   DropdownMenu,
+-  DropdownMenuContent, DropdownMenuTrigger, DropdownMenuGroup,
++  DropdownMenuContent,
++  DropdownMenuGroup,
++  DropdownMenuItem,
++  DropdownMenuTrigger,
+ } from '@/components/ui/dropdown-menu';
+-import React from 'react';
+
+-function GridSettings ({
+-  children,
+-}: {
+-  children: React.ReactNode;
+-}) {
++import GridGroupingSettings from './GridGroupingSettings';
++
++function GridSettings({ children }: { children: React.ReactNode }) {
++  const { t } = useTranslation();
++  const readOnly = useReadOnly();
++  const viewId = useDatabaseViewId();
++  const [editing, setEditing] = useState<string>();
+
+   return (
+-    <DropdownMenu>
+-      <DropdownMenuTrigger asChild>
+-        <div className={'h-7 w-7'}>{children}</div>
+-      </DropdownMenuTrigger>
+-      <DropdownMenuContent
+-        onCloseAutoFocus={e => e.preventDefault()}
+-        side={'bottom'}
+-        align={'end'}
+-        className={'!min-w-[120px]'}
+-      >
+-        <DropdownMenuGroup>
+-          <Properties />
+-          <Layout currentLayout={DatabaseViewLayout.Grid} />
+-        </DropdownMenuGroup>
+-      </DropdownMenuContent>
+-    </DropdownMenu>
++    <>
++      <DropdownMenu>
++        <DropdownMenuTrigger asChild>
++          <div className={'h-7 w-7'}>{children}</div>
++        </DropdownMenuTrigger>
++        <DropdownMenuContent
++          onCloseAutoFocus={(e) => e.preventDefault()}
++          side={'bottom'}
++          align={'end'}
++          className={'!min-w-[120px]'}
++        >
++          <DropdownMenuGroup>
++            <Properties />
++            {!readOnly && viewId && (
++              <DropdownMenuItem data-testid='database-grid-group-settings' onSelect={() => setEditing(viewId)}>
++                <GroupIcon />
++                {t('grid.settings.group')}
++              </DropdownMenuItem>
++            )}
++            <Layout currentLayout={DatabaseViewLayout.Grid} />
++          </DropdownMenuGroup>
++        </DropdownMenuContent>
++      </DropdownMenu>
++      {!readOnly && editing && editing === viewId && <GridGroupingSettings onClose={() => setEditing(undefined)} />}
++    </>
+   );
+ }
+
+-export default GridSettings;
+\ No newline at end of file
++export default GridSettings;
