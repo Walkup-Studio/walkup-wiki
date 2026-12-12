@@ -122,6 +122,9 @@ jobs:
       - name: Create database views through the existing server operation
         run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-add-view.patch"
 
+      - name: Enable saved grouping and ordered sections in Grid views
+        run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-grid-grouping.patch"
+
       - name: Set disposable pilot credentials
         run: |
           for name in WIKI_POSTGRES_PASSWORD WIKI_STORAGE_PASSWORD WIKI_ADMIN_PASSWORD WIKI_JWT_SECRET; do
