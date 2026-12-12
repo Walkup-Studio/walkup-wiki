@@ -483,12 +483,52 @@ async function verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabase
   });
 }
 
+const reviewTabs = '.database-tabs [role="tab"][data-testid^="view-tab-"]';
+
+async function expectReviewsGrid(session, url, originalId, addedIds) {
+  await expectBrowserUrl(session, url, 'The Reviews Grid did not retain its readable path and selected view');
+  const selected = url.searchParams.get('v') ?? originalId;
+  const expected = [originalId, ...addedIds];
+  for (const id of expected) {
+    const active = id === selected ? 'true' : 'false';
+    await findVisibleText(session, `${reviewTabs}[data-testid="view-tab-${id}"][aria-selected="${active}"] .truncate`,
+      id === originalId ? 'Reviews' : 'Grid', 'The expected Reviews tab or its selection was missing');
+  }
+  const ids = await session('POST', '/execute/sync', {
+    script: 'return [...document.querySelectorAll(arguments[0])].map(tab => tab.dataset.testid);',
+    args: [reviewTabs],
+  });
+  assert.deepEqual(ids.sort(), expected.map(id => `view-tab-${id}`).sort(),
+    'Add View must create exactly one distinct tab and keep the original');
+  await findVisibleText(session, '[data-row-id][data-index="0"] .text-cell', 'Record 0',
+    'The selected Reviews Grid did not render its original first record');
+}
+
+async function addReviewsGrid({ session, find }, url, originalId, existing) {
+  await session('POST', '/url', { url: url.href });
+  await expectReviewsGrid(session, url, originalId, existing);
+  await session('POST', `${await find('[data-testid="database-add-view"]')}/click`, {});
+  await session('POST', `${await find('[data-testid="database-add-grid"]')}/click`, {});
+  await findVisibleText(session, `${reviewTabs}[aria-selected="true"] .truncate`, 'Grid',
+    'Add View did not open a new Grid tab');
+  const addedId = new URL(await session('GET', '/url')).searchParams.get('v');
+  assert.ok(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(addedId) && addedId !== originalId && !existing.includes(addedId),
+    'Add View did not select a distinct Grid UUID');
+  const addedUrl = new URL(url);
+  addedUrl.searchParams.set('v', addedId);
+  await expectReviewsGrid(session, addedUrl, originalId, [...existing, addedId]);
+  await session('POST', '/refresh', {});
+  await expectReviewsGrid(session, addedUrl, originalId, [...existing, addedId]);
+  return addedId;
+}
+
 export async function verifyImportedRowInBrowser({
   canonicalDatabasePath, databaseViewId, first, second, nestedDatabase, ...browser
 }) {
   await verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabasePath, first, second);
   await verifyRowBookmarkCycle(browser, databaseViewId, canonicalDatabasePath, second, first);
   const downloads = await mkdtemp(join(tmpdir(), 'wiki-row-download-'));
+  const addedIds = [];
   try {
     await withSignedInBrowser(browser, async ({ session, find, documentUrl }) => {
       await expectBrowserUrl(session, documentUrl, 'The imported Index UUID bookmark did not become its readable URL');
@@ -559,10 +599,31 @@ export async function verifyImportedRowInBrowser({
         await findVisibleText(session, '[data-row-id][data-index] .text-cell', nestedDatabase.rowTitle,
           'The opened nested Grid did not show the imported child row');
       }
+      // Exercise consecutive creations with the same default label. Only IDs distinguish them.
+      const page = new URL(canonicalDatabasePath, browser.origin);
+      for (let i = 0; i < 2; i++) {
+        addedIds.push(await addReviewsGrid({ session, find }, page, databaseViewId, addedIds));
+      }
     });
   } finally {
     await rm(downloads, { recursive: true, force: true });
   }
+
+  // A reload alone can reuse local Yjs state. Sign in with a fresh Chrome profile
+  // and switch both ways through the actual tab labels, starting at the original URL.
+  const reviews = { ...browser, viewId: databaseViewId, canonicalPath: canonicalDatabasePath };
+  await withSignedInBrowser(reviews, async ({ session, find, documentUrl }) => {
+    await expectReviewsGrid(session, documentUrl, databaseViewId, addedIds);
+    for (const id of [...addedIds, databaseViewId]) {
+      const label = await find(`${reviewTabs}[data-testid="view-tab-${id}"] span.truncate`);
+      await session('POST', `${label}/click`, {});
+      const url = new URL(documentUrl);
+      url.searchParams.set('v', id);
+      await expectReviewsGrid(session, url, databaseViewId, addedIds);
+    }
+    console.log('The owner added two Grids, reloaded each and reopened all three tabs after a fresh sign-in');
+  });
+  return addedIds;
 }
 
 export async function verifyDatabaseRowsInBrowser({ waitForNewRow, verifyRow, documentIdForRow, ...browser }) {

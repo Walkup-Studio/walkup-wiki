@@ -1,0 +1,636 @@
+diff --git a/src/application/database-yjs/__tests__/add-view.test.tsx b/src/application/database-yjs/__tests__/add-view.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/application/database-yjs/__tests__/add-view.test.tsx
+@@ -0,0 +1,45 @@
++import { expect, it } from '@jest/globals';
++import { renderHook } from '@testing-library/react';
++import * as Y from 'yjs';
++
++import { CreateFolderViewPayload, DatabaseViewLayout, ViewLayout } from '@/application/types';
++import { DatabaseContext } from '../context';
++import { useAddDatabaseView } from '../dispatch';
++
++jest.mock('@/components/main/app.hooks', () => ({}));
++jest.mock('@/application/slate-yjs/utils/yjs', () => ({}));
++jest.mock('@/utils/runtime-config', () => ({
++  getConfigValue: (_key: string, fallback: string) => fallback,
++}));
++
++it.each([
++  [DatabaseViewLayout.Grid, ViewLayout.Grid, 'Grid'],
++  [DatabaseViewLayout.Board, ViewLayout.Board, 'Board'],
++] as const)('keeps the server-created view when adding layout %i', async (layout, folderLayout, name) => {
++  const databaseDoc = new Y.Doc({ guid: 'database' });
++  const views = new Y.Map<Y.Map<unknown>>();
++
++  databaseDoc.getMap('data').set('database', new Y.Map<unknown>([['id', databaseDoc.guid], ['views', views]]));
++  views.set('parent', new Y.Map<unknown>([['row_orders', new Y.Array()], ['field_orders', new Y.Array()]]));
++  const saved = new Y.Map<unknown>([['id', 'child'], ['database_id', databaseDoc.guid]]);
++
++  const createFolderView = jest.fn(async (_payload: CreateFolderViewPayload) => {
++    views.set('child', saved);
++    return 'child';
++  });
++  const { result } = renderHook(useAddDatabaseView, {
++    wrapper: ({ children }) => (
++      <DatabaseContext.Provider value={{
++        databaseDoc, createFolderView, iidIndex: 'parent', viewId: 'other',
++        workspaceId: 'workspace', readOnly: false, rowDocMap: {},
++      }}>{children}</DatabaseContext.Provider>
++    ),
++  });
++
++  await expect(result.current(layout)).resolves.toBe('child');
++  expect(createFolderView).toHaveBeenCalledTimes(1);
++  expect(createFolderView).toHaveBeenCalledWith({
++    layout: folderLayout, parentViewId: 'parent', name, databaseId: databaseDoc.guid, databaseDoc,
++  });
++  expect(views.get('child')).toBe(saved);
++});
+diff --git a/src/application/database-yjs/dispatch.ts b/src/application/database-yjs/dispatch.ts
+--- a/src/application/database-yjs/dispatch.ts
++++ b/src/application/database-yjs/dispatch.ts
+@@ -74,7 +74,6 @@
+   YDatabaseGroups,
+   YDatabaseLayoutSettings,
+   YDatabaseRow,
+-  YDatabaseRowOrders,
+   YDatabaseSort,
+   YDatabaseSorts,
+   YDatabaseView,
+@@ -1994,9 +1993,8 @@
+ }
+
+ export function useAddDatabaseView() {
+-  const { iidIndex, createFolderView } = useDatabaseContext();
++  const { iidIndex, createFolderView, databaseDoc } = useDatabaseContext();
+   const database = useDatabase();
+-  const sharedRoot = useSharedRoot();
+
+   return useCallback(
+     async (layout: DatabaseViewLayout) => {
+@@ -2016,77 +2014,11 @@
+       }[layout];
+       const databaseId = database.get(YjsDatabaseKey.id);
+
+-      const newViewId = await createFolderView({
+-        layout: viewLayout,
+-        parentViewId: iidIndex,
+-        name,
+-        databaseId,
+-      });
+-
+-      const views = database.get(YjsDatabaseKey.views);
+-      const refView = database.get(YjsDatabaseKey.views)?.get(iidIndex);
+-      const refRowOrders = refView.get(YjsDatabaseKey.row_orders);
+-      const refFieldOrders = refView.get(YjsDatabaseKey.field_orders);
+-
+-      executeOperations(
+-        sharedRoot,
+-        [
+-          () => {
+-            const newView = new Y.Map() as YDatabaseView;
+-            const rowOrders = new Y.Array() as YDatabaseRowOrders;
+-            const fieldOrders = new Y.Array() as YDatabaseFieldOrders;
+-            let fieldSettings = new Y.Map() as YDatabaseFieldSettings;
+-            let layoutSettings = new Y.Map() as YDatabaseLayoutSettings;
+-            const filters = new Y.Array() as YDatabaseFilters;
+-            const sorts = new Y.Array() as YDatabaseSorts;
+-            let groups = new Y.Array() as YDatabaseGroups;
+-            const calculations = new Y.Array() as YDatabaseCalculations;
+-
+-            refRowOrders.forEach((rowOrder) => {
+-              const newRowOrder = {
+-                ...rowOrder,
+-              };
+-
+-              rowOrders.push([newRowOrder]);
+-            });
+-
+-            refFieldOrders.forEach((fieldOrder) => {
+-              const newFieldOrder = {
+-                ...fieldOrder,
+-              };
+-
+-              fieldOrders.push([newFieldOrder]);
+-            });
+-
+-            if (layout === DatabaseViewLayout.Board) {
+-              groups = generateBoardGroup(database, refFieldOrders);
+-              fieldSettings = generateBoardSetting(database);
+-              layoutSettings = generateBoardLayoutSettings();
+-            }
+-
+-            newView.set(YjsDatabaseKey.database_id, databaseId);
+-            newView.set(YjsDatabaseKey.name, name);
+-            newView.set(YjsDatabaseKey.layout, layout);
+-            newView.set(YjsDatabaseKey.row_orders, rowOrders);
+-            newView.set(YjsDatabaseKey.field_orders, fieldOrders);
+-            newView.set(YjsDatabaseKey.created_at, String(dayjs().unix()));
+-            newView.set(YjsDatabaseKey.modified_at, String(dayjs().unix()));
+-            newView.set(YjsDatabaseKey.field_settings, fieldSettings);
+-            newView.set(YjsDatabaseKey.layout_settings, layoutSettings);
+-            newView.set(YjsDatabaseKey.filters, filters);
+-            newView.set(YjsDatabaseKey.sorts, sorts);
+-            newView.set(YjsDatabaseKey.groups, groups);
+-            newView.set(YjsDatabaseKey.calculations, calculations);
+-            newView.set(YjsDatabaseKey.is_inline, false);
+-
+-            views.set(newViewId, newView);
+-          },
+-        ],
+-        'addDatabaseView'
+-      );
+-      return newViewId;
+-    },
+-    [createFolderView, database, iidIndex, sharedRoot]
++      // The server must register the physical view, catalog and folder together.
++      // Writing a second browser-generated view would conflict with its native ID.
++      return createFolderView({ layout: viewLayout, parentViewId: iidIndex, name, databaseId, databaseDoc });
++    },
++    [createFolderView, database, databaseDoc, iidIndex]
+   );
+ }
+
+diff --git a/src/application/services/js-services/http/__tests__/database-add-view.test.ts b/src/application/services/js-services/http/__tests__/database-add-view.test.ts
+new file mode 100644
+--- /dev/null
++++ b/src/application/services/js-services/http/__tests__/database-add-view.test.ts
+@@ -0,0 +1,195 @@
++import { expect, it } from '@jest/globals';
++import * as Y from 'yjs';
++
++import { getTokenParsed } from '@/application/session/token';
++import { Types, ViewLayout } from '@/application/types';
++import { createFolderView, getAxiosInstance, initAPIService } from '../http_api';
++
++jest.mock('@/application/session/token', () => ({ getTokenParsed: jest.fn() }));
++jest.mock('@/components/_shared/notify', () => ({ notify: {} }));
++jest.mock('../gotrue', () => ({ initGrantService: jest.fn() }));
++
++const workspace = '00000000-0000-4000-8000-000000000001';
++const db = '00000000-0000-4000-8000-000000000002';
++const parent = '00000000-0000-4000-8000-000000000003';
++const first = '00000000-0000-4000-8000-000000000004';
++const added = '00000000-0000-4000-8000-000000000005';
++const origin = 'https://wiki.example.test';
++
++initAPIService({ baseURL: origin, gotrueURL: origin, wsURL: 'wss://wiki.example.test' });
++const client = getAxiosInstance()!;
++const get = jest.spyOn(client, 'get');
++const post = jest.spyOn(client, 'post');
++const reply = (data?: unknown) => ({ data: { code: 0, data } });
++const linked = (key: string, id = key) => new Y.Map<unknown>(Object.entries({
++  id, database_id: db, name: 'Grid', is_inline: false, layout: 0,
++  field_orders: Y.Array.from([{ id: 'field' }]), row_orders: Y.Array.from([{ id: 'original' }]),
++  filters: new Y.Array(), sorts: new Y.Array(),
++}));
++
++function setup(visible = true) {
++  const remote = new Y.Doc({ guid: db });
++  const views = new Y.Map<Y.Map<unknown>>([[parent, linked(parent)], [first, linked(first)]]);
++
++  remote.getMap('data').set('database', new Y.Map<unknown>([['id', db], ['views', views]]));
++  const databaseDoc = new Y.Doc({ guid: db });
++
++  Y.applyUpdate(databaseDoc, Y.encodeStateAsUpdate(remote));
++  const local = (databaseDoc.getMap('data').get('database') as Y.Map<unknown>).get('views') as typeof views;
++
++  local.get(parent)!.set('pending', true);
++  const folder = (...ids: string[]) => reply({
++    view_id: parent,
++    children: [first, ...ids].map(view_id => ({ view_id, parent_view_id: parent, layout: ViewLayout.Grid, name: 'Grid' })),
++  });
++  const snapshot = () => reply({ object_id: db, version: 0, doc_state: Array.from(Y.encodeStateAsUpdate(remote)) });
++  const add = () => createFolderView(workspace, {
++    parentViewId: parent, name: 'Grid', layout: ViewLayout.Grid, databaseId: db, databaseDoc,
++  });
++
++  get.mockResolvedValueOnce(folder()).mockResolvedValueOnce(reply(visible ? [{ id: db, views: [{ view_id: parent }] }] : []));
++  post.mockResolvedValue(reply());
++
++  return { views, local, add, folder, snapshot, databaseDoc };
++}
++
++beforeEach(() => {
++  get.mockReset().mockRejectedValue(new Error('Unexpected read'));
++  post.mockReset();
++  jest.mocked(getTokenParsed).mockReturnValue({ user: { id: 'owner' } } as ReturnType<typeof getTokenParsed>);
++});
++
++it('creates a linked Grid once and merges its server ID even without a websocket echo', async () => {
++  const { views, local, add, folder, snapshot, databaseDoc } = setup();
++
++  views.set(added, linked(added));
++  get.mockResolvedValueOnce(folder()).mockResolvedValueOnce(folder(added))
++    .mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(folder(added))
++    .mockResolvedValueOnce(reply([{ id: db, views: [{ view_id: added }] }]));
++  const updates = jest.fn();
++
++  databaseDoc.on('update', updates);
++  const pending = add();
++
++  await expect(add()).rejects.toThrow();
++  await expect(pending).resolves.toBe(added);
++  expect(post).toHaveBeenCalledTimes(1);
++  expect(post).toHaveBeenCalledWith(`/api/workspace/${workspace}/page-view/${parent}/database-view`,
++    { layout: ViewLayout.Grid, name: 'Grid' }, expect.anything());
++  expect(get).toHaveBeenCalledWith(`/api/workspace/v1/${workspace}/collab/${db}`,
++    expect.objectContaining({ params: { collab_type: Types.Database } }));
++  expect(get).toHaveBeenLastCalledWith(`/api/workspace/${workspace}/database`,
++    expect.objectContaining({ params: { view_id: added } }));
++  expect(local.get(added)?.get('id')).toBe(added);
++  expect(local.get(parent)?.get('pending')).toBe(true);
++  expect(local.size).toBe(3);
++  expect(updates).toHaveBeenCalledTimes(1);
++  expect(updates.mock.calls[0][1]).toBe('remote');
++});
++
++it('does not invent an ID when two matching tabs appear', async () => {
++  const { local, add, folder } = setup();
++
++  get.mockResolvedValueOnce(folder(added, '00000000-0000-4000-8000-000000000006'));
++  await expect(add()).rejects.toThrow();
++  expect(post).toHaveBeenCalledTimes(1);
++  expect(local.size).toBe(2);
++});
++
++it('rejects an inconsistent inner ID without changing the open document', async () => {
++  const { views, local, add, folder, snapshot } = setup();
++
++  views.set(added, linked(added, first));
++  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot());
++  await expect(add()).rejects.toThrow();
++  expect(local.size).toBe(2);
++  expect(post).toHaveBeenCalledTimes(1);
++});
++
++it.each(['denial', 'timeout'])('never retries a write or creates a local view after %s', async kind => {
++  const { local, add } = setup();
++
++  if (kind === 'denial') post.mockResolvedValueOnce({ data: { code: 1012 } });
++  else post.mockRejectedValueOnce(new Error('timeout'));
++  await expect(add()).rejects.toThrow();
++  expect(post).toHaveBeenCalledTimes(1);
++  expect(local.size).toBe(2);
++});
++
++it('stops if the active user changes before submission', async () => {
++  const { add } = setup();
++  const pending = add();
++
++  jest.mocked(getTokenParsed).mockReturnValue(null);
++  await expect(pending).rejects.toThrow();
++  expect(post).not.toHaveBeenCalled();
++});
++
++it('does not submit if a newly restricted alias hides the cached database', async () => {
++  const { add } = setup(false);
++
++  await expect(add()).rejects.toThrow();
++  expect(get).toHaveBeenLastCalledWith(`/api/workspace/${workspace}/database`,
++    expect.objectContaining({ params: { view_id: parent } }));
++  expect(post).not.toHaveBeenCalled();
++});
++
++it('does not merge a snapshot returned after a change of user', async () => {
++  const { views, local, add, folder, snapshot } = setup();
++
++  views.set(added, linked(added));
++  get.mockResolvedValueOnce(folder(added)).mockImplementationOnce(async () => {
++    jest.mocked(getTokenParsed).mockReturnValue(null);
++    return snapshot();
++  });
++  await expect(add()).rejects.toThrow();
++  expect(local.size).toBe(2);
++  expect(post).toHaveBeenCalledTimes(1);
++});
++
++it('does not select a child when a second matching creation appears during hydration', async () => {
++  const { views, add, folder, snapshot } = setup();
++
++  views.set(added, linked(added));
++  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot())
++    .mockResolvedValueOnce(folder(added, '00000000-0000-4000-8000-000000000006'));
++  await expect(add()).rejects.toThrow();
++  expect(post).toHaveBeenCalledTimes(1);
++});
++
++it('refuses an incomplete server view before merging it locally', async () => {
++  const { views, local, add, folder, snapshot } = setup();
++
++  views.set(added, linked(added));
++  views.get(added)!.delete('field_orders');
++  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(folder(added));
++  await expect(add()).rejects.toThrow();
++  expect(local.size).toBe(2);
++  expect(post).toHaveBeenCalledTimes(1);
++});
++
++it('refuses a child that is not registered under the expected database', async () => {
++  const { views, add, folder, snapshot } = setup();
++
++  views.set(added, linked(added));
++  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot())
++    .mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(reply([{ id: first, views: [{ view_id: added }] }]));
++  await expect(add()).rejects.toThrow();
++  expect(post).toHaveBeenCalledTimes(1);
++});
++
++it('does not queue another creation while a different window is adding a tab', async () => {
++  const { add } = setup();
++  const previous = Object.getOwnPropertyDescriptor(navigator, 'locks');
++  const request = jest.fn((_name, _options, run) => run(null));
++
++  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
++  try {
++    await expect(add()).rejects.toThrow('already being added');
++    expect(request).toHaveBeenCalledWith(`wiki-add-view:${workspace}:${db}`, { ifAvailable: true }, expect.any(Function));
++    expect(post).not.toHaveBeenCalled();
++  } finally {
++    if (previous) Object.defineProperty(navigator, 'locks', previous);
++    else Reflect.deleteProperty(navigator, 'locks');
++  }
++});
+diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
+--- a/src/application/services/js-services/http/http_api.ts
++++ b/src/application/services/js-services/http/http_api.ts
+@@ -5,6 +5,7 @@
+ import { nanoid } from 'nanoid';
+
+ import { GlobalComment, Reaction } from '@/application/comment.type';
++import { bookmarkHydrator } from '@/application/services/js-services/bookmark-collab';
+ import { initGrantService, refreshToken } from '@/application/services/js-services/http/gotrue';
+ import { blobToBytes } from '@/application/services/js-services/http/utils';
+ import { AFCloudConfig, DatabaseRowPosition } from '@/application/services/services.type';
+@@ -56,8 +57,12 @@
+   ViewLayout,
+   Workspace,
+   WorkspaceMember,
++  YDatabase,
++  YjsDatabaseKey,
++  YjsEditorKey,
+ } from '@/application/types';
+ import { notify } from '@/components/_shared/notify';
++import { isWikiUuid } from '@/utils/wiki-uuid';
+
+ export * from './gotrue';
+
+@@ -727,13 +732,13 @@
+   return Promise.reject(data);
+ }
+
+-export async function getView(workspaceId: string, viewId: string, depth: number = 1) {
++export async function getView(workspaceId: string, viewId: string, depth: number = 1, signal?: AbortSignal) {
+   const url = `/api/workspace/${workspaceId}/folder?depth=${depth}&root_view_id=${viewId}`;
+   const response = await axiosInstance?.get<{
+     code: number;
+     data?: View;
+     message: string;
+-  }>(url);
++  }>(url, signal ? { signal, timeout: 10000 } : undefined);
+
+   const data = response?.data;
+
+@@ -1527,7 +1532,120 @@
+   });
+ }
+
++const addingViews = new Set<string>();
++
++// The database-view endpoint returns no ID. Compare only direct children of
++// the authorized parent. Read again for propagation, but never replay the POST.
++async function addDatabaseView(workspaceId: string, payload: CreateFolderViewPayload) {
++  const { parentViewId, databaseId, databaseDoc, layout, name } = payload;
++  const activeSubject = () => getTokenParsed()?.user?.id;
++  const subject = activeSubject();
++  const request = new AbortController();
++  const cancel = () => request.abort();
++  const failure = 'Could not confirm the new view. Reload the database before trying again.';
++
++  if (!subject || !databaseDoc || !isWikiUuid(databaseId) || !isWikiUuid(parentViewId) ||
++    !isWikiUuid(workspaceId) || payload.viewId || !name ||
++    ![ViewLayout.Grid, ViewLayout.Board, ViewLayout.Calendar].includes(layout)) {
++    throw new Error('Invalid database view request');
++  }
++
++  const assertCurrent = () => {
++    const db = databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database);
++
++    if (request.signal.aborted || activeSubject() !== subject || databaseDoc.guid !== databaseId ||
++        db?.get(YjsDatabaseKey.id) !== databaseId || !db.get(YjsDatabaseKey.views)?.has(parentViewId)) {
++      throw new Error('Database session changed');
++    }
++  };
++  const children = async () => {
++    assertCurrent();
++    const page = await getView(workspaceId, parentViewId, 1, request.signal);
++
++    assertCurrent();
++    if (page.view_id !== parentViewId || !Array.isArray(page.children)) throw new Error('Invalid view parent');
++    return page.children;
++  };
++
++  // A scoped directory read returns only the requested alias, but authorizes
++  // all of the database's linked views against the current folder and catalog.
++  const confirmAccess = async (viewId: string) => {
++    assertCurrent();
++    const directory = await getWorkspaceDatabases(workspaceId, request.signal, viewId);
++
++    assertCurrent();
++    if (directory.length !== 1 || directory[0].id !== databaseId ||
++      directory[0].views.filter(view => view.view_id === viewId).length !== 1) {
++      throw new Error('Database unavailable');
++    }
++  };
++
++  if (addingViews.has(databaseId)) throw new Error('A view is already being added');
++  addingViews.add(databaseId);
++  databaseDoc.on('destroy', cancel);
++  try {
++    const before = new Set((await children()).map(child => child.view_id));
++
++    await confirmAccess(parentViewId);
++    const response = await axiosInstance?.post<{ code: number }>(
++      `/api/workspace/${workspaceId}/page-view/${parentViewId}/database-view`,
++      { name, layout }, { signal: request.signal, timeout: 20000 },
++    );
++
++    if (response?.data.code !== 0) throw new Error(failure);
++    const matches = async () => (await children()).filter(child =>
++      !before.has(child.view_id) && child.parent_view_id === parentViewId && child.layout === layout && child.name === name);
++
++    for (const delay of [0, 150, 400]) {
++      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
++      const candidates = await matches();
++
++      if (!candidates.length) continue;
++      const id = candidates[0].view_id;
++
++      if (candidates.length !== 1 || !isWikiUuid(id)) throw new Error(failure);
++      // The initiating device may receive no websocket echo. Merge only a
++      // checked remote snapshot, preserving local edits and the server's ID.
++      const hydrate = bookmarkHydrator(workspaceId, subject, activeSubject, getCollab);
++
++      await hydrate(databaseDoc, Types.Database, request.signal, doc => {
++        const db = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
++        const view = db?.get(YjsDatabaseKey.views)?.get(id);
++
++        return db?.get(YjsDatabaseKey.id) === databaseId && !!view && view.get(YjsDatabaseKey.id) === id &&
++          view.get(YjsDatabaseKey.database_id) === databaseId && view.get(YjsDatabaseKey.is_inline) === false &&
++          view.get(YjsDatabaseKey.name) === name && Number(view.get(YjsDatabaseKey.layout)) === layout - ViewLayout.Grid &&
++          !!view.get(YjsDatabaseKey.field_orders) && !!view.get(YjsDatabaseKey.row_orders) &&
++          !!view.get(YjsDatabaseKey.filters) && !!view.get(YjsDatabaseKey.sorts);
++      });
++      // A concurrent same-name creation may have arrived while the snapshot loaded.
++      const confirmed = await matches();
++
++      if (confirmed.length !== 1 || confirmed[0].view_id !== id) throw new Error(failure);
++      await confirmAccess(id);
++      return id;
++    }
++    throw new Error(failure);
++  } catch {
++    throw new Error(failure);
++  } finally {
++    addingViews.delete(databaseId);
++    databaseDoc.off('destroy', cancel);
++  }
++}
++
+ export async function createFolderView(workspaceId: string, payload: CreateFolderViewPayload) {
++  if (payload.databaseId !== undefined || payload.databaseDoc) {
++    // A second tab editing the same catalog entry can overwrite the first.
++    const locks = globalThis.navigator?.locks;
++
++    if (!locks) return addDatabaseView(workspaceId, payload);
++    return locks.request(`wiki-add-view:${workspaceId}:${payload.databaseId}`, { ifAvailable: true }, lock => {
++      if (!lock) throw new Error('A view is already being added');
++      return addDatabaseView(workspaceId, payload);
++    });
++  }
++
+   const url = `/api/workspace/${workspaceId}/folder-view`;
+
+   const res = await axiosInstance?.post<{
+diff --git a/src/application/types.ts b/src/application/types.ts
+--- a/src/application/types.ts
++++ b/src/application/types.ts
+@@ -531,7 +531,7 @@
+ export interface YDatabaseView extends Y.Map<unknown> {
+   get(key: YjsDatabaseKey.database_id): DatabaseId;
+
+-  get(key: YjsDatabaseKey.name): string;
++  get(key: YjsDatabaseKey.id | YjsDatabaseKey.name): string;
+
+   get(key: YjsDatabaseKey.created_at): CreatedAt;
+
+@@ -1107,6 +1107,7 @@
+   name?: string;
+   viewId?: string;
+   databaseId?: string;
++  databaseDoc?: YDoc;
+ }
+
+ export interface CreateSpacePayload {
+diff --git a/src/components/database/components/tabs/DatabaseTabs.tsx b/src/components/database/components/tabs/DatabaseTabs.tsx
+--- a/src/components/database/components/tabs/DatabaseTabs.tsx
++++ b/src/components/database/components/tabs/DatabaseTabs.tsx
+@@ -1,4 +1,4 @@
+-import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react';
++import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+ import { useTranslation } from 'react-i18next';
+ import { toast } from 'sonner';
+
+@@ -158,30 +158,61 @@
+       });
+     }, [viewIds, views]);
+
++    const selectionEpoch = useRef(0);
++    const scrollAfterAdd = useRef<string>();
++    const renderedIds = useRef(viewIds);
++
++    useLayoutEffect(() => {
++      renderedIds.current = viewIds;
++    }, [viewIds]);
++
++    // A slow creation may finish after navigation to another page, row or tab.
++    useLayoutEffect(() => () => {
++      selectionEpoch.current += 1;
++    }, [context.databaseDoc, iidIndex, selectedViewId]);
++
++    useEffect(() => {
++      const id = scrollAfterAdd.current;
++
++      if (!id || !viewIds.includes(id)) return;
++      scrollAfterAdd.current = undefined;
++      if (id === selectedViewId) {
++        document.getElementById(`view-tab-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
++      }
++    }, [selectedViewId, viewIds]);
++
+     const handleAddView = useCallback(
+       async (layout: DatabaseViewLayout) => {
++        const epoch = ++selectionEpoch.current;
++        const url = window.location.href;
++        const active = () => epoch === selectionEpoch.current && url === window.location.href;
++
+         setAddLoading(true);
+         try {
+           const viewId = await onAddView(layout);
+
++          if (!active()) return;
+           await reloadView();
++          // Reloading the outline can fail silently. Never select a hidden tab.
++          for (const delay of [30, 100, 250]) {
++            if (!active()) return;
++            if (renderedIds.current.includes(viewId)) break;
++            await new Promise(resolve => setTimeout(resolve, delay));
++          }
++          if (!active()) return;
++          if (!renderedIds.current.includes(viewId) || !views?.has(viewId)) {
++            toast.error('View created. Reload the database to see it.');
++            return;
++          }
++          scrollAfterAdd.current = viewId;
+           setSelectedViewId?.(viewId);
+-          setTimeout(() => {
+-            document.getElementById(`view-tab-${viewId}`)?.scrollIntoView({
+-              behavior: 'smooth',
+-              block: 'nearest',
+-              inline: 'center',
+-            });
+-          }, 200); // scroll to the new tab
+-
+-          // eslint-disable-next-line
+-        } catch (e: any) {
+-          toast.error(e.message);
++        } catch (error) {
++          if (active()) toast.error(error instanceof Error ? error.message : 'Could not add the view');
+         } finally {
+           setAddLoading(false);
+         }
+       },
+-      [onAddView, setSelectedViewId, reloadView]
++      [onAddView, setSelectedViewId, reloadView, views]
+     );
+
+     useEffect(() => {
+@@ -411,6 +442,8 @@
+                   <Button
+                     size={'icon'}
+                     variant={'ghost'}
++                    data-testid='database-add-view'
++                    disabled={addLoading}
+                     loading={addLoading}
+                     className={'mx-1.5 mb-1.5 text-icon-secondary'}
+                   >
+@@ -424,6 +457,7 @@
+                   onCloseAutoFocus={(e) => e.preventDefault()}
+                 >
+                   <DropdownMenuItem
++                    data-testid='database-add-grid'
+                     onSelect={() => {
+                       void handleAddView(DatabaseViewLayout.Grid);
+                     }}
