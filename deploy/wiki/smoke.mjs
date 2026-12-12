@@ -317,8 +317,11 @@ async function verifyModernNotionImport(owner, other, credentials) {
     assert.equal(new Set(rows.map(row => row.id)).size, 141);
     assert.deepEqual(original.row_orders.map(row => row.id), rows.map(row => row.id));
     assert.deepEqual(original.field_orders.map(field => before.fields[field.id]?.name), ['Name', 'Code']);
+    const firstRowId = original.row_orders[0].id;
+    assert.equal(details.find(row => row.id === firstRowId)?.cells.Name, 'Record 0');
     await recordBrowserCheck(verifyImportedRowInBrowser({
-      origin, credentials, workspaceId: id, viewId: index.view_id, databaseViewId: view.view_id,
+      origin, credentials, workspaceId: id, viewId: index.view_id,
+      grid: { originalId: view.view_id, firstRowId, nameFieldId: original.field_orders[0].id },
       canonicalPath, canonicalDatabasePath,
       first: {
         rowId: first.id, documentId: rowDocumentId(first.id),
