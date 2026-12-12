@@ -157,7 +157,7 @@ diff --git a/src/application/services/js-services/http/__tests__/database-add-vi
 new file mode 100644
 --- /dev/null
 +++ b/src/application/services/js-services/http/__tests__/database-add-view.test.ts
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,264 @@
 +import { expect, it } from '@jest/globals';
 +import * as Y from 'yjs';
 +
@@ -174,6 +174,7 @@ new file mode 100644
 +const parent = '00000000-0000-4000-8000-000000000003';
 +const first = '00000000-0000-4000-8000-000000000004';
 +const added = '00000000-0000-4000-8000-000000000005';
++const inline = '00000000-0000-4000-8000-000000000007';
 +const origin = 'https://wiki.example.test';
 +
 +initAPIService({ baseURL: origin, gotrueURL: origin, wsURL: 'wss://wiki.example.test' });
@@ -182,16 +183,20 @@ new file mode 100644
 +const post = jest.spyOn(client, 'post');
 +const reply = (data?: unknown) => ({ data: { code: 0, data } });
 +const linked = (key: string, id = key) => new Y.Map<unknown>(Object.entries({
-+  id, database_id: db, name: 'Grid', is_inline: false, layout: 0,
-+  field_orders: Y.Array.from([{ id: 'field' }]), row_orders: Y.Array.from([{ id: 'original' }]),
++  id, database_id: db, name: 'Grid', is_inline: key === inline, layout: 0,
++  // The selected parent is a linked view with its own saved order.
++  field_orders: Y.Array.from((key === parent ? ['b', 'a'] : ['a', 'b']).map(id => ({ id }))),
++  row_orders: Y.Array.from((key === parent ? ['2', '1'] : ['1', '2']).map(id => ({ id, height: 36 }))),
 +  filters: new Y.Array(), sorts: new Y.Array(),
 +}));
 +
-+function setup(visible = true) {
++function setup(visible = true, layout = ViewLayout.Grid) {
++  const name = layout === ViewLayout.Board ? 'Board' : 'Grid';
 +  const remote = new Y.Doc({ guid: db });
-+  const views = new Y.Map<Y.Map<unknown>>([[parent, linked(parent)], [first, linked(first)]]);
++  const views = new Y.Map<Y.Map<unknown>>([[parent, linked(parent)], [first, linked(first)], [inline, linked(inline)]]);
++  const metas = new Y.Map([['iid', inline]]);
 +
-+  remote.getMap('data').set('database', new Y.Map<unknown>([['id', db], ['views', views]]));
++  remote.getMap('data').set('database', new Y.Map<unknown>([['id', db], ['views', views], ['metas', metas]]));
 +  const databaseDoc = new Y.Doc({ guid: db });
 +
 +  Y.applyUpdate(databaseDoc, Y.encodeStateAsUpdate(remote));
@@ -200,11 +205,11 @@ new file mode 100644
 +  local.get(parent)!.set('pending', true);
 +  const folder = (...ids: string[]) => reply({
 +    view_id: parent,
-+    children: [first, ...ids].map(view_id => ({ view_id, parent_view_id: parent, layout: ViewLayout.Grid, name: 'Grid' })),
++    children: [first, ...ids].map(view_id => ({ view_id, parent_view_id: parent, layout, name })),
 +  });
 +  const snapshot = () => reply({ object_id: db, version: 0, doc_state: Array.from(Y.encodeStateAsUpdate(remote)) });
 +  const add = () => createFolderView(workspace, {
-+    parentViewId: parent, name: 'Grid', layout: ViewLayout.Grid, databaseId: db, databaseDoc,
++    parentViewId: parent, name, layout, databaseId: db, databaseDoc,
 +  });
 +
 +  get.mockResolvedValueOnce(folder()).mockResolvedValueOnce(reply(visible ? [{ id: db, views: [{ view_id: parent }] }] : []));
@@ -242,7 +247,7 @@ new file mode 100644
 +    expect.objectContaining({ params: { view_id: added } }));
 +  expect(local.get(added)?.get('id')).toBe(added);
 +  expect(local.get(parent)?.get('pending')).toBe(true);
-+  expect(local.size).toBe(3);
++  expect(local.size).toBe(4);
 +  expect(updates).toHaveBeenCalledTimes(1);
 +  expect(updates.mock.calls[0][1]).toBe('remote');
 +});
@@ -253,7 +258,7 @@ new file mode 100644
 +  get.mockResolvedValueOnce(folder(added, '00000000-0000-4000-8000-000000000006'));
 +  await expect(add()).rejects.toThrow();
 +  expect(post).toHaveBeenCalledTimes(1);
-+  expect(local.size).toBe(2);
++  expect(local.size).toBe(3);
 +});
 +
 +it('rejects an inconsistent inner ID without changing the open document', async () => {
@@ -262,7 +267,7 @@ new file mode 100644
 +  views.set(added, linked(added, first));
 +  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot());
 +  await expect(add()).rejects.toThrow();
-+  expect(local.size).toBe(2);
++  expect(local.size).toBe(3);
 +  expect(post).toHaveBeenCalledTimes(1);
 +});
 +
@@ -273,7 +278,7 @@ new file mode 100644
 +  else post.mockRejectedValueOnce(new Error('timeout'));
 +  await expect(add()).rejects.toThrow();
 +  expect(post).toHaveBeenCalledTimes(1);
-+  expect(local.size).toBe(2);
++  expect(local.size).toBe(3);
 +});
 +
 +it('stops if the active user changes before submission', async () => {
@@ -303,7 +308,7 @@ new file mode 100644
 +    return snapshot();
 +  });
 +  await expect(add()).rejects.toThrow();
-+  expect(local.size).toBe(2);
++  expect(local.size).toBe(3);
 +  expect(post).toHaveBeenCalledTimes(1);
 +});
 +
@@ -312,8 +317,10 @@ new file mode 100644
 +
 +  views.set(added, linked(added));
 +  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot())
-+    .mockResolvedValueOnce(folder(added, '00000000-0000-4000-8000-000000000006'));
++    .mockResolvedValueOnce(folder(added, '00000000-0000-4000-8000-000000000006'))
++    .mockResolvedValueOnce(reply([{ id: db, views: [{ view_id: added }] }]));
 +  await expect(add()).rejects.toThrow();
++  expect(get).toHaveBeenCalledTimes(5);
 +  expect(post).toHaveBeenCalledTimes(1);
 +});
 +
@@ -324,7 +331,7 @@ new file mode 100644
 +  views.get(added)!.delete('field_orders');
 +  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(folder(added));
 +  await expect(add()).rejects.toThrow();
-+  expect(local.size).toBe(2);
++  expect(local.size).toBe(3);
 +  expect(post).toHaveBeenCalledTimes(1);
 +});
 +
@@ -353,18 +360,83 @@ new file mode 100644
 +    else Reflect.deleteProperty(navigator, 'locks');
 +  }
 +});
++
++it.each([
++  ['sorts', 'not an array'], ['filters', 'not an array'],
++  ['row_orders', 'not an array'], ['field_orders', 'not an array'],
++  ['row_orders', 'truncated'], ['field_orders', 'truncated'],
++  ['row_orders', 'reordered'], ['field_orders', 'reordered'],
++] as const)('rejects a Grid with %s %s before merging', async (key, problem) => {
++  const { views, local, add, folder, snapshot } = setup();
++  const child = linked(added);
++
++  views.set(added, child);
++  const list = child.get(key) as Y.Array<unknown>;
++
++  if (problem === 'not an array') child.set(key, new Y.Map());
++  if (problem === 'truncated') list.delete(1, 1);
++  if (problem === 'reordered') child.set(key, Y.Array.from(list.toArray().reverse()));
++  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot())
++    .mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(reply([{ id: db, views: [{ view_id: added }] }]));
++  await expect(add()).rejects.toThrow();
++  expect(local.has(added)).toBe(false);
++  expect(post).toHaveBeenCalledTimes(1);
++});
++
++it('accepts empty native Grid orders', async () => {
++  const { views, add, folder, snapshot } = setup();
++
++  views.set(added, linked(added));
++  for (const id of [inline, added]) {
++    views.get(id)!.set('row_orders', new Y.Array());
++    views.get(id)!.set('field_orders', new Y.Array());
++  }
++  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot())
++    .mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(reply([{ id: db, views: [{ view_id: added }] }]));
++  await expect(add()).resolves.toBe(added);
++});
++
++it('allows a Board to have a layout-specific field', async () => {
++  const { views, add, folder, snapshot } = setup(true, ViewLayout.Board);
++  const board = linked(added);
++
++  views.set(added, board);
++  board.set('layout', 1);
++  board.set('name', 'Board');
++  (board.get('field_orders') as Y.Array<unknown>).push([{ id: 'status' }]);
++  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot())
++    .mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(reply([{ id: db, views: [{ view_id: added }] }]));
++  await expect(add()).resolves.toBe(added);
++});
++
++it('does not select a Grid whose orders became incomplete during confirmation', async () => {
++  const { views, local, add, folder, snapshot } = setup();
++
++  views.set(added, linked(added));
++  get.mockResolvedValueOnce(folder(added)).mockResolvedValueOnce(snapshot())
++    .mockResolvedValueOnce(folder(added)).mockImplementationOnce(async () => {
++      (local.get(added)!.get('row_orders') as Y.Array<unknown>).delete(0, 1);
++      return reply([{ id: db, views: [{ view_id: added }] }]);
++    });
++  await expect(add()).rejects.toThrow();
++  expect(local.has(added)).toBe(true);
++  expect(post).toHaveBeenCalledTimes(1);
++});
 diff --git a/src/application/services/js-services/http/http_api.ts b/src/application/services/js-services/http/http_api.ts
 --- a/src/application/services/js-services/http/http_api.ts
 +++ b/src/application/services/js-services/http/http_api.ts
-@@ -5,6 +5,7 @@
+@@ -3,8 +3,10 @@
+ import dayjs from 'dayjs';
+ import { omit } from 'lodash-es';
  import { nanoid } from 'nanoid';
++import * as Y from 'yjs';
 
  import { GlobalComment, Reaction } from '@/application/comment.type';
 +import { bookmarkHydrator } from '@/application/services/js-services/bookmark-collab';
  import { initGrantService, refreshToken } from '@/application/services/js-services/http/gotrue';
  import { blobToBytes } from '@/application/services/js-services/http/utils';
  import { AFCloudConfig, DatabaseRowPosition } from '@/application/services/services.type';
-@@ -56,8 +57,12 @@
+@@ -56,8 +58,12 @@
    ViewLayout,
    Workspace,
    WorkspaceMember,
@@ -377,7 +449,7 @@ diff --git a/src/application/services/js-services/http/http_api.ts b/src/applica
 
  export * from './gotrue';
 
-@@ -727,13 +732,13 @@
+@@ -727,13 +733,13 @@
    return Promise.reject(data);
  }
 
@@ -393,11 +465,19 @@ diff --git a/src/application/services/js-services/http/http_api.ts b/src/applica
 
    const data = response?.data;
 
-@@ -1527,7 +1532,120 @@
+@@ -1527,7 +1533,146 @@
    });
  }
 
 +const addingViews = new Set<string>();
++
++function sameOrder(source: Y.Array<{ id: string }>, created: Y.Array<{ id: string }>) {
++  if (!(source instanceof Y.Array) || source.length !== created.length) return false;
++  const entries = created.toArray();
++
++  return source.toArray().every((item, index) =>
++    typeof item?.id === 'string' && item.id.length > 0 && entries[index]?.id === item.id);
++}
 +
 +// The database-view endpoint returns no ID. Compare only direct children of
 +// the authorized parent. Read again for propagation, but never replay the POST.
@@ -473,21 +553,39 @@ diff --git a/src/application/services/js-services/http/http_api.ts b/src/applica
 +      // checked remote snapshot, preserving local edits and the server's ID.
 +      const hydrate = bookmarkHydrator(workspaceId, subject, activeSubject, getCollab);
 +
-+      await hydrate(databaseDoc, Types.Database, request.signal, doc => {
++      const complete = (doc: Y.Doc) => {
 +        const db = doc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database) as YDatabase;
 +        const view = db?.get(YjsDatabaseKey.views)?.get(id);
 +
-+        return db?.get(YjsDatabaseKey.id) === databaseId && !!view && view.get(YjsDatabaseKey.id) === id &&
-+          view.get(YjsDatabaseKey.database_id) === databaseId && view.get(YjsDatabaseKey.is_inline) === false &&
-+          view.get(YjsDatabaseKey.name) === name && Number(view.get(YjsDatabaseKey.layout)) === layout - ViewLayout.Grid &&
-+          !!view.get(YjsDatabaseKey.field_orders) && !!view.get(YjsDatabaseKey.row_orders) &&
-+          !!view.get(YjsDatabaseKey.filters) && !!view.get(YjsDatabaseKey.sorts);
-+      });
++        if (db?.get(YjsDatabaseKey.id) !== databaseId || !view || view.get(YjsDatabaseKey.id) !== id ||
++          view.get(YjsDatabaseKey.database_id) !== databaseId || view.get(YjsDatabaseKey.is_inline) !== false ||
++          view.get(YjsDatabaseKey.name) !== name || Number(view.get(YjsDatabaseKey.layout)) !== layout - ViewLayout.Grid) {
++          return false;
++        }
++        const rows = view.get(YjsDatabaseKey.row_orders);
++        const fields = view.get(YjsDatabaseKey.field_orders);
++
++        if (!(rows instanceof Y.Array) || !(fields instanceof Y.Array) ||
++          !(view.get(YjsDatabaseKey.filters) instanceof Y.Array) || !(view.get(YjsDatabaseKey.sorts) instanceof Y.Array)) {
++          return false;
++        }
++        if (layout !== ViewLayout.Grid) return true;
++        // The server copies the native inline orders on creation. A linked
++        // parent may already have different user-defined row and field orders.
++        const iid = db.get(YjsDatabaseKey.metas)?.get(YjsDatabaseKey.iid);
++        const inline = iid && iid !== id && db.get(YjsDatabaseKey.views).get(iid);
++
++        return !!inline && sameOrder(inline.get(YjsDatabaseKey.row_orders), rows) &&
++          sameOrder(inline.get(YjsDatabaseKey.field_orders), fields);
++      };
++
++      await hydrate(databaseDoc, Types.Database, request.signal, complete);
 +      // A concurrent same-name creation may have arrived while the snapshot loaded.
 +      const confirmed = await matches();
 +
 +      if (confirmed.length !== 1 || confirmed[0].view_id !== id) throw new Error(failure);
 +      await confirmAccess(id);
++      if (!complete(databaseDoc)) throw new Error(failure);
 +      return id;
 +    }
 +    throw new Error(failure);

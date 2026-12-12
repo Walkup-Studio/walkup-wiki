@@ -311,10 +311,12 @@ async function verifyModernNotionImport(owner, other, credentials) {
       workspace: reviewsAddress.workspace_slug, page: reviewsAddress.page_slug,
     }), 'A signed-out user could resolve the projected sidebar’s Reviews address');
 
-    const readViews = async () => (await get(`${collabPath(db.id)}/json?collab_type=1`)).collab.database.views;
-    const original = (await readViews())[view.view_id];
-    assert.equal(original.row_orders.length, rows.length);
-    assert.ok(original.field_orders.length > 0);
+    const readDatabase = async () => (await get(`${collabPath(db.id)}/json?collab_type=1`)).collab.database;
+    const before = await readDatabase();
+    const original = before.views[view.view_id];
+    assert.equal(new Set(rows.map(row => row.id)).size, 141);
+    assert.deepEqual(original.row_orders.map(row => row.id), rows.map(row => row.id));
+    assert.deepEqual(original.field_orders.map(field => before.fields[field.id]?.name), ['Name', 'Code']);
     await recordBrowserCheck(verifyImportedRowInBrowser({
       origin, credentials, workspaceId: id, viewId: index.view_id, databaseViewId: view.view_id,
       canonicalPath, canonicalDatabasePath,
@@ -330,10 +332,13 @@ async function verifyModernNotionImport(owner, other, credentials) {
       },
       nestedDatabase: { path: canonicalChildPath, linkTitle: 'Open follow-up table', rowTitle: 'Checklist' },
     }).then(async (addedIds) => {
-      const views = await readViews();
+      const { views } = await readDatabase();
+      assert.equal(new Set(addedIds).size, 2);
       for (const key of [view.view_id, ...addedIds]) {
         assert.equal(views[key]?.id, key, 'The database must persist each view under its own ID');
         assert.equal(views[key].database_id, db.id);
+        assert.equal(views[key].layout, 0);
+        assert.equal(views[key].is_inline, false);
         for (const prop of ['row_orders', 'field_orders']) {
           assert.deepEqual(views[key][prop].map(item => item.id), original[prop].map(item => item.id),
             `The reloaded Grid changed the imported ${prop}`);
