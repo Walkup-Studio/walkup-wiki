@@ -55,8 +55,8 @@ jobs:
         run: cargo test --locked -p database --test timestamp_compat
       - name: Verify page-mention email links
         run: cargo test --locked --lib -p wiki-cloud mailer::tests::page_mention_uses_the_mentioned_page_url
-      - name: Test owner-only directory validation
-        run: cargo test --locked --lib -p wiki-cloud api::workspace::directory::tests
+      - name: Test owner-only directory and people restoration
+        run: cargo test --locked --lib -p wiki-cloud -- api::workspace::directory::tests api::workspace::people_restore
 
   owner-login:
     runs-on: ubuntu-24.04
@@ -119,6 +119,12 @@ jobs:
       - name: Add the owner-only directory to the client
         run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-owner-directory.patch"
 
+      - name: Create database views through the existing server operation
+        run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-add-view.patch"
+
+      - name: Add the owner-only people backup and restore controls
+        run: git -C "$WIKI_WEB_SOURCE" apply "$GITHUB_WORKSPACE/deploy/wiki/web-people-restore.patch"
+
       - name: Set disposable pilot credentials
         run: |
           for name in WIKI_POSTGRES_PASSWORD WIKI_STORAGE_PASSWORD WIKI_ADMIN_PASSWORD WIKI_JWT_SECRET; do
@@ -176,7 +182,7 @@ jobs:
             printf '  %s:\n    build: !reset null\n    pull_policy: never\n' "$service" >> "$archive/compose.runtime.yml"
           done
           docker save "${images[@]}" | gzip -1 > "$archive/images.tar.gz"
-          cp deploy/wiki/{compose.yml,compose.kit.yml,compose.directory.yml,nginx.conf,auth-pilot.inc,auth-kit.inc} "$RUNNER_TEMP/wiki-kit/"
+          cp deploy/wiki/{compose.yml,compose.kit.yml,compose.directory.yml,compose.people-restore.yml,nginx.conf,auth-pilot.inc,auth-kit.inc} "$RUNNER_TEMP/wiki-kit/"
           cd "$RUNNER_TEMP/wiki-kit"
           echo "$WIKI_IMAGE_TAG" > REVISION
           sha256sum REVISION *.yml *.inc *.conf images.tar.gz > SHA256SUMS

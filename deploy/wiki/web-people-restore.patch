@@ -1,0 +1,471 @@
+diff --git a/src/components/app/workspaces/OwnerDirectory.tsx b/src/components/app/workspaces/OwnerDirectory.tsx
+index 587c0c6..30da396 100644
+--- a/src/components/app/workspaces/OwnerDirectory.tsx
++++ b/src/components/app/workspaces/OwnerDirectory.tsx
+@@ -16,7 +16,10 @@ import {
+   DropdownMenuSubTrigger,
+ } from '@/components/ui/dropdown-menu';
+
++import { PeopleRestore } from './PeopleRestore';
++
+ interface DirectorySnapshot {
++  people_restore_enabled?: boolean;
+   synced_at: number;
+   entries: { id: string; name: string; email: string; suspended: boolean; archived: boolean }[];
+ }
+@@ -213,6 +216,11 @@ function DirectoryDialog(owner: Owner) {
+             The directory is unavailable. Refresh to try again.
+           </p>
+         )}
++        {/* A browser download may trigger a focus refresh. Keep the user's progress
++            while rechecking ownership, but hide controls until access is confirmed. */}
++        {(result === 'loading' || snapshot?.people_restore_enabled === true) && (
++          <PeopleRestore {...owner} loading={result === 'loading'} />
++        )}
+         {snapshot && (snapshot.entries.length === 0 ? (
+           <p data-testid='wiki-directory-empty' className='py-4 text-sm text-text-secondary'>No staff accounts in the last sync.</p>
+         ) : (
+diff --git a/src/components/app/workspaces/PeopleRestore.tsx b/src/components/app/workspaces/PeopleRestore.tsx
+new file mode 100644
+index 0000000..04f43c0
+--- /dev/null
++++ b/src/components/app/workspaces/PeopleRestore.tsx
+@@ -0,0 +1,232 @@
++import type { AxiosInstance } from 'axios';
++import { useEffect, useRef, useState } from 'react';
++
++import { Button } from '@/components/ui/button';
++
++interface Backup {
++  format: string;
++  workspace_id: string;
++  plan_sha256: string;
++  snapshot_sha256: string;
++  databases: number;
++  rows: number;
++  cells: number;
++  matched_accounts: number;
++  historical_names: number;
++  remaining_cells: number;
++  fields_verified: boolean;
++  records: { object_id: string; collab_type: number; doc_state: number[]; state_vector: number[] }[];
++}
++
++type Phase = 'idle' | 'reading' | 'review' | 'applying' | 'checking' | 'waiting' | 'verified' | 'failed' | 'uncertain';
++type Review = { backup: Backup; inventory: string };
++
++const digest = /^[a-f0-9]{64}$/;
++const label = (n: number, noun: string) => n.toLocaleString() + ' ' + noun + (n === 1 ? '' : 's');
++const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
++const bytes = (data: number[]) => Array.isArray(data) && data.every(n => Number.isInteger(n) && n >= 0 && n <= 255);
++
++function inspect(b: Backup, workspace: string): Review {
++  if (b?.format !== 'wiki-people-backup-v1' || b.workspace_id !== workspace ||
++      typeof b.plan_sha256 !== 'string' || !digest.test(b.plan_sha256) ||
++      typeof b.snapshot_sha256 !== 'string' || !digest.test(b.snapshot_sha256) ||
++      ![b.databases, b.rows, b.cells, b.matched_accounts, b.historical_names, b.remaining_cells].every(count) ||
++      !b.databases || !b.rows || b.cells < b.rows || b.remaining_cells > b.cells ||
++      !Array.isArray(b.records) || b.records.length !== b.rows + b.databases ||
++      b.records.filter(record => record.collab_type === 1).length !== b.databases ||
++      new Set(b.records.map(record => record.object_id)).size !== b.records.length) {
++    throw new Error('Incomplete backup');
++  }
++
++  const ids = b.records.map(record => {
++    if (![1, 4].includes(record.collab_type) || typeof record.object_id !== 'string' ||
++        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(record.object_id) ||
++        !bytes(record.doc_state) || !record.doc_state.length || !bytes(record.state_vector)) {
++      throw new Error('Invalid record');
++    }
++
++    return [record.collab_type, record.object_id].join('/');
++  });
++
++  const inventory = JSON.stringify([workspace, b.plan_sha256, b.databases, b.rows, b.cells,
++    b.matched_accounts, b.historical_names, ids.sort()]);
++
++  return { backup: b, inventory };
++}
++
++interface Props {
++  workspaceId: string;
++  client: AxiosInstance;
++  loading: boolean;
++}
++
++export function PeopleRestore({ workspaceId, client, loading }: Props) {
++  const base = `/api/workspace/${workspaceId}/people-restore`;
++  const [phase, setPhase] = useState<Phase>('idle');
++  const [review, setReview] = useState<Review>();
++  const [downloaded, setDownloaded] = useState(false);
++  const [confirmed, setConfirmed] = useState(false);
++  const request = useRef<AbortController | null>(null);
++  const downloadUrl = useRef<string>();
++  const backup = review?.backup;
++
++  function clearDownload() {
++    if (downloadUrl.current) URL.revokeObjectURL(downloadUrl.current);
++    downloadUrl.current = undefined;
++  }
++
++  useEffect(() => () => {
++    request.current?.abort();
++    clearDownload();
++  }, []);
++
++  function download() {
++    if (!backup) return;
++    clearDownload();
++    const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
++
++    downloadUrl.current = url;
++    const link = document.createElement('a');
++
++    link.download = `wiki-people-${backup.snapshot_sha256.slice(0, 12)}.json`;
++    link.href = url;
++    link.click();
++    setDownloaded(true);
++  }
++
++  async function readBackup(signal: AbortSignal) {
++    const deadline = performance.now() + 120_000;
++
++    // Only an explicit pending result can trigger another GET. A failed or
++    // ambiguous write is never retried, even after the user returns to the tab.
++    while (!signal.aborted) {
++      const timeout = Math.floor(deadline - performance.now());
++
++      if (timeout < 1) break;
++      const { data } = await client.get(`${base}/backup`, { signal, timeout, headers: { 'Cache-Control': 'no-store' } });
++
++      if (signal.aborted || data.code !== 0 || performance.now() >= deadline) break;
++      if (data.data?.pending !== true) return inspect(data.data, workspaceId);
++
++      setPhase('waiting');
++      if (deadline - performance.now() <= 5000) break;
++      await new Promise<void>(resolve => {
++        const timer = window.setTimeout(finish, 5000);
++
++        function finish() {
++          window.clearTimeout(timer);
++          signal.removeEventListener('abort', finish);
++          resolve();
++        }
++
++        signal.addEventListener('abort', finish, { once: true });
++      });
++    }
++
++    throw new Error('Backup unavailable');
++  }
++
++  async function run(apply: boolean) {
++    if (loading || request.current) return;
++    if (apply && (backup?.fields_verified !== true || !backup.remaining_cells || phase !== 'review' || !downloaded || !confirmed)) return;
++    const controller = new AbortController();
++    const options = { timeout: 120_000, signal: controller.signal };
++
++    request.current = controller;
++    clearDownload();
++    setDownloaded(false);
++    setConfirmed(false);
++    setPhase(apply ? 'applying' : 'reading');
++    try {
++      if (apply && backup) {
++        const { plan_sha256, snapshot_sha256 } = backup;
++        const { data } = await client.post(`${base}/apply`, { plan_sha256, snapshot_sha256 }, options);
++
++        if (options.signal.aborted) return;
++        if (data.code !== 0 || data.data?.updated_cells !== backup.remaining_cells ||
++            !count(data.data.updated_rows) || data.data.updated_rows < 1 || data.data.updated_rows > Math.min(backup.rows, backup.remaining_cells)) {
++          throw new Error('Restore unconfirmed');
++        }
++
++        setPhase('checking');
++      }
++
++      const next = await readBackup(options.signal);
++
++      if (options.signal.aborted) return;
++
++      if (apply && (next.backup.fields_verified !== true || next.inventory !== review?.inventory || next.backup.remaining_cells !== 0 ||
++        next.backup.snapshot_sha256 === backup?.snapshot_sha256)) {
++        throw new Error('Readback mismatch');
++      }
++
++      if (!apply) setReview(next);
++      setPhase(apply ? 'verified' : 'review');
++    } catch {
++      if (options.signal.aborted) return;
++      setReview(undefined);
++      setPhase(apply ? 'uncertain' : 'failed');
++    } finally {
++      request.current = null;
++    }
++  }
++
++  if (loading) return null;
++  const busy = phase === 'reading' || phase === 'applying' || phase === 'checking' || phase === 'waiting';
++
++  return (
++    <section aria-label='Imported people' aria-busy={busy}
++      className='wiki-scroller max-h-[45vh] shrink-0 overflow-y-auto border-t border-border-primary py-3 text-sm'>
++      <div className='flex flex-wrap items-center justify-between gap-2'>
++        <h3 className='font-medium'>Imported people</h3>
++        {!busy && !backup && (
++          <Button type='button' variant='outline' size='sm' onClick={() => void run(false)}>
++            {phase === 'idle' ? 'Review people fields' : 'Check again'}
++          </Button>
++        )}
++        {phase === 'review' && backup && (
++          <Button type='button' variant='outline' size='sm' onClick={download}>Download backup</Button>
++        )}
++      </div>
++      <div role='status' className='text-text-secondary'>
++        {phase === 'reading' && 'Preparing a private backup…'}
++        {phase === 'applying' && 'Restoring people fields…'}
++        {phase === 'checking' && 'Verifying the saved fields…'}
++        {phase === 'waiting' && 'Waiting for Wiki to finish saving before verification…'}
++        {phase === 'verified' && 'Changes verified in Wiki. All people fields match the reviewed plan.'}
++        {backup && !busy && (
++          <p className='mt-1'>
++            {label(backup.matched_accounts, 'matched account')} · {label(backup.historical_names, 'historical name')}
++            <br />{label(backup.cells, 'field')} across {label(backup.rows, 'row')} in {label(backup.databases, 'database')}
++          </p>
++        )}
++      </div>
++      {phase === 'failed' && (
++        <p role='alert' className='mt-2 text-text-error'>Backup unavailable. Check your access and try again.</p>
++      )}
++      {phase === 'uncertain' && (
++        <p role='alert' className='mt-2 text-text-error'>
++          Restore unconfirmed. Keep your backup and check the current fields before taking further action.
++        </p>
++      )}
++      {phase === 'review' && backup && (backup.fields_verified !== true ? (
++        <p className='mt-2'>Backup only. The original field IDs must be reviewed before restoration.</p>
++      ) : backup.remaining_cells === 0 ? (
++        <p className='mt-2'>All people fields already match the plan.</p>
++      ) : (
++        <div className='mt-2 flex flex-col items-start gap-2'>
++          <p>Fill {label(backup.remaining_cells, 'blank field')} with names only. No invitations or access changes.</p>
++          <p className='text-text-secondary'>Pause editing and save the backup privately. It includes complete rows.</p>
++          <label className='flex items-start gap-2'>
++            <input type='checkbox' className='mt-1' checked={confirmed} disabled={!downloaded}
++              onChange={event => setConfirmed(event.target.checked)} />
++            I saved this backup and paused edits.
++          </label>
++          <Button type='button' disabled={!confirmed || !downloaded} onClick={() => void run(true)}>
++            Restore people fields
++          </Button>
++        </div>
++      ))}
++    </section>
++  );
++}
+diff --git a/src/components/app/workspaces/__tests__/OwnerDirectory.test.tsx b/src/components/app/workspaces/__tests__/OwnerDirectory.test.tsx
+index 10c54e5..50ca3f0 100644
+--- a/src/components/app/workspaces/__tests__/OwnerDirectory.test.tsx
++++ b/src/components/app/workspaces/__tests__/OwnerDirectory.test.tsx
+@@ -1,4 +1,4 @@
+-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
++import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+ import { BrowserRouter } from 'react-router-dom';
+
+ import { OwnerDirectory, WikiAdminMenu } from '../OwnerDirectory';
+@@ -21,7 +21,7 @@ jest.mock('@/components/app/app.hooks', () => ({
+   useUserWorkspaceInfo: () => ({ userId: 'owner', workspaces: [{ id: 'studio', owner: { uid: 7 } }] }),
+ }));
+
+-const mockClient = { get: jest.fn() };
++const mockClient = { get: jest.fn(), post: jest.fn() };
+ let mockUser = { uuid: 'owner', uid: '7' };
+ let mockWorkspace = 'studio';
+
+@@ -38,6 +38,7 @@ beforeEach(() => {
+   mockUser = { uuid: 'owner', uid: '7' };
+   mockWorkspace = 'studio';
+   mockClient.get.mockReset();
++  mockClient.post.mockReset();
+ });
+
+ it('requires both an owner identity and server authorization before showing Wiki Admin or the deep link', async () => {
+@@ -104,3 +105,178 @@ it('drops the roster on access loss and ignores an old workspace response after
+   await act(async () => finish(success));
+   expect(screen.queryByText('Casey Example')).toBeNull();
+ });
++
++describe('Owner-only people restore', () => {
++  const pins = { plan_sha256: 'a'.repeat(64), snapshot_sha256: 'b'.repeat(64) };
++  const before = {
++    ...pins, format: 'wiki-people-backup-v1', workspace_id: 'studio', rows: 1, databases: 1,
++    cells: 3, remaining_cells: 2, fields_verified: true, historical_names: 2, matched_accounts: 1,
++    records: [1, 4].map(kind => ({
++      object_id: '00000000-0000-4000-8000-00000000000' + kind,
++      collab_type: kind, doc_state: [0, 1], state_vector: [],
++    })),
++  };
++  const after = { ...before, remaining_cells: 0, snapshot_sha256: 'd'.repeat(64) };
++  const ok = (data: unknown) => ({ data: { code: 0, data } });
++  const enabled = ok({ ...snapshot, people_restore_enabled: true });
++  const page = () => <BrowserRouter><OwnerDirectory /></BrowserRouter>;
++  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
++
++  beforeEach(() => {
++    URL.createObjectURL = jest.fn(() => 'blob:private');
++    URL.revokeObjectURL = jest.fn();
++    jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
++    mockClient.post.mockResolvedValue(ok({ updated_cells: 2, updated_rows: 1 }));
++  });
++
++  afterEach(() => {
++    cleanup();
++    jest.useRealTimers();
++    URL.createObjectURL = original.create;
++    URL.revokeObjectURL = original.revoke;
++    jest.restoreAllMocks();
++  });
++
++  async function preview(source: unknown = before) {
++    mockClient.get.mockResolvedValueOnce(enabled).mockResolvedValueOnce(ok(source));
++    const view = render(page());
++
++    const review = await screen.findByText('Review people fields');
++
++    await act(async () => { fireEvent.click(review); });
++    return view;
++  }
++
++  async function save() {
++    const view = await preview();
++
++    expect((await screen.findByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
++    const button = screen.getByText('Restore people fields') as HTMLButtonElement;
++
++    expect(button.disabled).toBe(true);
++    fireEvent.click(screen.getByText('Download backup'));
++    expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
++    expect(button.disabled).toBe(true);
++    fireEvent.click(screen.getByRole('checkbox'));
++    expect(button.disabled).toBe(false);
++    return view;
++  }
++
++  it('never requests a backup without an enabled directory and explicit action', async () => {
++    mockClient.get.mockResolvedValueOnce(success);
++    render(page());
++    await screen.findByText('Casey Example');
++    expect(screen.queryByText('Review people fields')).toBeNull();
++    expect(mockClient.get).toHaveBeenCalledTimes(1);
++  });
++
++  it.each([false, undefined])('keeps unreviewed field IDs in backup-only mode %#', async fields_verified => {
++    await preview({ ...before, fields_verified });
++    await screen.findByText(/Backup only/);
++    fireEvent.click(screen.getByText('Download backup'));
++    expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
++    expect(screen.queryByRole('checkbox')).toBeNull();
++    expect(screen.queryByText('Restore people fields')).toBeNull();
++    expect(mockClient.post).not.toHaveBeenCalled();
++  });
++
++  it('requires a saved backup, submits only the two hashes once and verifies a fresh read', async () => {
++    const view = await save();
++
++    mockClient.get.mockResolvedValueOnce(enabled).mockResolvedValueOnce(ok(after));
++    await act(async () => { window.dispatchEvent(new Event('focus')); });
++    const button = screen.getByText('Restore people fields');
++
++    expect(mockClient.post).not.toHaveBeenCalled();
++    fireEvent.click(button);
++    fireEvent.click(button);
++    await screen.findByText(/Changes verified in Wiki/);
++    expect(mockClient.post).toHaveBeenCalledTimes(1);
++    expect(mockClient.post).toHaveBeenCalledWith('/api/workspace/studio/people-restore/apply', pins, expect.anything());
++    expect(mockClient.get).toHaveBeenLastCalledWith('/api/workspace/studio/people-restore/backup', expect.anything());
++    view.unmount();
++    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private');
++  });
++
++  it.each([
++    { ...before, workspace_id: 'another' },
++    { ...before, records: before.records.slice(1) },
++    { ...before, records: [before.records[0], { ...before.records[1], object_id: before.records[0].object_id }] },
++    { ...before, plan_sha256: '' },
++  ])('blocks an invalid backup %#', async payload => {
++    await preview(payload);
++    await screen.findByText(/Backup unavailable/);
++    expect(screen.queryByText('Download backup')).toBeNull();
++    expect(mockClient.post).not.toHaveBeenCalled();
++  });
++
++  it.each([
++    before, { ...after, fields_verified: false }, { ...after, snapshot_sha256: pins.snapshot_sha256 }, { ...after, plan_sha256: 'c'.repeat(64) }, { ...after, matched_accounts: 2 },
++    { ...after, records: before.records.map(row => ({ ...row, object_id: row.object_id.replace(/^0/, '1') })) },
++  ])('never reports success on a mismatched readback %#', async payload => {
++    await save();
++    mockClient.get.mockResolvedValueOnce(ok(payload));
++    fireEvent.click(screen.getByText('Restore people fields'));
++    await screen.findByText(/Restore unconfirmed/);
++    expect(screen.queryByText(/Changes verified in Wiki/)).toBeNull();
++    expect(mockClient.post).toHaveBeenCalledTimes(1);
++  });
++
++  it('waits for a durable readback with another GET and no second write', async () => {
++    await save();
++    jest.useFakeTimers();
++    mockClient.get.mockResolvedValueOnce(ok({ pending: true })).mockResolvedValueOnce(ok(after));
++    await act(async () => { fireEvent.click(screen.getByText('Restore people fields')); });
++    expect(screen.getByText(/Waiting for Wiki/)).toBeTruthy();
++    await act(async () => { jest.advanceTimersByTime(4999); });
++    expect(mockClient.get).toHaveBeenCalledTimes(3);
++    await act(async () => { jest.advanceTimersByTime(1); });
++    expect(screen.getByText(/Changes verified in Wiki/)).toBeTruthy();
++    expect(mockClient.get).toHaveBeenCalledTimes(4);
++    expect(mockClient.post).toHaveBeenCalledTimes(1);
++  });
++
++  it('cancels a pending poll on close', async () => {
++    jest.useFakeTimers();
++    const view = await preview({ pending: true });
++
++    expect(screen.getByText(/Waiting for Wiki/)).toBeTruthy();
++    view.unmount();
++    await act(async () => { jest.advanceTimersByTime(10_000); });
++    expect(mockClient.get).toHaveBeenCalledTimes(2);
++    expect(mockClient.post).not.toHaveBeenCalled();
++  });
++
++  it('bounds the wait for a stable snapshot', async () => {
++    jest.useFakeTimers();
++    await preview({ pending: true });
++    mockClient.get.mockResolvedValue(ok({ pending: true }));
++    for (let i = 0; i < 25; i++) {
++      await act(async () => { jest.advanceTimersByTime(5000); });
++    }
++
++    expect(screen.getByText(/Backup unavailable/)).toBeTruthy();
++    expect(mockClient.get.mock.calls.length).toBeLessThanOrEqual(25);
++    expect(mockClient.post).not.toHaveBeenCalled();
++  });
++
++  it('rechecks a lost reply without resending a write', async () => {
++    await save();
++    mockClient.post.mockRejectedValueOnce(new Error('private failure message'));
++    mockClient.get.mockResolvedValueOnce(ok(after));
++    fireEvent.click(screen.getByText('Restore people fields'));
++    fireEvent.click(await screen.findByText('Check again'));
++    await screen.findByText(/already match/);
++    expect(screen.queryByText('Restore people fields')).toBeNull();
++    expect(mockClient.post).toHaveBeenCalledTimes(1);
++  });
++
++  it('discards the preview on access loss', async () => {
++    await save();
++    mockClient.get.mockResolvedValueOnce({ data: { code: 1012 } });
++    fireEvent.click(screen.getByText('Refresh'));
++    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
++    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:private');
++    expect(mockClient.post).not.toHaveBeenCalled();
++  });
++});
