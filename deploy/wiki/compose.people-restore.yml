@@ -1,0 +1,13 @@
+# Optional, temporary overlay after compose.directory.yml. Read-only to Cloud.
+services:
+  appflowy_cloud:
+    environment:
+      WIKI_PEOPLE_PLAN_FILE: /run/wiki-people-plan.json
+      WIKI_PEOPLE_PLAN_SHA256: ${WIKI_PEOPLE_PLAN_SHA256:?Set the reviewed private plan digest}
+    volumes:
+      - type: bind
+        source: ${WIKI_PEOPLE_PLAN_HOST_FILE:?Set the absolute path to the private plan file}
+        target: /run/wiki-people-plan.json
+        read_only: true
+        bind:
+          create_host_path: false

@@ -777,6 +777,69 @@ impl CollabCache {
       return Err(AppError::NotEnoughPermissions);
     }
 
+    self
+      .check_objects(
+        workspace_id,
+        uid,
+        &role,
+        [(*object_id, collab_type)],
+        allow_new,
+      )
+      .await
+  }
+
+  /// For a previously authorized, quiescent scope only. A cache read alone
+  /// is insufficient evidence that a snapshot has reached durable storage.
+  pub async fn verified_snapshot(
+    &self,
+    workspace_id: &Uuid,
+    query: QueryCollab,
+  ) -> Result<EncodedCollab, AppError> {
+    let (_, stored) = self
+      .disk_cache
+      .get_encoded_collab_from_disk(workspace_id, query.clone())
+      .await?;
+    if let Some((_, cached)) = self.mem_cache.get_encode_collab(&query.object_id).await {
+      if cached.version != stored.version || cached.doc_state != stored.doc_state {
+        return Err(AppError::ServiceTemporaryUnavailable(
+          "Snapshot is not stable".into(),
+        ));
+      }
+    }
+    Ok(stored)
+  }
+
+  /// Check a fixed set of existing objects with one folder and parent resolution
+  /// cache. Callers must discard the entire result if the workspace changes.
+  pub async fn enforce_existing_collabs(
+    &self,
+    workspace_id: &Uuid,
+    uid: i64,
+    queries: &[QueryCollab],
+  ) -> Result<(), AppError> {
+    let role = self.disk_cache.workspace_role(workspace_id, uid).await?;
+    if role != AFRole::Owner {
+      return Err(AppError::NotEnoughPermissions);
+    }
+    self
+      .check_objects(
+        workspace_id,
+        uid,
+        &role,
+        queries.iter().map(|q| (q.object_id, Some(q.collab_type))),
+        false,
+      )
+      .await
+  }
+
+  async fn check_objects(
+    &self,
+    workspace_id: &Uuid,
+    uid: i64,
+    role: &AFRole,
+    objects: impl IntoIterator<Item = (Uuid, Option<CollabType>)>,
+    allow_new: bool,
+  ) -> Result<(), AppError> {
     let encoded = self
       .get_full_collab(
         workspace_id,
@@ -793,14 +856,13 @@ impl CollabCache {
       default_client_id(),
     )
     .map_err(|err| AppError::Internal(anyhow!("Unable to read workspace folder: {err}")))?;
-    if ObjectParents::new(self, &folder, *workspace_id, uid, &role)
-      .allows_collab(*object_id, collab_type, allow_new)
-      .await?
-    {
-      Ok(())
-    } else {
-      Err(AppError::NotEnoughPermissions)
+    let mut parents = ObjectParents::new(self, &folder, *workspace_id, uid, role);
+    for (id, kind) in objects {
+      if !parents.allows_collab(id, kind, allow_new).await? {
+        return Err(AppError::NotEnoughPermissions);
+      }
     }
+    Ok(())
   }
 
   pub async fn enforce_current_membership(
