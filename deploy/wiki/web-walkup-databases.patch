@@ -31,6 +31,22 @@ index 9082f7f..c595c26 100644
 +    "toneBlack": "Black"
    }
  }
+diff --git a/src/application/database-yjs/fields/index.ts b/src/application/database-yjs/fields/index.ts
+index 7de2f9d..21c4c1d 100644
+--- a/src/application/database-yjs/fields/index.ts
++++ b/src/application/database-yjs/fields/index.ts
+@@ -18,9 +18,9 @@ export function getFieldName (fieldType: FieldType) {
+     case FieldType.Checkbox:
+       return 'Checkbox';
+     case FieldType.SingleSelect:
+-      return 'Select';
++      return 'Status';
+     case FieldType.MultiSelect:
+-      return 'Multiselect';
++      return 'Tags';
+     case FieldType.DateTime:
+       return 'Date';
+     case FieldType.Checklist:
 diff --git a/src/application/database-yjs/fields/select-option/index.ts b/src/application/database-yjs/fields/select-option/index.ts
 index a569b2c..3a780bd 100644
 --- a/src/application/database-yjs/fields/select-option/index.ts
@@ -356,6 +372,19 @@ index 942aa26..e70b0f7 100644
      renameEnabled,
      deleteEnabled,
      hideEnabled,
+diff --git a/src/components/database/components/cell/checklist/ChecklistCell.tsx b/src/components/database/components/cell/checklist/ChecklistCell.tsx
+index 28984fe..48a5fd9 100644
+--- a/src/components/database/components/cell/checklist/ChecklistCell.tsx
++++ b/src/components/database/components/cell/checklist/ChecklistCell.tsx
+@@ -24,7 +24,7 @@ export function ChecklistCell({
+   const selectedTasks = data?.selectedOptionIds;
+ 
+   return (
+-    <div style={style} className={cn('w-full', !data && 'text-text-tertiary')}>
++    <div style={style} className={cn('wk-cell-checklist w-full', !data && 'text-text-tertiary')}>
+       {!data || !tasks || !selectedTasks || isNaN(data?.percentage) ? (
+         placeholder || ''
+       ) : (
 diff --git a/src/components/database/components/cell/created-modified/RowCreateModifiedTime.tsx b/src/components/database/components/cell/created-modified/RowCreateModifiedTime.tsx
 index 2966c09..ee5e8fa 100644
 --- a/src/components/database/components/cell/created-modified/RowCreateModifiedTime.tsx
@@ -478,7 +507,7 @@ index 6ad67c0..b9c5ea7 100644
          type='button'
          tabIndex={-1}
 diff --git a/src/components/database/components/property/select/OptionMenu.tsx b/src/components/database/components/property/select/OptionMenu.tsx
-index 5f99df4..52ec512 100644
+index 5f99df4..cf566a5 100644
 --- a/src/components/database/components/property/select/OptionMenu.tsx
 +++ b/src/components/database/components/property/select/OptionMenu.tsx
 @@ -1,23 +1,21 @@
@@ -668,7 +697,7 @@ index 5f99df4..52ec512 100644
  
    const [value, setValue] = useState<string>(option.name);
    const [editing, setEditing] = useState(false);
-@@ -244,30 +114,28 @@ function OptionMenu({
+@@ -244,30 +114,35 @@ function OptionMenu({
  
          <DropdownMenuGroup>
            <DropdownMenuLabel className='mx-1.5'>{t('grid.selectOption.colorPanelTitle')}</DropdownMenuLabel>
@@ -703,6 +732,13 @@ index 5f99df4..52ec512 100644
 +              role='menuitemradio'
 +              aria-checked={tone === activeTone}
 +              className='mx-1.5'
++              {...(editing
++                ? {
++                  onPointerMove: (e) => e.preventDefault(),
++                  onPointerEnter: (e) => e.preventDefault(),
++                  onPointerLeave: (e) => e.preventDefault(),
++                }
++                : undefined)}
 +              onSelect={(e) => {
 +                e.preventDefault();
 +                if (tone === activeTone) return;
@@ -721,7 +757,7 @@ index 5f99df4..52ec512 100644
          </DropdownMenuGroup>
  
          <DropdownMenuSeparator className='my-2' />
-@@ -280,10 +148,10 @@ function OptionMenu({
+@@ -280,10 +155,10 @@ function OptionMenu({
            className='mx-1.5 mb-1.5'
            {...(editing
              ? {
@@ -738,10 +774,10 @@ index 5f99df4..52ec512 100644
            <DeleteIcon />
 diff --git a/src/styles/walkup/database.css b/src/styles/walkup/database.css
 new file mode 100644
-index 0000000..7bdc5ae
+index 0000000..5428be8
 --- /dev/null
 +++ b/src/styles/walkup/database.css
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,252 @@
 +/*
 + * Walkup Studio theme for AppFlowy Web: databases.
 + *
@@ -982,6 +1018,11 @@ index 0000000..7bdc5ae
 +
 +#body .wk-card-body > .wk-cell-date {
 +  color: var(--wk-ink2);
++}
++
++/* A checklist's progress bar has no width of its own, so it takes the row. */
++#body .wk-card-body > .wk-cell-checklist {
++  flex: 1 1 100%;
 +}
 +
 +/* Column counts and sums are small mono figures. */
