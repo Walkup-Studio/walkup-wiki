@@ -101,6 +101,7 @@ jobs:
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-branding.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-walkup-shell.patch"
           git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-walkup-databases.patch"
+          git -C "$web_source" apply "$GITHUB_WORKSPACE/deploy/wiki/web-walkup-screens.patch"
           echo "APPFLOWY_WEB_SOURCE=$web_source" >> "$GITHUB_ENV"
 
       - name: Set disposable pilot credentials
