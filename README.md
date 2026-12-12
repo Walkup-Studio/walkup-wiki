@@ -42,6 +42,12 @@ also append `?wikiAdmin=directory` to a Wiki page URL. Check the last successful
 and compare the account list with the Ops snapshot. Access to the Wiki is managed
 separately. To disable the directory, redeploy without the optional Compose file.
 
+### Owner-only recovery of imported people fields
+
+The [people recovery procedure](deploy/wiki/people-restore.md) covers a scoped backup,
+field identity review and guarded fill of blank imported fields under **Wiki Admin → Directory**.
+It is disabled by default. Keep plans and downloaded rows outside Git and release artifacts.
+
 ## Source and licensing
 
 See [LICENSE](LICENSE) for the license and [the release workflow](.github/workflows/walkup-wiki.yml) for the pinned browser client source.

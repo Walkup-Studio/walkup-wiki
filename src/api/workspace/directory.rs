@@ -24,7 +24,7 @@ pub(super) fn resource() -> impl HttpServiceFactory {
     .route(web::get().to(get_directory))
 }
 
-fn enabled_for(
+pub(super) fn enabled_for(
   workspace: Uuid,
   owner: Uuid,
   workspace_setting: Option<&str>,
@@ -65,7 +65,8 @@ async fn get_directory(
     })?;
 
   let file = std::env::var_os("WIKI_DIRECTORY_SNAPSHOT_FILE").ok_or_else(unavailable)?;
-  let snapshot = read_snapshot(Path::new(&file)).await?;
+  let mut snapshot = read_snapshot(Path::new(&file)).await?;
+  snapshot.people_restore_enabled = super::people_restore::configured().then_some(true);
   Ok(AppResponse::Ok().with_data(snapshot).into())
 }
 
@@ -78,22 +79,24 @@ fn unavailable() -> AppResponseError {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Snapshot {
-  synced_at: i64,
-  entries: Vec<Entry>,
+pub(super) struct Snapshot {
+  #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+  people_restore_enabled: Option<bool>,
+  pub(super) synced_at: i64,
+  pub(super) entries: Vec<Entry>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
-  id: String,
-  name: String,
+pub(super) struct Entry {
+  pub(super) id: String,
+  pub(super) name: String,
   email: String,
-  suspended: bool,
-  archived: bool,
+  pub(super) suspended: bool,
+  pub(super) archived: bool,
 }
 
-async fn read_snapshot(path: &Path) -> Result<Snapshot, AppResponseError> {
+pub(super) async fn read_snapshot(path: &Path) -> Result<Snapshot, AppResponseError> {
   let metadata = tokio::fs::metadata(path).await.map_err(|_| unavailable())?;
   if !metadata.is_file() || metadata.len() > MAX_SNAPSHOT_BYTES {
     return Err(unavailable());
